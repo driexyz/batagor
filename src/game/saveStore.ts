@@ -1,0 +1,153 @@
+import type {
+  BladeId,
+  BoardId,
+  Locale,
+  RevisitClaimState,
+  SaveData,
+} from '../types/contracts';
+import { BLADE_DEFS, BOARD_DEFS } from './catalog';
+
+export const SAVE_STORAGE_KEY = 'batagor_master_save_v1';
+export const SAVE_VERSION = 1;
+
+const VALID_BLADE_IDS = Object.keys(BLADE_DEFS) as BladeId[];
+const VALID_BOARD_IDS = Object.keys(BOARD_DEFS) as BoardId[];
+
+function isBladeId(value: unknown): value is BladeId {
+  return typeof value === 'string' && (VALID_BLADE_IDS as string[]).includes(value);
+}
+
+function isBoardId(value: unknown): value is BoardId {
+  return typeof value === 'string' && (VALID_BOARD_IDS as string[]).includes(value);
+}
+
+function safeNonNegativeInt(value: unknown, fallback = 0): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return fallback;
+  }
+  return Math.floor(value);
+}
+
+function sanitizeClaims(raw: unknown): RevisitClaimState {
+  const claims: RevisitClaimState = {};
+  if (raw && typeof raw === 'object') {
+    const record = raw as Record<string, unknown>;
+    if (
+      typeof record.REVISIT_EDUCATION === 'number' &&
+      Number.isFinite(record.REVISIT_EDUCATION) &&
+      record.REVISIT_EDUCATION > 0
+    ) {
+      claims.REVISIT_EDUCATION = record.REVISIT_EDUCATION;
+    }
+    if (
+      typeof record.ADD_TO_DESKTOP === 'number' &&
+      Number.isFinite(record.ADD_TO_DESKTOP) &&
+      record.ADD_TO_DESKTOP > 0
+    ) {
+      claims.ADD_TO_DESKTOP = record.ADD_TO_DESKTOP;
+    }
+  }
+  return claims;
+}
+
+export function createDefaultSave(locale: Locale = 'en'): SaveData {
+  return {
+    version: SAVE_VERSION,
+    coins: 0,
+    bestClassic: 0,
+    bestArcade: 0,
+    unlockedBlades: ['pisau_dapur'],
+    equippedBlade: 'pisau_dapur',
+    unlockedBoards: ['gerobak_klasik'],
+    equippedBoard: 'gerobak_klasik',
+    locale,
+    muted: false,
+    revisitClaims: {},
+    totalSliced: 0,
+  };
+}
+
+export function loadSave(
+  getStorage: (key: string) => string | null,
+  defaultLocale: Locale,
+): SaveData {
+  let rawText: string | null = null;
+  try {
+    rawText = getStorage(SAVE_STORAGE_KEY);
+  } catch {
+    return createDefaultSave(defaultLocale);
+  }
+  if (!rawText || typeof rawText !== 'string') {
+    return createDefaultSave(defaultLocale);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return createDefaultSave(defaultLocale);
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return createDefaultSave(defaultLocale);
+  }
+
+  const obj = parsed as Record<string, unknown>;
+
+  const unlockedBladesSet = new Set<BladeId>(['pisau_dapur']);
+  if (Array.isArray(obj.unlockedBlades)) {
+    for (const entry of obj.unlockedBlades) {
+      if (isBladeId(entry)) {
+        unlockedBladesSet.add(entry);
+      }
+    }
+  }
+  const unlockedBlades = Array.from(unlockedBladesSet);
+  const equippedBlade =
+    isBladeId(obj.equippedBlade) && unlockedBladesSet.has(obj.equippedBlade)
+      ? obj.equippedBlade
+      : 'pisau_dapur';
+
+  const unlockedBoardsSet = new Set<BoardId>(['gerobak_klasik']);
+  if (Array.isArray(obj.unlockedBoards)) {
+    for (const entry of obj.unlockedBoards) {
+      if (isBoardId(entry)) {
+        unlockedBoardsSet.add(entry);
+      }
+    }
+  }
+  const unlockedBoards = Array.from(unlockedBoardsSet);
+  const equippedBoard =
+    isBoardId(obj.equippedBoard) && unlockedBoardsSet.has(obj.equippedBoard)
+      ? obj.equippedBoard
+      : 'gerobak_klasik';
+
+  const locale: Locale =
+    obj.locale === 'en' || obj.locale === 'id' ? obj.locale : defaultLocale;
+
+  return {
+    version: SAVE_VERSION,
+    coins: safeNonNegativeInt(obj.coins, 0),
+    bestClassic: safeNonNegativeInt(obj.bestClassic, 0),
+    bestArcade: safeNonNegativeInt(obj.bestArcade, 0),
+    unlockedBlades,
+    equippedBlade,
+    unlockedBoards,
+    equippedBoard,
+    locale,
+    muted: Boolean(obj.muted),
+    revisitClaims: sanitizeClaims(obj.revisitClaims),
+    totalSliced: safeNonNegativeInt(obj.totalSliced, 0),
+  };
+}
+
+export function persistSave(
+  setStorage: (key: string, value: string) => void,
+  save: SaveData,
+): void {
+  try {
+    setStorage(SAVE_STORAGE_KEY, JSON.stringify(save));
+  } catch {
+    // Ignore storage quota/availability errors inside native sandbox
+  }
+}

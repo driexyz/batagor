@@ -1,0 +1,334 @@
+import type { BladeId, BoardId, Locale } from '../types/contracts';
+
+export interface TranslationBundle {
+  localeCode: string;
+  toggleLangLabel: string;
+  titleMain: string;
+  titleSub: string;
+  modeClassic: string;
+  modeClassicDesc: string;
+  modeArcade: string;
+  modeArcadeDesc: string;
+  bestLabel: string;
+  shopButton: string;
+  coinUnit: string;
+  scoreLabel: string;
+  timeLabel: string;
+  livesLabel: string;
+  frenzyBarLabel: string;
+  goldenHintLabel: string;
+  pauseTitle: string;
+  resumeButton: string;
+  restartButton: string;
+  homeButton: string;
+  soundOn: string;
+  soundOff: string;
+  reviveTitle: string;
+  reviveSub: string;
+  reviveWatchAd: string;
+  reviveSkip: string;
+  gameOverTitle: string;
+  newBestBadge: string;
+  finalScoreLabel: string;
+  coinsEarnedLabel: string;
+  doubleCoinsButton: string;
+  doubleCoinsClaimed: string;
+  shareButton: string;
+  playAgainButton: string;
+  rankLabel: string;
+  rankPemula: string;
+  rankTukang: string;
+  rankJuragan: string;
+  rankMaster: string;
+  shopTitle: string;
+  shopBack: string;
+  shopTabBlades: string;
+  shopTabBoards: string;
+  shopFreeCoins: string;
+  shopEquipped: string;
+  shopEquip: string;
+  shopBuy: string;
+  shopNotEnough: string;
+  shopUnlockedToast: string;
+  comboMantap: string;
+  comboMantapSub: string;
+  comboRaoseun: string;
+  comboRaoseunSub: string;
+  comboLadaPisan: string;
+  comboLadaPisanSub: string;
+  comboGaskeun: string;
+  comboGaskeunSub: string;
+  frenzyTitle: string;
+  frenzySub: string;
+  goldenTitle: string;
+  goldenSub: string;
+  gosongTitle: string;
+  gosongSub: string;
+  cabaiTitle: string;
+  cabaiSub: string;
+  missCallout: string;
+  revisitToastEducation: string;
+  revisitToastDesktop: string;
+  shareToastOk: string;
+  shareToastSim: string;
+  shareToastFail: string;
+  shareMessageTemplate: string;
+  adClosedEarly: string;
+  adUnavailable: string;
+  adGrantedCoins: string;
+  adRevivedToast: string;
+  adDoubledToast: string;
+  bladeNames: Record<BladeId, string>;
+  bladeTaglines: Record<BladeId, string>;
+  boardNames: Record<BoardId, string>;
+  boardTaglines: Record<BoardId, string>;
+  swipeHint: string;
+  watchHazardsHint: string;
+  pausedHint: string;
+}
+
+const EN_BUNDLE: TranslationBundle = {
+  localeCode: 'EN',
+  toggleLangLabel: 'EN',
+  titleMain: 'BATAGOR MASTER',
+  titleSub: 'Bandung Street-Food Slicer',
+  modeClassic: 'CLASSIC',
+  modeClassicDesc: '3 Lives • Dodge Cabai',
+  modeArcade: 'ARCADE RUSH',
+  modeArcadeDesc: '60s • Non-Stop Slices',
+  bestLabel: 'BEST',
+  shopButton: 'WARUNG SHOP',
+  coinUnit: 'Koin',
+  scoreLabel: 'SCORE',
+  timeLabel: 'TIME',
+  livesLabel: 'LIVES',
+  frenzyBarLabel: 'BUMBU FRENZY 2×',
+  goldenHintLabel: 'SLASH!',
+  pauseTitle: 'PAUSED',
+  resumeButton: 'RESUME',
+  restartButton: 'RESTART',
+  homeButton: 'HOME',
+  soundOn: 'SFX ON',
+  soundOff: 'MUTED',
+  reviveTitle: 'KADE LADA!',
+  reviveSub: 'Spicy cabai boom! Save your run?',
+  reviveWatchAd: 'REVIVE (AD)',
+  reviveSkip: 'END RUN',
+  gameOverTitle: 'SERVICE CLOSED!',
+  newBestBadge: 'NEW BEST!',
+  finalScoreLabel: 'SCORE',
+  coinsEarnedLabel: 'KOIN EARNED',
+  doubleCoinsButton: '2× KOIN (AD)',
+  doubleCoinsClaimed: '2× CLAIMED',
+  shareButton: 'SHARE',
+  playAgainButton: 'PLAY AGAIN',
+  rankLabel: 'RANK',
+  rankPemula: 'Pemula',
+  rankTukang: 'Tukang Batagor',
+  rankJuragan: 'Juragan Bandung',
+  rankMaster: 'Master Batagor!',
+  shopTitle: 'WARUNG SHOP',
+  shopBack: 'BACK',
+  shopTabBlades: 'BLADES',
+  shopTabBoards: 'BOARDS',
+  shopFreeCoins: 'FREE +100 KOIN (AD)',
+  shopEquipped: 'EQUIPPED',
+  shopEquip: 'EQUIP',
+  shopBuy: 'BUY',
+  shopNotEnough: 'Need more Koin Kacang!',
+  shopUnlockedToast: 'Unlocked {item}!',
+  comboMantap: 'MANTAP!',
+  comboMantapSub: '3× COMBO',
+  comboRaoseun: 'RAOSEUN!',
+  comboRaoseunSub: '4× COMBO',
+  comboLadaPisan: 'LADA PISAN!',
+  comboLadaPisanSub: '{n}× COMBO',
+  comboGaskeun: 'GASKEUN!',
+  comboGaskeunSub: '{n}× COMBO',
+  frenzyTitle: 'BUMBU FRENZY!',
+  frenzySub: '2× SCORE!',
+  goldenTitle: 'BATAGOR EMAS!',
+  goldenSub: 'SLASH FAST!',
+  gosongTitle: 'ADUH GOSONG!',
+  gosongSub: '-5 PTS',
+  cabaiTitle: 'KADE LADA!',
+  cabaiSub: '-10 PTS',
+  missCallout: 'MISS!',
+  revisitToastEducation: 'Revisit Bonus: +{coins} Koin Kacang!',
+  revisitToastDesktop: 'Shortcut Bonus: +{coins} Koin Kacang!',
+  shareToastOk: 'Score shared!',
+  shareToastSim: 'Share preview sent!',
+  shareToastFail: 'Share unavailable',
+  shareMessageTemplate: 'I scored {score} in Batagor Master ({mode})! Beat my slice!',
+  adClosedEarly: 'Ad closed early',
+  adUnavailable: 'Ad unavailable',
+  adGrantedCoins: '+{coins} Koin Kacang!',
+  adRevivedToast: 'Revived! Keep slicing!',
+  adDoubledToast: 'Coins doubled!',
+  bladeNames: {
+    pisau_dapur: 'Pisau Dapur',
+    golok_sunda: 'Golok Sunda',
+    sodet_wajan: 'Sodet Wajan',
+    sumpit_emas: 'Sumpit Emas',
+  },
+  bladeTaglines: {
+    pisau_dapur: 'Crisp Silver Edge',
+    golok_sunda: 'Jade Bamboo Slash',
+    sodet_wajan: 'Sizzling Wok Flame',
+    sumpit_emas: 'Royal Starlight Trail',
+  },
+  boardNames: {
+    gerobak_klasik: 'Gerobak Klasik',
+    braga_night: 'Braga Night',
+    alunalun_festival: 'Alun-Alun Fest',
+  },
+  boardTaglines: {
+    gerobak_klasik: 'Warm Wood Cart',
+    braga_night: 'Bandung Neon Evening',
+    alunalun_festival: 'Lantern Plaza Mat',
+  },
+  swipeHint: 'Swipe snacks • Combo 3+!',
+  watchHazardsHint: 'Avoid Cabai & Gosong!',
+  pausedHint: 'Gerobak is on standby',
+};
+
+const ID_BUNDLE: TranslationBundle = {
+  localeCode: 'ID',
+  toggleLangLabel: 'ID',
+  titleMain: 'BATAGOR MASTER',
+  titleSub: 'Iris Kuliner Bandung',
+  modeClassic: 'KLASIK',
+  modeClassicDesc: '3 Nyawa • Hindari Cabai',
+  modeArcade: 'SERBU WAKTU',
+  modeArcadeDesc: '60d • Iris Tanpa Henti',
+  bestLabel: 'REKOR',
+  shopButton: 'TOKO WARUNG',
+  coinUnit: 'Koin',
+  scoreLabel: 'SKOR',
+  timeLabel: 'WAKTU',
+  livesLabel: 'NYAWA',
+  frenzyBarLabel: 'BUMBU FRENZY 2×',
+  goldenHintLabel: 'IRIS!',
+  pauseTitle: 'JEDA',
+  resumeButton: 'LANJUT',
+  restartButton: 'ULANGI',
+  homeButton: 'BERANDA',
+  soundOn: 'SUARA ON',
+  soundOff: 'BISU',
+  reviveTitle: 'KADE LADA!',
+  reviveSub: 'Kena bom cabai! Lanjut main?',
+  reviveWatchAd: 'BANGKIT (IKLAN)',
+  reviveSkip: 'AKHIRI',
+  gameOverTitle: 'WARUNG TUTUP!',
+  newBestBadge: 'REKOR BARU!',
+  finalScoreLabel: 'SKOR',
+  coinsEarnedLabel: 'KOIN DIDAPAT',
+  doubleCoinsButton: '2× KOIN (IKLAN)',
+  doubleCoinsClaimed: '2× DIKLAIM',
+  shareButton: 'BAGIKAN',
+  playAgainButton: 'MAIN LAGI',
+  rankLabel: 'GELAR',
+  rankPemula: 'Pemula',
+  rankTukang: 'Tukang Batagor',
+  rankJuragan: 'Juragan Bandung',
+  rankMaster: 'Master Batagor!',
+  shopTitle: 'TOKO WARUNG',
+  shopBack: 'KEMBALI',
+  shopTabBlades: 'PISAU',
+  shopTabBoards: 'TALENAN',
+  shopFreeCoins: 'GRATIS +100 KOIN (IKLAN)',
+  shopEquipped: 'DIPAKAI',
+  shopEquip: 'PAKAI',
+  shopBuy: 'BELI',
+  shopNotEnough: 'Koin Kacang kurang!',
+  shopUnlockedToast: '{item} terbuka!',
+  comboMantap: 'MANTAP!',
+  comboMantapSub: 'KOMBO 3×',
+  comboRaoseun: 'RAOSEUN!',
+  comboRaoseunSub: 'KOMBO 4×',
+  comboLadaPisan: 'LADA PISAN!',
+  comboLadaPisanSub: 'KOMBO {n}×',
+  comboGaskeun: 'GASKEUN!',
+  comboGaskeunSub: 'KOMBO {n}×',
+  frenzyTitle: 'BUMBU FRENZY!',
+  frenzySub: 'SKOR 2×!',
+  goldenTitle: 'BATAGOR EMAS!',
+  goldenSub: 'IRIS CEPAT!',
+  gosongTitle: 'ADUH GOSONG!',
+  gosongSub: '-5 POIN',
+  cabaiTitle: 'KADE LADA!',
+  cabaiSub: '-10 POIN',
+  missCallout: 'LEWAT!',
+  revisitToastEducation: 'Bonus Kembali: +{coins} Koin Kacang!',
+  revisitToastDesktop: 'Bonus Pintasan: +{coins} Koin Kacang!',
+  shareToastOk: 'Skor dibagikan!',
+  shareToastSim: 'Pratinjau bagikan terkirim!',
+  shareToastFail: 'Gagal membagikan',
+  shareMessageTemplate: 'Skorku {score} di Batagor Master ({mode})! Berani kalahin?',
+  adClosedEarly: 'Iklan ditutup terlalu cepat',
+  adUnavailable: 'Iklan tidak tersedia',
+  adGrantedCoins: '+{coins} Koin Kacang!',
+  adRevivedToast: 'Bangkit! Gas terus!',
+  adDoubledToast: 'Koin digandakan!',
+  bladeNames: {
+    pisau_dapur: 'Pisau Dapur',
+    golok_sunda: 'Golok Sunda',
+    sodet_wajan: 'Sodet Wajan',
+    sumpit_emas: 'Sumpit Emas',
+  },
+  bladeTaglines: {
+    pisau_dapur: 'Kilau Baja Tajam',
+    golok_sunda: 'Tebasan Bambu Giok',
+    sodet_wajan: 'Api Wajan Membara',
+    sumpit_emas: 'Jejak Bintang Emas',
+  },
+  boardNames: {
+    gerobak_klasik: 'Gerobak Klasik',
+    braga_night: 'Malam Braga',
+    alunalun_festival: 'Festival Alun-Alun',
+  },
+  boardTaglines: {
+    gerobak_klasik: 'Talenan Kayu Hangat',
+    braga_night: 'Nuansa Malam Bandung',
+    alunalun_festival: 'Lampion Alun-Alun',
+  },
+  swipeHint: 'Iris jajanan • Kombo 3+!',
+  watchHazardsHint: 'Hindari Cabai & Gosong!',
+  pausedHint: 'Gerobak lagi istirahat',
+};
+
+export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
+  en: EN_BUNDLE,
+  id: ID_BUNDLE,
+};
+
+export function getStrings(locale: Locale): TranslationBundle {
+  return locale === 'id' ? ID_BUNDLE : EN_BUNDLE;
+}
+
+export function detectDefaultLocale(hint?: string): Locale {
+  if (!hint) {
+    return 'en';
+  }
+  const lower = hint.toLowerCase();
+  if (
+    lower.startsWith('id') ||
+    lower.startsWith('in') ||
+    lower.startsWith('ms') ||
+    lower.startsWith('su')
+  ) {
+    return 'id';
+  }
+  return 'en';
+}
+
+export function formatTemplate(
+  template: string,
+  vars: Record<string, string | number>,
+): string {
+  let out = template;
+  for (const key of Object.keys(vars)) {
+    out = out.split(`{${key}}`).join(String(vars[key]));
+  }
+  return out;
+}

@@ -1,0 +1,655 @@
+import type { BladeId, SliceableEntityId } from '../types/contracts';
+import { getBladeDef, getEntityDef } from './catalog';
+import { GRAVITY } from './physics';
+
+export interface SplatterDecal {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  secondaryColor: string;
+  life: number;
+  maxLife: number;
+  rotation: number;
+  blobs: number;
+  seed: number;
+}
+
+export interface FlyingHalf {
+  active: boolean;
+  entityId: SliceableEntityId;
+  side: 'left' | 'right';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rotation: number;
+  spin: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface Particle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  gravityScale: number;
+  shape: 'circle' | 'star' | 'diamond' | 'crumb';
+  rotation: number;
+  spin: number;
+}
+
+export interface ShockwaveRing {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  lineWidth: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface FloatingCallout {
+  active: boolean;
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  subText: string;
+  color: string;
+  strokeColor: string;
+  fontSize: number;
+  life: number;
+  maxLife: number;
+  isBanner: boolean;
+}
+
+export interface TrailPoint {
+  x: number;
+  y: number;
+  age: number;
+  maxAge: number;
+}
+
+export interface ToastBanner {
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+const MAX_SPLATTERS = 28;
+const MAX_HALVES = 36;
+const MAX_PARTICLES = 190;
+const MAX_RINGS = 14;
+const MAX_CALLOUTS = 24;
+const MAX_TRAIL_POINTS = 26;
+const TRAIL_MAX_AGE = 0.18;
+
+export class VfxSystem {
+  public readonly splatters: SplatterDecal[] = [];
+  public readonly halves: FlyingHalf[] = [];
+  public readonly particles: Particle[] = [];
+  public readonly rings: ShockwaveRing[] = [];
+  public readonly callouts: FloatingCallout[] = [];
+  public trail: TrailPoint[] = [];
+
+  public shakeTime = 0;
+  public shakeMaxTime = 0.2;
+  public shakeMagnitude = 0;
+  public hitStopTimer = 0;
+  public flashColor = '#FFFFFF';
+  public flashAlpha = 0;
+  public toast: ToastBanner | null = null;
+
+  private rng: () => number;
+
+  constructor(rng: () => number = Math.random) {
+    this.rng = rng;
+    for (let i = 0; i < MAX_SPLATTERS; i += 1) {
+      this.splatters.push({
+        active: false,
+        x: 0,
+        y: 0,
+        radius: 20,
+        color: '#C8823B',
+        secondaryColor: '#4D2612',
+        life: 0,
+        maxLife: 1,
+        rotation: 0,
+        blobs: 5,
+        seed: i * 1.7,
+      });
+    }
+    for (let i = 0; i < MAX_HALVES; i += 1) {
+      this.halves.push({
+        active: false,
+        entityId: 'batagor_tahu',
+        side: 'left',
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        rotation: 0,
+        spin: 0,
+        radius: 42,
+        life: 0,
+        maxLife: 1,
+      });
+    }
+    for (let i = 0; i < MAX_PARTICLES; i += 1) {
+      this.particles.push({
+        active: false,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        size: 5,
+        color: '#FFD43B',
+        life: 0,
+        maxLife: 0.5,
+        gravityScale: 0.6,
+        shape: 'circle',
+        rotation: 0,
+        spin: 0,
+      });
+    }
+    for (let i = 0; i < MAX_RINGS; i += 1) {
+      this.rings.push({
+        active: false,
+        x: 0,
+        y: 0,
+        radius: 10,
+        maxRadius: 100,
+        color: '#FFFFFF',
+        lineWidth: 6,
+        life: 0,
+        maxLife: 0.35,
+      });
+    }
+    for (let i = 0; i < MAX_CALLOUTS; i += 1) {
+      this.callouts.push({
+        active: false,
+        x: 0,
+        y: 0,
+        vy: -55,
+        text: '',
+        subText: '',
+        color: '#FFFFFF',
+        strokeColor: '#2B160B',
+        fontSize: 28,
+        life: 0,
+        maxLife: 0.9,
+        isBanner: false,
+      });
+    }
+  }
+
+  public clearRound(): void {
+    for (let i = 0; i < this.splatters.length; i += 1) this.splatters[i].active = false;
+    for (let i = 0; i < this.halves.length; i += 1) this.halves[i].active = false;
+    for (let i = 0; i < this.particles.length; i += 1) this.particles[i].active = false;
+    for (let i = 0; i < this.rings.length; i += 1) this.rings[i].active = false;
+    for (let i = 0; i < this.callouts.length; i += 1) this.callouts[i].active = false;
+    this.trail = [];
+    this.shakeTime = 0;
+    this.shakeMagnitude = 0;
+    this.hitStopTimer = 0;
+    this.flashAlpha = 0;
+  }
+
+  public clearTrail(): void {
+    this.trail = [];
+  }
+
+  public addTrailPoint(x: number, y: number, bladeId: BladeId): void {
+    this.trail.push({ x, y, age: 0, maxAge: TRAIL_MAX_AGE });
+    if (this.trail.length > MAX_TRAIL_POINTS) {
+      this.trail.shift();
+    }
+    // Emit subtle signature blade sparks while swiping
+    if (this.trail.length >= 2) {
+      const prev = this.trail[this.trail.length - 2];
+      const dx = x - prev.x;
+      const dy = y - prev.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq > 64) {
+        const blade = getBladeDef(bladeId);
+        const count = blade.trailStyle === 'dragon' ? 2 : blade.trailStyle === 'flame' ? 2 : 1;
+        for (let i = 0; i < count; i += 1) {
+          this.spawnParticle({
+            x: x + (this.rng() - 0.5) * 10,
+            y: y + (this.rng() - 0.5) * 10,
+            vx: -dx * 1.4 + (this.rng() - 0.5) * 110,
+            vy: -dy * 1.4 + (this.rng() - 0.5) * 110,
+            size: blade.trailStyle === 'dragon' ? 5.5 + this.rng() * 3.5 : 4 + this.rng() * 3,
+            color: i === 0 ? blade.sparkColor : blade.glowColor,
+            maxLife: 0.22 + this.rng() * 0.14,
+            gravityScale: blade.trailStyle === 'flame' ? -0.35 : 0.15,
+            shape:
+              blade.trailStyle === 'dragon'
+                ? 'star'
+                : blade.trailStyle === 'bamboo'
+                  ? 'diamond'
+                  : 'circle',
+          });
+        }
+      }
+    }
+  }
+
+  public triggerShake(magnitude: number, duration = 0.2): void {
+    if (magnitude >= this.shakeMagnitude || this.shakeTime <= 0) {
+      this.shakeMagnitude = magnitude;
+      this.shakeTime = duration;
+      this.shakeMaxTime = duration;
+    }
+  }
+
+  public triggerHitStop(duration = 0.042): void {
+    if (duration > this.hitStopTimer) {
+      this.hitStopTimer = duration;
+    }
+  }
+
+  public triggerFlash(color: string, alpha = 0.45): void {
+    this.flashColor = color;
+    this.flashAlpha = Math.max(this.flashAlpha, alpha);
+  }
+
+  public showToast(text: string, color = '#FFD43B', duration = 2.6): void {
+    this.toast = { text, color, life: duration, maxLife: duration };
+  }
+
+  public consumeHitStop(rawDt: number): number {
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
+      // Decay screen shake & trail slightly even during hitstop for crisp punch
+      this.decayFlashAndShake(rawDt * 0.4);
+      return 0;
+    }
+    return rawDt;
+  }
+
+  private decayFlashAndShake(dt: number): void {
+    if (this.shakeTime > 0) {
+      this.shakeTime = Math.max(0, this.shakeTime - dt);
+    }
+    if (this.flashAlpha > 0) {
+      this.flashAlpha = Math.max(0, this.flashAlpha - dt * 1.9);
+    }
+  }
+
+  public step(rawDt: number): void {
+    const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(rawDt, 0.05)) : 0;
+    this.decayFlashAndShake(dt);
+
+    if (this.toast) {
+      this.toast.life -= dt;
+      if (this.toast.life <= 0) {
+        this.toast = null;
+      }
+    }
+
+    for (let i = this.trail.length - 1; i >= 0; i -= 1) {
+      this.trail[i].age += dt;
+      if (this.trail[i].age >= this.trail[i].maxAge) {
+        this.trail.splice(i, 1);
+      }
+    }
+
+    for (let i = 0; i < this.splatters.length; i += 1) {
+      const s = this.splatters[i];
+      if (!s.active) continue;
+      s.life -= dt;
+      if (s.life <= 0) s.active = false;
+    }
+
+    for (let i = 0; i < this.halves.length; i += 1) {
+      const h = this.halves[i];
+      if (!h.active) continue;
+      h.life -= dt;
+      h.x += h.vx * dt;
+      h.y += h.vy * dt;
+      h.vy += GRAVITY * 0.92 * dt;
+      h.rotation += h.spin * dt;
+      if (h.life <= 0 || h.y > 1120) h.active = false;
+    }
+
+    for (let i = 0; i < this.particles.length; i += 1) {
+      const p = this.particles[i];
+      if (!p.active) continue;
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += GRAVITY * p.gravityScale * dt;
+      p.rotation += p.spin * dt;
+      if (p.life <= 0) p.active = false;
+    }
+
+    for (let i = 0; i < this.rings.length; i += 1) {
+      const r = this.rings[i];
+      if (!r.active) continue;
+      r.life -= dt;
+      const progress = 1 - Math.max(0, r.life / r.maxLife);
+      r.radius = r.maxRadius * (0.2 + 0.8 * (1 - (1 - progress) * (1 - progress)));
+      if (r.life <= 0) r.active = false;
+    }
+
+    for (let i = 0; i < this.callouts.length; i += 1) {
+      const c = this.callouts[i];
+      if (!c.active) continue;
+      c.life -= dt;
+      c.y += c.vy * dt;
+      c.vy *= 0.94;
+      if (c.life <= 0) c.active = false;
+    }
+  }
+
+  public getShakeOffset(): { ox: number; oy: number } {
+    if (this.shakeTime <= 0 || this.shakeMagnitude <= 0.1) {
+      return { ox: 0, oy: 0 };
+    }
+    const falloff = this.shakeTime / Math.max(0.001, this.shakeMaxTime);
+    const amp = this.shakeMagnitude * falloff;
+    return {
+      ox: (this.rng() * 2 - 1) * amp,
+      oy: (this.rng() * 2 - 1) * amp,
+    };
+  }
+
+  public spawnSliceEffect(
+    entityId: SliceableEntityId,
+    x: number,
+    y: number,
+    angle: number,
+    goldenHit: boolean,
+  ): void {
+    const def = getEntityDef(entityId);
+
+    // Persistent peanut/kecap/lime/gold splatter decal on board
+    this.spawnSplatter(x, y, def.splashPrimary, def.splashSecondary, goldenHit ? 48 : 40);
+
+    // Two rotating sliced halves launching perpendicular to slice angle
+    if (!goldenHit) {
+      const perpX = -Math.sin(angle);
+      const perpY = Math.cos(angle);
+      const speed = 155 + this.rng() * 90;
+      this.spawnHalf(entityId, 'left', x, y, -perpX * speed, -Math.abs(perpY * speed) - 180, angle, -4.5 - this.rng() * 3.5, def.radius);
+      this.spawnHalf(entityId, 'right', x, y, perpX * speed, -Math.abs(perpY * speed) - 165, angle, 4.5 + this.rng() * 3.5, def.radius);
+    } else {
+      // Batagor Emas piñata burst ring & extra stars
+      this.spawnRing(x, y, 108, '#FFD43B', 7, 0.34);
+      this.triggerShake(7, 0.14);
+      this.triggerHitStop(0.036);
+      this.triggerFlash('#FFE680', 0.16);
+    }
+
+    // Sauce droplets & crispy crumbs
+    const dropletCount = goldenHit ? 18 : 13;
+    for (let i = 0; i < dropletCount; i += 1) {
+      const a = this.rng() * Math.PI * 2;
+      const spd = 120 + this.rng() * (goldenHit ? 310 : 240);
+      this.spawnParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 90,
+        size: 4 + this.rng() * (goldenHit ? 7 : 6),
+        color: i % 3 === 0 ? def.splashSecondary : def.splashPrimary,
+        maxLife: 0.38 + this.rng() * 0.28,
+        gravityScale: goldenHit ? 0.35 : 0.72,
+        shape: goldenHit && i % 2 === 0 ? 'star' : i % 3 === 0 ? 'crumb' : 'circle',
+      });
+    }
+
+    // Crisp slice flash ring
+    this.spawnRing(x, y, goldenHit ? 82 : 66, goldenHit ? '#FFF5B8' : def.splashSecondary, 5, 0.25);
+  }
+
+  public spawnFrenzyBurst(x: number, y: number): void {
+    this.spawnRing(x, y, 220, '#9EF01A', 10, 0.45);
+    this.spawnRing(x, y, 160, '#FFD43B', 8, 0.38);
+    this.triggerShake(10, 0.28);
+    this.triggerHitStop(0.052);
+    this.triggerFlash('#FFE55E', 0.34);
+    for (let i = 0; i < 24; i += 1) {
+      const a = (Math.PI * 2 * i) / 24 + (this.rng() - 0.5) * 0.15;
+      const spd = 190 + this.rng() * 240;
+      this.spawnParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: 6 + this.rng() * 7,
+        color: i % 2 === 0 ? '#7FD83B' : '#FFD43B',
+        maxLife: 0.55 + this.rng() * 0.3,
+        gravityScale: 0.25,
+        shape: i % 2 === 0 ? 'star' : 'diamond',
+      });
+    }
+  }
+
+  public spawnCabaiExplosion(x: number, y: number): void {
+    this.spawnSplatter(x, y, '#E63946', '#FF9F1C', 64);
+    this.spawnRing(x, y, 210, '#FF4D4D', 12, 0.42);
+    this.spawnRing(x, y, 140, '#FFD166', 8, 0.32);
+    this.triggerShake(18, 0.38);
+    this.triggerHitStop(0.055);
+    this.triggerFlash('#FF4040', 0.52);
+    for (let i = 0; i < 28; i += 1) {
+      const a = this.rng() * Math.PI * 2;
+      const spd = 160 + this.rng() * 340;
+      this.spawnParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 60,
+        size: 6 + this.rng() * 10,
+        color: i % 3 === 0 ? '#FFD166' : i % 2 === 0 ? '#E63946' : '#FF7B00',
+        maxLife: 0.45 + this.rng() * 0.35,
+        gravityScale: 0.45,
+        shape: i % 3 === 0 ? 'diamond' : 'circle',
+      });
+    }
+  }
+
+  public spawnGosongPuff(x: number, y: number): void {
+    this.spawnSplatter(x, y, '#3A3535', '#6B6363', 46);
+    this.spawnRing(x, y, 96, '#5C5454', 7, 0.34);
+    this.triggerShake(9, 0.22);
+    this.triggerHitStop(0.038);
+    this.triggerFlash('#221E1E', 0.26);
+    for (let i = 0; i < 18; i += 1) {
+      const a = this.rng() * Math.PI * 2;
+      const spd = 70 + this.rng() * 165;
+      this.spawnParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 45,
+        size: 8 + this.rng() * 11,
+        color: i % 2 === 0 ? '#4A4343' : '#7D7474',
+        maxLife: 0.48 + this.rng() * 0.32,
+        gravityScale: -0.18,
+        shape: 'circle',
+      });
+    }
+  }
+
+  public spawnCallout(opts: {
+    x: number;
+    y: number;
+    text: string;
+    subText?: string;
+    color?: string;
+    strokeColor?: string;
+    fontSize?: number;
+    duration?: number;
+    isBanner?: boolean;
+    vy?: number;
+  }): void {
+    let slot = this.callouts[0];
+    for (let i = 0; i < this.callouts.length; i += 1) {
+      if (!this.callouts[i].active) {
+        slot = this.callouts[i];
+        break;
+      }
+      if (this.callouts[i].life < slot.life) {
+        slot = this.callouts[i];
+      }
+    }
+    slot.active = true;
+    slot.x = opts.x;
+    slot.y = opts.y;
+    slot.vy = opts.vy ?? (opts.isBanner ? -38 : -78);
+    slot.text = opts.text;
+    slot.subText = opts.subText ?? '';
+    slot.color = opts.color ?? '#FFF6C2';
+    slot.strokeColor = opts.strokeColor ?? '#2E1408';
+    slot.fontSize = opts.fontSize ?? (opts.isBanner ? 44 : 28);
+    slot.maxLife = opts.duration ?? (opts.isBanner ? 1.15 : 0.72);
+    slot.life = slot.maxLife;
+    slot.isBanner = Boolean(opts.isBanner);
+  }
+
+  private spawnSplatter(
+    x: number,
+    y: number,
+    color: string,
+    secondaryColor: string,
+    radius: number,
+  ): void {
+    let slot = this.splatters[0];
+    for (let i = 0; i < this.splatters.length; i += 1) {
+      if (!this.splatters[i].active) {
+        slot = this.splatters[i];
+        break;
+      }
+      if (this.splatters[i].life < slot.life) {
+        slot = this.splatters[i];
+      }
+    }
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.radius = radius + (this.rng() - 0.5) * 10;
+    slot.color = color;
+    slot.secondaryColor = secondaryColor;
+    slot.maxLife = 4.2 + this.rng() * 1.4;
+    slot.life = slot.maxLife;
+    slot.rotation = this.rng() * Math.PI * 2;
+    slot.blobs = 5 + Math.floor(this.rng() * 4);
+    slot.seed = this.rng() * 100;
+  }
+
+  private spawnHalf(
+    entityId: SliceableEntityId,
+    side: 'left' | 'right',
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    rotation: number,
+    spin: number,
+    radius: number,
+  ): void {
+    let slot = this.halves[0];
+    for (let i = 0; i < this.halves.length; i += 1) {
+      if (!this.halves[i].active) {
+        slot = this.halves[i];
+        break;
+      }
+      if (this.halves[i].life < slot.life) {
+        slot = this.halves[i];
+      }
+    }
+    slot.active = true;
+    slot.entityId = entityId;
+    slot.side = side;
+    slot.x = x;
+    slot.y = y;
+    slot.vx = vx;
+    slot.vy = vy;
+    slot.rotation = rotation;
+    slot.spin = spin;
+    slot.radius = radius;
+    slot.maxLife = 1.35;
+    slot.life = slot.maxLife;
+  }
+
+  private spawnParticle(opts: {
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    size: number;
+    color: string;
+    maxLife: number;
+    gravityScale: number;
+    shape: Particle['shape'];
+  }): void {
+    let slot = this.particles[0];
+    for (let i = 0; i < this.particles.length; i += 1) {
+      if (!this.particles[i].active) {
+        slot = this.particles[i];
+        break;
+      }
+      if (this.particles[i].life < slot.life) {
+        slot = this.particles[i];
+      }
+    }
+    slot.active = true;
+    slot.x = opts.x;
+    slot.y = opts.y;
+    slot.vx = opts.vx;
+    slot.vy = opts.vy;
+    slot.size = opts.size;
+    slot.color = opts.color;
+    slot.maxLife = opts.maxLife;
+    slot.life = opts.maxLife;
+    slot.gravityScale = opts.gravityScale;
+    slot.shape = opts.shape;
+    slot.rotation = this.rng() * Math.PI * 2;
+    slot.spin = (this.rng() - 0.5) * 9;
+  }
+
+  private spawnRing(
+    x: number,
+    y: number,
+    maxRadius: number,
+    color: string,
+    lineWidth: number,
+    maxLife: number,
+  ): void {
+    let slot = this.rings[0];
+    for (let i = 0; i < this.rings.length; i += 1) {
+      if (!this.rings[i].active) {
+        slot = this.rings[i];
+        break;
+      }
+      if (this.rings[i].life < slot.life) {
+        slot = this.rings[i];
+      }
+    }
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.radius = 12;
+    slot.maxRadius = maxRadius;
+    slot.color = color;
+    slot.lineWidth = lineWidth;
+    slot.maxLife = maxLife;
+    slot.life = maxLife;
+  }
+}

@@ -1,0 +1,851 @@
+import {
+  LOGICAL_HEIGHT,
+  LOGICAL_WIDTH,
+  type AudioId,
+  type BladeId,
+  type BoardId,
+  type PlatformAdapter,
+  type RevisitRewardResult,
+  type RevisitRewardScene,
+  type RewardedAdPlacement,
+  type SystemMetrics,
+  type TikTokConfig,
+  type TouchPoint,
+} from '../types/contracts';
+import { runRevisitCheck } from '../platform/revisitRewards';
+import { ASSET_MANIFEST } from './assetManifest';
+import {
+  BLADE_LIST,
+  BOARD_LIST,
+  ENTITY_IDS,
+  SLICEABLE_ENTITY_IDS,
+} from './catalog';
+import { hitTestRect, type HitRegion } from './drawUtils';
+import { GameEngine, type GameEvent } from './engine';
+import { detectDefaultLocale, formatTemplate, getStrings } from './i18n';
+import { GameRenderer, type LoadedAssets } from './renderer';
+import { createDefaultSave, loadSave, persistSave } from './saveStore';
+import { VfxSystem } from './vfx';
+
+export interface BatagorAppHandle {
+  destroy(): void;
+  triggerRevisitRewardCheck(): Promise<void>;
+  simulateRevisitReward(scene: RevisitRewardScene): Promise<void>;
+  resetSave(): void;
+  getFps(): number;
+}
+
+const OUTER_MATTE_COLOR = '#1C120D';
+const ASSET_READY_TIMEOUT_MS = 2500;
+
+function loadImage(
+  platform: PlatformAdapter,
+  src: string,
+  onDone: (ok: boolean) => void,
+) {
+  const img = platform.createImage();
+  let settled = false;
+  const finish = (ok: boolean) => {
+    if (settled) return;
+    settled = true;
+    onDone(ok);
+  };
+  img.onload = () => finish(true);
+  img.onerror = () => finish(false);
+  img.src = src;
+  return img;
+}
+
+function preloadAssets(
+  platform: PlatformAdapter,
+  assets: LoadedAssets,
+  onAllSettled: () => void,
+): void {
+  let pending = 0;
+  let completed = false;
+
+  const done = () => {
+    pending -= 1;
+    if (pending <= 0 && !completed) {
+      completed = true;
+      onAllSettled();
+    }
+  };
+
+  const track = (src: string, assign: (img: ReturnType<PlatformAdapter['createImage']>) => void) => {
+    if (!src) return;
+    pending += 1;
+    const img = loadImage(platform, src, () => done());
+    assign(img);
+  };
+
+  for (const id of ENTITY_IDS) {
+    track(ASSET_MANIFEST.sprites[id], (img) => {
+      assets.sprites[id] = img;
+    });
+  }
+
+  for (const id of SLICEABLE_ENTITY_IDS) {
+    const pair = ASSET_MANIFEST.halves[id];
+    if (!pair) continue;
+    assets.halves[id] = {};
+    track(pair.left, (img) => {
+      const target = assets.halves[id];
+      if (target) target.left = img;
+    });
+    track(pair.right, (img) => {
+      const target = assets.halves[id];
+      if (target) target.right = img;
+    });
+  }
+
+  for (const board of BOARD_LIST) {
+    track(ASSET_MANIFEST.boards[board.id], (img) => {
+      assets.boards[board.id] = img;
+    });
+  }
+
+  track(ASSET_MANIFEST.icons.koin, (img) => {
+    assets.icons.koin = img;
+  });
+  track(ASSET_MANIFEST.icons.revisitReward180, (img) => {
+    assets.icons.revisitReward180 = img;
+  });
+  track(ASSET_MANIFEST.icons.logo, (img) => {
+    assets.icons.logo = img;
+  });
+
+  // Preload audio clips via platform adapter
+  const audioKeys = Object.keys(ASSET_MANIFEST.audio) as AudioId[];
+  for (let i = 0; i < audioKeys.length; i += 1) {
+    const key = audioKeys[i];
+    const src = ASSET_MANIFEST.audio[key];
+    if (src) {
+      platform.preloadAudio(key, src, key === 'bgm_gerobak');
+    }
+  }
+
+  if (pending === 0 && !completed) {
+    completed = true;
+    onAllSettled();
+  }
+}
+
+export function startBatagorGame(
+  platform: PlatformAdapter,
+  config: TikTokConfig,
+): BatagorAppHandle {
+  const initialMetrics = platform.getSystemMetrics();
+  const defaultLocale = detectDefaultLocale(initialMetrics.localeHint);
+  const initialSave = loadSave((k) => platform.getStorage(k), defaultLocale);
+
+  const engine = new GameEngine(initialSave);
+  const vfx = new VfxSystem();
+  const renderer = new GameRenderer();
+  const assets: LoadedAssets = {
+    sprites: {},
+    halves: {},
+    boards: {},
+    icons: {},
+  };
+
+  platform.setMuted(engine.save.muted);
+
+  const canvas = platform.canvas;
+  const ctx = canvas.getContext('2d');
+
+  let destroyed = false;
+  let rafHandle: number | null = null;
+  let lastFrameMs = platform.now();
+  let smoothedFps = 60;
+  let hitRegions: HitRegion[] = [];
+  let activePointerId: number | null = null;
+  let lastTouchX = 0;
+  let lastTouchY = 0;
+  let pressedButtonId: string | null = null;
+  let lastWhooshMs = 0;
+  let whooshToggle = false;
+  let adBusy = false;
+  let bgmStarted = false;
+  let readyReported = false;
+  let firstFrameDrawn = false;
+  let assetsSettled = false;
+  let readyTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
+
+  const tryReportReady = () => {
+    if (readyReported || destroyed) return;
+    if (firstFrameDrawn && assetsSettled) {
+      readyReported = true;
+      if (readyTimeoutHandle !== null) {
+        clearTimeout(readyTimeoutHandle);
+        readyTimeoutHandle = null;
+      }
+      platform.reportReady();
+    }
+  };
+
+  const startBgmIfNeeded = () => {
+    if (!bgmStarted && !engine.save.muted) {
+      bgmStarted = true;
+      platform.playAudio('bgm_gerobak', 0.34);
+    }
+  };
+
+  const saveCurrent = () => {
+    persistSave((k, v) => platform.setStorage(k, v), engine.save);
+  };
+
+  const showAdFeedbackToast = (status: 'closed_early' | 'unavailable' | 'error') => {
+    const s = getStrings(engine.save.locale);
+    if (status === 'closed_early') {
+      vfx.showToast(s.adClosedEarly, '#FFD966', 2.2);
+    } else {
+      vfx.showToast(s.adUnavailable, '#FF9E9E', 2.4);
+    }
+  };
+
+  const showRevisitToast = (result: RevisitRewardResult) => {
+    if (result.status !== 'GRANTED_NOW' || result.coinsGranted <= 0) return;
+    const s = getStrings(engine.save.locale);
+    const msg =
+      result.rewardScene === 'ADD_TO_DESKTOP'
+        ? formatTemplate(s.revisitToastDesktop, { coins: result.coinsGranted })
+        : formatTemplate(s.revisitToastEducation, { coins: result.coinsGranted });
+    vfx.showToast(msg, '#FFE866', 3.4);
+    platform.playAudio('ui_unlock', 0.85);
+    platform.vibrate('medium');
+  };
+
+  const performRevisitCheck = async (forcedScene?: RevisitRewardScene): Promise<void> => {
+    if (destroyed) return;
+    const coinsToGrant =
+      typeof config.revisitReward?.coinsGranted === 'number' &&
+      config.revisitReward.coinsGranted > 0
+        ? config.revisitReward.coinsGranted
+        : 250;
+
+    const adapterToUse = forcedScene
+      ? {
+          checkRevisitMissionReward: async () => ({
+            canReceiveReward: true,
+            rewardScene: forcedScene,
+            scene: forcedScene,
+          }),
+          reportMissionRewardGranted: () => {
+            platform.reportMissionRewardGranted();
+          },
+        }
+      : platform;
+
+    const result = await runRevisitCheck(
+      adapterToUse,
+      () => ({ ...engine.save.revisitClaims }),
+      (nextClaims, grantResult) => {
+        engine.save.revisitClaims = { ...nextClaims };
+        engine.applyRevisitGrant(grantResult);
+        saveCurrent();
+      },
+      Date.now(),
+      coinsToGrant,
+    );
+
+    if (!destroyed && result.status === 'GRANTED_NOW') {
+      showRevisitToast(result);
+    }
+  };
+
+  const runRewardedAd = async (
+    placement: RewardedAdPlacement,
+    onCompleted: () => void,
+  ): Promise<void> => {
+    if (adBusy || destroyed) return;
+    adBusy = true;
+    try {
+      const result = await platform.showRewardedAd(placement);
+      if (destroyed) return;
+      if (result.status === 'completed') {
+        onCompleted();
+      } else {
+        showAdFeedbackToast(result.status);
+      }
+    } catch {
+      if (!destroyed) showAdFeedbackToast('error');
+    } finally {
+      adBusy = false;
+    }
+  };
+
+  const findHitButton = (x: number, y: number): string | null => {
+    for (let i = hitRegions.length - 1; i >= 0; i -= 1) {
+      if (hitTestRect(x, y, hitRegions[i].rect)) {
+        return hitRegions[i].id;
+      }
+    }
+    return null;
+  };
+
+  const handleUiAction = (buttonId: string): void => {
+    const s = getStrings(engine.save.locale);
+    startBgmIfNeeded();
+    platform.playAudio('ui_tap', 0.72);
+    platform.vibrate('light');
+
+    if (buttonId === 'play_classic') {
+      vfx.clearRound();
+      engine.startRun('classic');
+      return;
+    }
+    if (buttonId === 'play_arcade') {
+      vfx.clearRound();
+      engine.startRun('arcade');
+      return;
+    }
+    if (buttonId === 'pause_game') {
+      engine.pause();
+      activePointerId = null;
+      vfx.clearTrail();
+      return;
+    }
+    if (buttonId === 'resume_game') {
+      engine.resume();
+      return;
+    }
+    if (buttonId === 'restart_game') {
+      vfx.clearRound();
+      engine.startRun(engine.mode);
+      return;
+    }
+    if (buttonId === 'go_home') {
+      vfx.clearRound();
+      engine.goHome();
+      return;
+    }
+    if (buttonId === 'open_shop') {
+      engine.openShop(engine.screen);
+      return;
+    }
+    if (buttonId === 'close_shop') {
+      engine.closeShop();
+      return;
+    }
+    if (buttonId === 'tab_blades') {
+      engine.setShopTab('blades');
+      return;
+    }
+    if (buttonId === 'tab_boards') {
+      engine.setShopTab('boards');
+      return;
+    }
+    if (buttonId === 'toggle_mute') {
+      const muted = engine.toggleMute();
+      platform.setMuted(muted);
+      if (muted) {
+        platform.pauseAllAudio();
+      } else {
+        if (!bgmStarted) {
+          startBgmIfNeeded();
+        } else {
+          platform.resumeBgm();
+        }
+        platform.playAudio('ui_tap', 0.72);
+      }
+      saveCurrent();
+      return;
+    }
+    if (buttonId === 'toggle_lang') {
+      engine.toggleLocale();
+      saveCurrent();
+      return;
+    }
+    if (buttonId === 'revive_skip') {
+      engine.declineRevive();
+      return;
+    }
+    if (buttonId === 'revive_ad') {
+      void runRewardedAd('classic_revive', () => {
+        if (engine.reviveFromAd()) {
+          vfx.showToast(s.adRevivedToast, '#6BFFB0', 2.4);
+          platform.playAudio('ui_unlock', 0.85);
+          platform.vibrate('medium');
+        }
+      });
+      return;
+    }
+    if (buttonId === 'double_coins') {
+      if (engine.doubleCoinsClaimed || engine.runCoinsEarned <= 0) return;
+      void runRewardedAd('double_coins', () => {
+        const added = engine.claimDoubleCoins();
+        if (added > 0) {
+          saveCurrent();
+          vfx.showToast(`${s.adDoubledToast} (+${added})`, '#FFE866', 2.6);
+          platform.playAudio('ui_unlock', 0.85);
+          platform.vibrate('medium');
+        }
+      });
+      return;
+    }
+    if (buttonId === 'shop_free_coins') {
+      void runRewardedAd('shop_free_coins', () => {
+        engine.grantFreeShopCoins(100);
+        saveCurrent();
+        vfx.showToast(formatTemplate(s.adGrantedCoins, { coins: 100 }), '#FFE866', 2.5);
+        platform.playAudio('ui_unlock', 0.85);
+        platform.vibrate('medium');
+      });
+      return;
+    }
+    if (buttonId === 'share_score') {
+      const modeName = engine.mode === 'arcade' ? s.modeArcade : s.modeClassic;
+      const title = formatTemplate(s.shareMessageTemplate, {
+        score: engine.score,
+        mode: modeName,
+      });
+      void platform
+        .shareScore({
+          title,
+          query: `mode=${engine.mode}&score=${engine.score}`,
+          score: engine.score,
+          mode: engine.mode,
+        })
+        .then((res) => {
+          if (destroyed) return;
+          if (res.ok) {
+            vfx.showToast(res.simulated ? s.shareToastSim : s.shareToastOk, '#8DF7B7', 2.4);
+          } else {
+            vfx.showToast(s.shareToastFail, '#FF9E9E', 2.2);
+          }
+        })
+        .catch(() => {
+          if (!destroyed) vfx.showToast(s.shareToastFail, '#FF9E9E', 2.2);
+        });
+      return;
+    }
+
+    if (buttonId.startsWith('blade_')) {
+      const bladeId = buttonId.slice('blade_'.length) as BladeId;
+      if (BLADE_LIST.some((b) => b.id === bladeId)) {
+        const res = engine.buyOrEquipBlade(bladeId);
+        if (res.action === 'unlocked') {
+          saveCurrent();
+          platform.playAudio('ui_unlock', 0.9);
+          platform.vibrate('medium');
+          vfx.showToast(
+            formatTemplate(s.shopUnlockedToast, { item: s.bladeNames[bladeId] }),
+            '#FFE866',
+            2.4,
+          );
+        } else if (res.action === 'equipped') {
+          saveCurrent();
+        } else {
+          vfx.showToast(s.shopNotEnough, '#FF9E9E', 2.0);
+        }
+      }
+      return;
+    }
+
+    if (buttonId.startsWith('board_')) {
+      const boardId = buttonId.slice('board_'.length) as BoardId;
+      if (BOARD_LIST.some((b) => b.id === boardId)) {
+        const res = engine.buyOrEquipBoard(boardId);
+        if (res.action === 'unlocked') {
+          saveCurrent();
+          platform.playAudio('ui_unlock', 0.9);
+          platform.vibrate('medium');
+          vfx.showToast(
+            formatTemplate(s.shopUnlockedToast, { item: s.boardNames[boardId] }),
+            '#FFE866',
+            2.4,
+          );
+        } else if (res.action === 'equipped') {
+          saveCurrent();
+        } else {
+          vfx.showToast(s.shopNotEnough, '#FF9E9E', 2.0);
+        }
+      }
+    }
+  };
+
+  const processEngineEvents = (events: GameEvent[]) => {
+    const s = getStrings(engine.save.locale);
+    let dirty = false;
+
+    for (let i = 0; i < events.length; i += 1) {
+      const ev = events[i];
+      switch (ev.type) {
+        case 'slice': {
+          vfx.spawnSliceEffect(ev.entityId, ev.x, ev.y, ev.angle, ev.goldenHit);
+          vfx.spawnCallout({
+            x: ev.x,
+            y: ev.y - 16,
+            text: `+${ev.points}`,
+            subText: ev.coins > 0 ? `+${ev.coins} ${s.coinUnit}` : '',
+            color: ev.goldenHit ? '#FFF176' : ev.frenzy ? '#B2FF59' : '#FFFFFF',
+            fontSize: ev.goldenHit ? 32 : 26,
+            duration: 0.68,
+          });
+          if (ev.goldenHit) {
+            platform.playAudio('golden_hit', 0.9);
+            platform.vibrate('medium');
+          } else {
+            platform.playAudio('slice_crunch', 0.78);
+            platform.vibrate('light');
+          }
+          break;
+        }
+        case 'combo': {
+          const bannerText =
+            ev.tier === 'gaskeun'
+              ? s.comboGaskeun
+              : ev.tier === 'lada_pisan'
+                ? s.comboLadaPisan
+                : ev.tier === 'raoseun'
+                  ? s.comboRaoseun
+                  : s.comboMantap;
+          const subText =
+            ev.tier === 'gaskeun'
+              ? formatTemplate(s.comboGaskeunSub, { n: ev.count })
+              : ev.tier === 'lada_pisan'
+                ? formatTemplate(s.comboLadaPisanSub, { n: ev.count })
+                : ev.tier === 'raoseun'
+                  ? s.comboRaoseunSub
+                  : s.comboMantapSub;
+          const color =
+            ev.tier === 'gaskeun'
+              ? '#FFE033'
+              : ev.tier === 'lada_pisan'
+                ? '#FF7043'
+                : ev.tier === 'raoseun'
+                  ? '#8DF7B7'
+                  : '#FFF5B0';
+
+          vfx.spawnCallout({
+            x: ev.x,
+            y: ev.y - 34,
+            text: bannerText,
+            subText: `${subText}  +${ev.bonusPoints}`,
+            color,
+            strokeColor: '#351203',
+            fontSize: ev.tier === 'gaskeun' ? 48 : 40,
+            duration: 1.15,
+            isBanner: true,
+          });
+          vfx.triggerHitStop(ev.count >= 5 ? 0.048 : 0.036);
+          vfx.triggerShake(ev.count >= 5 ? 10 : 6, 0.22);
+          platform.playAudio('combo_angklung', 0.92);
+          platform.vibrate('medium');
+          break;
+        }
+        case 'frenzy_start': {
+          vfx.spawnFrenzyBurst(ev.x, ev.y);
+          vfx.spawnCallout({
+            x: LOGICAL_WIDTH * 0.5,
+            y: 310,
+            text: s.frenzyTitle,
+            subText: s.frenzySub,
+            color: '#FFE854',
+            strokeColor: '#2B4200',
+            fontSize: 44,
+            duration: 1.35,
+            isBanner: true,
+          });
+          platform.playAudio('fever_start', 0.95);
+          platform.vibrate('heavy');
+          break;
+        }
+        case 'cabai_hit': {
+          vfx.spawnCabaiExplosion(ev.x, ev.y);
+          vfx.spawnCallout({
+            x: Math.max(100, Math.min(LOGICAL_WIDTH - 100, ev.x)),
+            y: Math.max(200, ev.y - 24),
+            text: s.cabaiTitle,
+            subText: ev.penalty > 0 ? s.cabaiSub : '',
+            color: '#FF5C5C',
+            strokeColor: '#2E0406',
+            fontSize: 40,
+            duration: 1.05,
+            isBanner: true,
+          });
+          platform.playAudio('cabai_boom', 0.95);
+          platform.vibrate('heavy');
+          break;
+        }
+        case 'gosong_hit': {
+          vfx.spawnGosongPuff(ev.x, ev.y);
+          vfx.spawnCallout({
+            x: Math.max(96, Math.min(LOGICAL_WIDTH - 96, ev.x)),
+            y: Math.max(195, ev.y - 18),
+            text: s.gosongTitle,
+            subText: s.gosongSub,
+            color: '#CFC8C8',
+            strokeColor: '#1E1A1A',
+            fontSize: 34,
+            duration: 0.95,
+            isBanner: true,
+          });
+          platform.playAudio('gosong_cough', 0.85);
+          platform.vibrate('medium');
+          break;
+        }
+        case 'miss': {
+          vfx.spawnCallout({
+            x: ev.x,
+            y: ev.y,
+            text: s.missCallout,
+            color: '#FF7070',
+            strokeColor: '#36090C',
+            fontSize: 28,
+            duration: 0.8,
+            vy: -48,
+          });
+          vfx.triggerShake(5, 0.16);
+          platform.playAudio('miss_drop', 0.78);
+          platform.vibrate('light');
+          break;
+        }
+        case 'revive_success': {
+          vfx.triggerFlash('#6BFFB0', 0.3);
+          break;
+        }
+        case 'game_over': {
+          platform.playAudio('game_over', 0.88);
+          platform.vibrate('medium');
+          break;
+        }
+        case 'save_dirty': {
+          dirty = true;
+          break;
+        }
+        case 'spawn_whoosh': {
+          break;
+        }
+      }
+    }
+
+    if (dirty) {
+      saveCurrent();
+    }
+  };
+
+  // Pointer listeners (adapter delivers coords already in logical 540×960)
+  const onTouchStart = (pt: TouchPoint) => {
+    if (destroyed) return;
+    startBgmIfNeeded();
+
+    const hitId = findHitButton(pt.x, pt.y);
+    if (engine.screen === 'PLAYING') {
+      if (hitId === 'pause_game' || hitId === 'toggle_mute') {
+        pressedButtonId = hitId;
+        activePointerId = pt.id;
+        return;
+      }
+      activePointerId = pt.id;
+      lastTouchX = pt.x;
+      lastTouchY = pt.y;
+      vfx.clearTrail();
+      vfx.addTrailPoint(pt.x, pt.y, engine.save.equippedBlade);
+      return;
+    }
+
+    activePointerId = pt.id;
+    pressedButtonId = hitId;
+  };
+
+  const onTouchMove = (pt: TouchPoint) => {
+    if (destroyed || activePointerId === null || pt.id !== activePointerId) return;
+
+    if (engine.screen !== 'PLAYING' || pressedButtonId !== null) {
+      return;
+    }
+
+    const dx = pt.x - lastTouchX;
+    const dy = pt.y - lastTouchY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < 2) return;
+
+    vfx.addTrailPoint(pt.x, pt.y, engine.save.equippedBlade);
+
+    // Velocity-gated swipe whoosh SFX
+    const nowMs = platform.now();
+    if (dist >= 22 && nowMs - lastWhooshMs >= 165) {
+      lastWhooshMs = nowMs;
+      whooshToggle = !whooshToggle;
+      platform.playAudio(whooshToggle ? 'swipe_1' : 'swipe_2', 0.42);
+    }
+
+    engine.sliceSegment(lastTouchX, lastTouchY, pt.x, pt.y);
+    lastTouchX = pt.x;
+    lastTouchY = pt.y;
+  };
+
+  const onTouchEnd = (pt: TouchPoint) => {
+    if (destroyed || activePointerId === null || pt.id !== activePointerId) return;
+
+    if (pressedButtonId !== null) {
+      const hitAtRelease = findHitButton(pt.x, pt.y);
+      const target = pressedButtonId;
+      pressedButtonId = null;
+      activePointerId = null;
+      if (hitAtRelease === target) {
+        handleUiAction(target);
+      }
+      return;
+    }
+
+    activePointerId = null;
+  };
+
+  const onTouchCancel = (pt: TouchPoint) => {
+    if (activePointerId !== null && pt.id === activePointerId) {
+      activePointerId = null;
+      pressedButtonId = null;
+      vfx.clearTrail();
+    }
+  };
+
+  platform.onTouchStart(onTouchStart);
+  platform.onTouchMove(onTouchMove);
+  platform.onTouchEnd(onTouchEnd);
+  platform.onTouchCancel(onTouchCancel);
+
+  // Single lifecycle listeners for hide / show
+  platform.onHide(() => {
+    if (destroyed) return;
+    if (engine.screen === 'PLAYING') {
+      engine.pause();
+    }
+    activePointerId = null;
+    pressedButtonId = null;
+    vfx.clearTrail();
+    platform.pauseAllAudio();
+    saveCurrent();
+  });
+
+  platform.onShow(() => {
+    if (destroyed) return;
+    lastFrameMs = platform.now();
+    if (!engine.save.muted) {
+      platform.resumeBgm();
+    }
+    void performRevisitCheck();
+  });
+
+  // Render helper with uniform centered portrait scaling
+  const renderFrame = (metrics: SystemMetrics) => {
+    if (!ctx) return;
+    const dpr = Math.max(1, Math.min(3, metrics.pixelRatio || 1));
+    const cssW = Math.max(1, metrics.windowWidth);
+    const cssH = Math.max(1, metrics.windowHeight);
+    const targetW = Math.round(cssW * dpr);
+    const targetH = Math.round(cssH * dpr);
+
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Outer dark warm matte letterbox fill
+    ctx.fillStyle = OUTER_MATTE_COLOR;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // Uniform centered scale into 540×960 logical portrait coords
+    const scale = Math.min(cssW / LOGICAL_WIDTH, cssH / LOGICAL_HEIGHT);
+    const offsetX = (cssW - LOGICAL_WIDTH * scale) * 0.5;
+    const offsetY = (cssH - LOGICAL_HEIGHT * scale) * 0.5;
+
+    ctx.translate(offsetX, offsetY);
+    ctx.scale(scale, scale);
+
+    hitRegions = renderer.render(ctx, engine, vfx, assets, {
+      pressedId: pressedButtonId,
+      metrics,
+      adBusy,
+    });
+
+    ctx.restore();
+  };
+
+  // Main animation loop
+  const frame = (ts: number) => {
+    if (destroyed) return;
+    const nowMs = Number.isFinite(ts) && ts > 0 ? ts : platform.now();
+    const rawDt = Math.max(0, Math.min(0.05, (nowMs - lastFrameMs) / 1000));
+    lastFrameMs = nowMs;
+
+    if (rawDt > 0.001) {
+      const instantFps = 1 / rawDt;
+      smoothedFps = smoothedFps * 0.9 + Math.min(120, instantFps) * 0.1;
+    }
+
+    const simDt = vfx.consumeHitStop(rawDt);
+    if (simDt > 0) {
+      engine.step(simDt);
+      processEngineEvents(engine.drainEvents());
+    }
+    vfx.step(rawDt);
+
+    const metrics = platform.getSystemMetrics();
+    renderFrame(metrics);
+
+    if (!firstFrameDrawn) {
+      firstFrameDrawn = true;
+      tryReportReady();
+    }
+
+    rafHandle = platform.requestAnimationFrame(frame);
+  };
+
+  // Kick off asset preloading with safety timeout so game never hangs waiting for slow images
+  readyTimeoutHandle = setTimeout(() => {
+    assetsSettled = true;
+    tryReportReady();
+  }, ASSET_READY_TIMEOUT_MS);
+
+  preloadAssets(platform, assets, () => {
+    assetsSettled = true;
+    tryReportReady();
+  });
+
+  // Initial revisit mission reward check on launch
+  void performRevisitCheck();
+
+  // First immediate render + start loop
+  renderFrame(initialMetrics);
+  firstFrameDrawn = true;
+  tryReportReady();
+  rafHandle = platform.requestAnimationFrame(frame);
+
+  return {
+    destroy() {
+      destroyed = true;
+      if (rafHandle !== null) {
+        platform.cancelAnimationFrame(rafHandle);
+        rafHandle = null;
+      }
+      if (readyTimeoutHandle !== null) {
+        clearTimeout(readyTimeoutHandle);
+        readyTimeoutHandle = null;
+      }
+      platform.pauseAllAudio();
+      saveCurrent();
+    },
+    triggerRevisitRewardCheck() {
+      return performRevisitCheck();
+    },
+    simulateRevisitReward(scene: RevisitRewardScene) {
+      return performRevisitCheck(scene);
+    },
+    resetSave() {
+      const fresh = createDefaultSave(engine.save.locale);
+      engine.resetSave(fresh);
+      vfx.clearRound();
+      platform.setMuted(fresh.muted);
+      saveCurrent();
+    },
+    getFps() {
+      return Math.round(smoothedFps);
+    },
+  };
+}
