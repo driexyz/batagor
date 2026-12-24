@@ -1,0 +1,759 @@
+#!/usr/bin/env python3
+"""
+Process raw Nano Banana generated images into optimized game assets for Batagor Master.
+
+- Removes solid magenta (#FF00FF) backgrounds via dynamic corner sampling,
+  border flood-fill, enclosed hole clearing, smooth anti-aliased edge feathering,
+  and foreground color decontamination (magenta spill suppression).
+- Crops and centers all sprites (192x192) and icons (64x64, 180x180, 320x240).
+- Generates crisp ~30 deg diagonal-sliced left/right halves for all 7 sliceable entities
+  with painted filling/crust cut ribbons and warm dark outlines.
+- Quantizes all PNGs with Pillow FASTOCTREE (256 colors, preserving RGBA alpha) + optimize=True.
+- Resizes and saves 3 boards as exact 540x960 progressive JPEGs (quality 78).
+- Verifies alpha integrity, file sizes (< 1.5 MB total), and writes a visual QA contact sheet.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import statistics
+from collections import deque
+from pathlib import Path
+from typing import Callable, Tuple
+
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW_DIR = ROOT / "assets" / "raw"
+SPRITES_DIR = ROOT / "assets" / "sprites"
+BOARDS_DIR = ROOT / "assets" / "boards"
+ICONS_DIR = ROOT / "assets" / "icons"
+
+CONTACT_SHEET_PATH = Path(
+    "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/"
+    "8ccfe569-7658-46d8-91bf-cc17af5da500/scratch/asset_contact_sheet.png"
+)
+
+ALL_ENTITIES = [
+    "batagor_tahu",
+    "siomay_goreng",
+    "pangsit_goreng",
+    "telur_batagor",
+    "kentang_goreng",
+    "jeruk_limau",
+    "batagor_emas",
+    "cabai_bomb",
+    "batagor_gosong",
+]
+
+SLICEABLE_ENTITIES = [
+    "batagor_tahu",
+    "siomay_goreng",
+    "pangsit_goreng",
+    "telur_batagor",
+    "kentang_goreng",
+    "jeruk_limau",
+    "batagor_emas",
+]
+
+BOARDS = [
+    ("board_gerobak", "board_gerobak.jpg"),
+    ("board_braga", "board_braga.jpg"),
+    ("board_alunalun", "board_alunalun.jpg"),
+]
+
+# Cut ribbon styling: (outer_outline_rgb, crust_rgb, inner_fill_rgb)
+SLICE_STYLES = {
+    "batagor_tahu": ((74, 34, 14), (206, 134, 46), (250, 232, 198)),
+    "siomay_goreng": ((78, 36, 16), (208, 136, 48), (244, 198, 174)),
+    "pangsit_goreng": ((76, 36, 14), (204, 126, 34), (252, 224, 152)),
+    "telur_batagor": ((78, 40, 14), (210, 140, 44), (252, 248, 234)),
+    "kentang_goreng": ((76, 38, 14), (190, 122, 36), (250, 224, 136)),
+    "jeruk_limau": ((36, 72, 20), (232, 244, 186), (168, 224, 58)),
+    "batagor_emas": ((94, 52, 10), (232, 154, 24), (255, 232, 94)),
+}
+
+
+def clamp(v: float, lo: float = 0.0, hi: float = 255.0) -> float:
+    return lo if v < lo else (hi if v > hi else v)
+
+
+def sample_corner_bg(im: Image.Image, patch: int = 12) -> Tuple[int, int, int]:
+    w, h = im.size
+    px = im.load()
+    rs, gs, bs = [], [], []
+    corners = [(0, 0), (w - patch, 0), (0, h - patch), (w - patch, h - patch)]
+    for cx, cy in corners:
+        for y in range(max(0, cy), min(h, cy + patch)):
+            for x in range(max(0, cx), min(w, cx + patch)):
+                r, g, b = px[x, y][:3]
+                rs.append(r)
+                gs.append(g)
+                bs.append(b)
+    return (
+        int(statistics.median(rs)),
+        int(statistics.median(gs)),
+        int(statistics.median(bs)),
+    )
+
+
+def remove_magenta_bg(src_im: Image.Image) -> Tuple[Image.Image, dict]:
+    """
+    Remove flat magenta background cleanly:
+    1. Border BFS flood-fill using color distance + magenta-ness metric.
+    2. Enclosed magenta hole clearing (only strongly magenta pixels).
+    3. Distance field from background (up to 4 px) for anti-aliased edge feathering
+       and magenta color decontamination (spill suppression).
+    4. Remove tiny disconnected noise specks (<= 30 px).
+    """
+    rgb_im = src_im.convert("RGB")
+    w, h = rgb_im.size
+    bg_r, bg_g, bg_b = sample_corner_bg(rgb_im)
+    bg_m = max(1, min(bg_r, bg_b) - bg_g)  # ~250 for pure magenta
+
+    raw = bytearray(rgb_im.tobytes())
+    total = w * h
+
+    def dist2(idx3: int) -> int:
+        dr = raw[idx3] - bg_r
+        dg = raw[idx3 + 1] - bg_g
+        db = raw[idx3 + 2] - bg_b
+        return dr * dr + dg * dg + db * db
+
+    def magenta_score(idx3: int) -> int:
+        r = raw[idx3]
+        g = raw[idx3 + 1]
+        b = raw[idx3 + 2]
+        return min(r, b) - g
+
+    # 1. Border flood-fill (generous tolerance because food/gold/red never sit near #FF00FF)
+    fill_tol2 = 120 * 120
+    bg_mask = bytearray(total)
+    q = deque()
+
+    def try_seed(x: int, y: int) -> None:
+        i = y * w + x
+        if bg_mask[i]:
+            return
+        i3 = i * 3
+        if dist2(i3) <= fill_tol2 or magenta_score(i3) >= 135:
+            bg_mask[i] = 1
+            q.append(i)
+
+    for x in range(w):
+        try_seed(x, 0)
+        try_seed(x, h - 1)
+    for y in range(h):
+        try_seed(0, y)
+        try_seed(w - 1, y)
+
+    while q:
+        i = q.popleft()
+        x = i % w
+        y = i // w
+        if x > 0:
+            n = i - 1
+            if not bg_mask[n]:
+                n3 = n * 3
+                if dist2(n3) <= fill_tol2 or magenta_score(n3) >= 135:
+                    bg_mask[n] = 1
+                    q.append(n)
+        if x + 1 < w:
+            n = i + 1
+            if not bg_mask[n]:
+                n3 = n * 3
+                if dist2(n3) <= fill_tol2 or magenta_score(n3) >= 135:
+                    bg_mask[n] = 1
+                    q.append(n)
+        if y > 0:
+            n = i - w
+            if not bg_mask[n]:
+                n3 = n * 3
+                if dist2(n3) <= fill_tol2 or magenta_score(n3) >= 135:
+                    bg_mask[n] = 1
+                    q.append(n)
+        if y + 1 < h:
+            n = i + w
+            if not bg_mask[n]:
+                n3 = n * 3
+                if dist2(n3) <= fill_tol2 or magenta_score(n3) >= 135:
+                    bg_mask[n] = 1
+                    q.append(n)
+
+    # 2. Clear enclosed interior background holes that strongly match magenta
+    hole_tol2 = 92 * 92
+    holes_cleared = 0
+    for i in range(total):
+        if bg_mask[i]:
+            continue
+        i3 = i * 3
+        m = magenta_score(i3)
+        if m >= 120 or dist2(i3) <= hole_tol2:
+            bg_mask[i] = 1
+            holes_cleared += 1
+
+    # 3. Compute distance to background up to 4 px for smooth feather + despill
+    INF = 99
+    dist_bg = bytearray([INF]) * total
+    dq = deque()
+    for i in range(total):
+        if bg_mask[i]:
+            dist_bg[i] = 0
+            x = i % w
+            y = i // w
+            if (
+                (x > 0 and not bg_mask[i - 1])
+                or (x + 1 < w and not bg_mask[i + 1])
+                or (y > 0 and not bg_mask[i - w])
+                or (y + 1 < h and not bg_mask[i + w])
+            ):
+                dq.append(i)
+
+    while dq:
+        i = dq.popleft()
+        d = dist_bg[i]
+        if d >= 4:
+            continue
+        x = i % w
+        y = i // w
+        nd = d + 1
+        if x > 0 and dist_bg[i - 1] > nd:
+            dist_bg[i - 1] = nd
+            dq.append(i - 1)
+        if x + 1 < w and dist_bg[i + 1] > nd:
+            dist_bg[i + 1] = nd
+            dq.append(i + 1)
+        if y > 0 and dist_bg[i - w] > nd:
+            dist_bg[i - w] = nd
+            dq.append(i - w)
+        if y + 1 < h and dist_bg[i + w] > nd:
+            dist_bg[i + w] = nd
+            dq.append(i + w)
+
+    out = bytearray(total * 4)
+    halo_pixels_cleaned = 0
+    max_fg_m = -999
+
+    for i in range(total):
+        i3 = i * 3
+        i4 = i * 4
+        if bg_mask[i]:
+            out[i4] = 0
+            out[i4 + 1] = 0
+            out[i4 + 2] = 0
+            out[i4 + 3] = 0
+            continue
+
+        r = raw[i3]
+        g = raw[i3 + 1]
+        b = raw[i3 + 2]
+        d = dist_bg[i]
+        m = min(r, b) - g
+
+        if d <= 4:
+            if m > 10:
+                halo_pixels_cleaned += 1
+                # Smooth alpha unmixing against corner magenta
+                if d == 1 and m >= 48:
+                    alpha = clamp(1.0 - (m - 12) / 96.0, 0.0, 1.0)
+                elif m >= 90:
+                    alpha = clamp(1.0 - (m - 16) / 112.0, 0.0, 1.0)
+                elif d == 1:
+                    alpha = clamp(1.0 - (m - 10) / 130.0, 0.0, 1.0)
+                else:
+                    alpha = clamp(1.0 - (m - 18) / 150.0, 0.0, 1.0)
+
+                if alpha < 0.06:
+                    out[i4] = 0
+                    out[i4 + 1] = 0
+                    out[i4 + 2] = 0
+                    out[i4 + 3] = 0
+                    continue
+
+                # Decontaminate foreground color: remove magenta contribution
+                ur = (r - (1.0 - alpha) * bg_r) / alpha
+                ug = (g - (1.0 - alpha) * bg_g) / alpha
+                ub = (b - (1.0 - alpha) * bg_b) / alpha
+
+                # Extra spill clamp so outline pixels stay warm dark-brown, never purple
+                spill = max(0.0, min(ur, ub) - ug - 4.0)
+                if spill > 0:
+                    ur -= spill * 0.72
+                    ub -= spill * 1.05
+                # Prevent residual blue exceeding warm tones on dark outlines
+                if d <= 2 and ub > max(ur, ug) + 6 and (ur + ug + ub) / 3.0 < 150:
+                    ub = min(ub, max(ur, ug) * 0.6 + ug * 0.4)
+
+                out[i4] = int(clamp(ur))
+                out[i4 + 1] = int(clamp(ug))
+                out[i4 + 2] = int(clamp(ub))
+                out[i4 + 3] = int(clamp(alpha * 255.0))
+                continue
+            elif d == 1:
+                # Slight safety despill on very edge dark outlines near JPEG noise
+                d_to_bg = math.sqrt(dist2(i3))
+                if d_to_bg < 165 and b > g + 8 and r > g + 8:
+                    spill = min(r, b) - g
+                    r = int(clamp(r - spill * 0.7))
+                    b = int(clamp(b - spill * 1.0))
+                    halo_pixels_cleaned += 1
+
+        if m > max_fg_m and d > 4:
+            max_fg_m = m
+
+        out[i4] = r
+        out[i4 + 1] = g
+        out[i4 + 2] = b
+        out[i4 + 3] = 255
+
+    # 4. Kill tiny isolated specks (<= 30 opaque/semi-opaque pixels)
+    visited = bytearray(total)
+    specks_removed = 0
+    for i in range(total):
+        if visited[i] or out[i * 4 + 3] == 0:
+            continue
+        comp = []
+        cq = deque([i])
+        visited[i] = 1
+        while cq:
+            cur = cq.popleft()
+            comp.append(cur)
+            x = cur % w
+            y = cur // w
+            if x > 0 and not visited[cur - 1] and out[(cur - 1) * 4 + 3] > 0:
+                visited[cur - 1] = 1
+                cq.append(cur - 1)
+            if x + 1 < w and not visited[cur + 1] and out[(cur + 1) * 4 + 3] > 0:
+                visited[cur + 1] = 1
+                cq.append(cur + 1)
+            if y > 0 and not visited[cur - w] and out[(cur - w) * 4 + 3] > 0:
+                visited[cur - w] = 1
+                cq.append(cur - w)
+            if y + 1 < h and not visited[cur + w] and out[(cur + w) * 4 + 3] > 0:
+                visited[cur + w] = 1
+                cq.append(cur + w)
+        if len(comp) <= 30:
+            for p in comp:
+                p4 = p * 4
+                out[p4] = out[p4 + 1] = out[p4 + 2] = out[p4 + 3] = 0
+            specks_removed += 1
+
+    rgba_im = Image.frombytes("RGBA", (w, h), bytes(out))
+    stats = {
+        "bg": (bg_r, bg_g, bg_b),
+        "holes_cleared": holes_cleared,
+        "halo_cleaned": halo_pixels_cleaned,
+        "specks_removed": specks_removed,
+        "max_fg_m": max_fg_m,
+    }
+    return rgba_im, stats
+
+
+def fit_centered(im: Image.Image, target_w: int, target_h: int, inner_pad: int) -> Image.Image:
+    """Autocrop to alpha > 16 bbox and center cleanly inside (target_w, target_h)."""
+    alpha = im.split()[3]
+    # Threshold alpha slightly so faint dust doesn't bias bounding box
+    mask = alpha.point(lambda a: 255 if a > 16 else 0)
+    bbox = mask.getbbox()
+    if bbox is None:
+        raise ValueError("Image became completely transparent after background removal!")
+    cropped = im.crop(bbox)
+    cw, ch = cropped.size
+    max_w = target_w - inner_pad * 2
+    max_h = target_h - inner_pad * 2
+    scale = min(max_w / cw, max_h / ch)
+    nw = max(1, round(cw * scale))
+    nh = max(1, round(ch * scale))
+    resized = cropped.resize((nw, nh), Image.Resampling.LANCZOS)
+
+    canvas = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
+    ox = (target_w - nw) // 2
+    oy = (target_h - nh) // 2
+    canvas.paste(resized, (ox, oy), resized)
+    return canvas
+
+
+def build_sliced_halves(full_im: Image.Image, entity_id: str) -> Tuple[Image.Image, Image.Image]:
+    """
+    Create crisp diagonal-sliced left/right halves (~30 deg tilt from vertical)
+    passing through the opaque centroid of full_im, with painted filling/crust
+    cut ribbons and thin warm dark-brown outline along the cut face.
+    """
+    w, h = full_im.size
+    px = full_im.load()
+
+    # Find opaque centroid and cut-span extents along the tangent axis
+    angle = math.radians(30.0)
+    nx, ny = math.cos(angle), math.sin(angle)  # normal pointing right-down
+    tx, ty = -ny, nx  # tangent running along the cut line
+
+    sx = sy = cnt = 0.0
+    for y in range(h):
+        for x in range(w):
+            a = px[x, y][3]
+            if a > 128:
+                sx += x
+                sy += y
+                cnt += 1
+    cx = sx / cnt
+    cy = sy / cnt
+
+    # Compute span along cut tangent for pixels close to the cut line (useful for telur yolk/white!)
+    t_vals = []
+    for y in range(h):
+        for x in range(w):
+            if px[x, y][3] > 128:
+                d = (x - cx) * nx + (y - cy) * ny
+                if abs(d) <= 4.0:
+                    t_vals.append((x - cx) * tx + (y - cy) * ty)
+    t_min = min(t_vals) if t_vals else -50.0
+    t_max = max(t_vals) if t_vals else 50.0
+    t_mid = 0.5 * (t_min + t_max)
+    t_half = max(1.0, 0.5 * (t_max - t_min))
+
+    outline_col, crust_col, fill_col = SLICE_STYLES[entity_id]
+
+    left_im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    right_im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    lpx = left_im.load()
+    rpx = right_im.load()
+
+    def ribbon_color(t_coord: float, edge_dist: float) -> Tuple[int, int, int]:
+        """Return crisp cel-shaded cut-face color for distance `edge_dist` inward from the cut."""
+        if edge_dist <= 1.35:
+            return outline_col
+        if edge_dist <= 2.9:
+            return crust_col
+        # Entity-specific interior flavor details
+        if entity_id == "telur_batagor":
+            rel = abs(t_coord - t_mid) / t_half
+            if rel < 0.44:
+                # Bright sunny yolk center
+                return (255, 198, 34) if edge_dist < 5.0 else (255, 224, 90)
+            if rel < 0.84:
+                return (252, 249, 236)
+            return crust_col
+        if entity_id == "jeruk_limau":
+            # Subtle lime segment highlight streaks along tangent
+            seg = math.sin(t_coord * 0.28)
+            if seg > 0.72:
+                return (220, 242, 160)
+            return fill_col if edge_dist < 4.8 else (142, 208, 42)
+        if entity_id == "batagor_emas":
+            # Gleaming molten-gold specular band
+            if edge_dist < 4.2:
+                return (255, 244, 152)
+            return fill_col
+        # Slight warm specular variation for fried food fillings
+        if edge_dist < 4.2:
+            return (
+                min(255, fill_col[0] + 8),
+                min(255, fill_col[1] + 8),
+                min(255, fill_col[2] + 6),
+            )
+        return fill_col
+
+    def blend_rgb(base: Tuple[int, int, int], top: Tuple[int, int, int], weight: float) -> Tuple[int, int, int]:
+        return (
+            int(clamp(base[0] * (1 - weight) + top[0] * weight)),
+            int(clamp(base[1] * (1 - weight) + top[1] * weight)),
+            int(clamp(base[2] * (1 - weight) + top[2] * weight)),
+        )
+
+    RIBBON_W = 5.6
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a == 0:
+                continue
+            d = (x - cx) * nx + (y - cy) * ny
+            t_coord = (x - cx) * tx + (y - cy) * ty
+
+            # Soft 1px AA across the cut line itself
+            if d < 0.6:
+                edge_dist = -d
+                aa = 1.0 if d <= -0.6 else clamp((0.6 - d) / 1.2, 0.0, 1.0)
+                if edge_dist <= RIBBON_W and a > 30:
+                    w_rib = 1.0 if edge_dist <= 3.9 else clamp((RIBBON_W - edge_dist) / (RIBBON_W - 3.9), 0.0, 1.0)
+                    col = ribbon_color(t_coord, max(0.0, edge_dist))
+                    nr, ng, nb = blend_rgb((r, g, b), col, w_rib * 0.96)
+                else:
+                    nr, ng, nb = r, g, b
+                na = int(clamp(a * aa))
+                if na > 0:
+                    lpx[x, y] = (nr, ng, nb, na)
+
+            if d > -0.6:
+                edge_dist = d
+                aa = 1.0 if d >= 0.6 else clamp((d + 0.6) / 1.2, 0.0, 1.0)
+                if edge_dist <= RIBBON_W and a > 30:
+                    w_rib = 1.0 if edge_dist <= 3.9 else clamp((RIBBON_W - edge_dist) / (RIBBON_W - 3.9), 0.0, 1.0)
+                    col = ribbon_color(t_coord, max(0.0, edge_dist))
+                    nr, ng, nb = blend_rgb((r, g, b), col, w_rib * 0.96)
+                else:
+                    nr, ng, nb = r, g, b
+                na = int(clamp(a * aa))
+                if na > 0:
+                    rpx[x, y] = (nr, ng, nb, na)
+
+    return left_im, right_im
+
+
+def save_quantized_png(im: Image.Image, path: Path) -> None:
+    """
+    Quantize RGBA PNG with Pillow FASTOCTREE (256 colors, preserving full RGBA alpha)
+    and optimize=True. Verify alpha wasn't dropped on round-trip.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rgba = im.convert("RGBA")
+    q = rgba.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    q.save(path, format="PNG", optimize=True)
+
+    # Verify transparency round-trip integrity
+    check = Image.open(path).convert("RGBA")
+    c_alpha = check.split()[3]
+    mn, mx = c_alpha.getextrema()
+    assert mn == 0 and mx > 200, f"Alpha lost on {path}: extrema={(mn, mx)}"
+    assert check.size == rgba.size, f"Size mismatch on {path}: {check.size} vs {rgba.size}"
+
+
+def make_checker(w: int, h: int, cell: int = 12, light: bool = False) -> Image.Image:
+    im = Image.new("RGB", (w, h))
+    draw = ImageDraw.Draw(im)
+    c1 = (232, 232, 236) if light else (34, 36, 42)
+    c2 = (206, 206, 214) if light else (52, 56, 66)
+    for y in range(0, h, cell):
+        for x in range(0, w, cell):
+            col = c1 if ((x // cell + y // cell) % 2 == 0) else c2
+            draw.rectangle([x, y, x + cell - 1, y + cell - 1], fill=col)
+    return im
+
+
+def make_split_checker(w: int, h: int, cell: int = 12) -> Image.Image:
+    left = make_checker(w // 2, h, cell=cell, light=True)
+    right = make_checker(w - w // 2, h, cell=cell, light=False)
+    out = Image.new("RGB", (w, h))
+    out.paste(left, (0, 0))
+    out.paste(right, (w // 2, 0))
+    return out
+
+
+def build_contact_sheet() -> None:
+    CONTACT_SHEET_PATH.parent.mkdir(parents=True, exist_ok=True)
+    W = 1480
+    H = 1420
+    sheet = Image.new("RGB", (W, H), (24, 22, 28))
+    draw = ImageDraw.Draw(sheet)
+
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 15)
+        font_sm = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 12)
+        font_title = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 22)
+    except OSError:
+        font = font_sm = font_title = ImageFont.load_default()
+
+    draw.text((24, 16), "BATAGOR MASTER — ASSET QA CONTACT SHEET (split light/dark checkerboard)", fill=(255, 214, 102), font=font_title)
+
+    # Row 1: All 9 entity sprites (148px cells on split checker)
+    draw.text((24, 54), "ENTITIES (192x192 quantized RGBA PNG)", fill=(200, 210, 225), font=font)
+    cell = 148
+    gap = 10
+    y0 = 78
+    for idx, eid in enumerate(ALL_ENTITIES):
+        x = 24 + idx * (cell + gap)
+        bg = make_split_checker(cell, cell, cell=12)
+        spr = Image.open(SPRITES_DIR / f"{eid}.png").convert("RGBA").resize((cell, cell), Image.Resampling.LANCZOS)
+        bg.paste(spr, (0, 0), spr)
+        sheet.paste(bg, (x, y0))
+        draw.rectangle([x, y0, x + cell, y0 + cell], outline=(90, 90, 105))
+        draw.text((x + 2, y0 + cell + 4), eid, fill=(235, 235, 240), font=font_sm)
+
+    # Row 2: All 7 sliced half pairs (spread slightly so cut edges are clearly visible!)
+    y1 = 266
+    draw.text((24, y1 - 24), "SLICED HALVES — 7 SLICEABLE ENTITIES (~30 deg cut + filling ribbon)", fill=(200, 210, 225), font=font)
+    pw, ph = 196, 168
+    pgap = 10
+    for idx, eid in enumerate(SLICEABLE_ENTITIES):
+        x = 24 + idx * (pw + pgap)
+        bg = make_split_checker(pw, ph, cell=12)
+        hl = Image.open(SPRITES_DIR / f"{eid}_half_l.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
+        hr = Image.open(SPRITES_DIR / f"{eid}_half_r.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
+        bg.paste(hl, (8, 6), hl)
+        bg.paste(hr, (32, 6), hr)
+        sheet.paste(bg, (x, y1))
+        draw.rectangle([x, y1, x + pw, y1 + ph], outline=(90, 90, 105))
+        draw.text((x + 2, y1 + ph + 4), f"{eid} (L/R)", fill=(235, 235, 240), font=font_sm)
+
+    # Row 3: Icons (koin 64x64, revisit 180x180, logo 320x240)
+    y2 = 486
+    draw.text((24, y2 - 24), "ICONS & EMBLEM (koin 64x64, revisit-reward-koin-180 180x180, logo 320x240)", fill=(200, 210, 225), font=font)
+
+    # koin.png (shown actual 64x64 AND 2x zoomed 128x128)
+    cb1 = make_split_checker(180, 240, cell=12)
+    koin = Image.open(ICONS_DIR / "koin.png").convert("RGBA")
+    cb1.paste(koin, ((180 - 64) // 2, 34), koin)
+    koin2x = koin.resize((112, 112), Image.Resampling.NEAREST)
+    cb1.paste(koin2x, ((180 - 112) // 2, 112), koin2x)
+    sheet.paste(cb1, (24, y2))
+    draw.rectangle([24, y2, 204, y2 + 240], outline=(90, 90, 105))
+    draw.text((26, y2 + 244), "koin.png (1x + zoom)", fill=(235, 235, 240), font=font_sm)
+
+    # revisit-reward-koin-180.png (exact 180x180)
+    cb2 = make_split_checker(220, 240, cell=12)
+    rv = Image.open(ICONS_DIR / "revisit-reward-koin-180.png").convert("RGBA")
+    cb2.paste(rv, (20, 30), rv)
+    sheet.paste(cb2, (224, y2))
+    draw.rectangle([224, y2, 444, y2 + 240], outline=(90, 90, 105))
+    draw.text((226, y2 + 244), "revisit-reward-koin-180.png", fill=(235, 235, 240), font=font_sm)
+
+    # logo.png (320x240)
+    cb3 = make_split_checker(340, 240, cell=12)
+    lg = Image.open(ICONS_DIR / "logo.png").convert("RGBA")
+    cb3.paste(lg, (10, 0), lg)
+    sheet.paste(cb3, (464, y2))
+    draw.rectangle([464, y2, 804, y2 + 240], outline=(90, 90, 105))
+    draw.text((466, y2 + 244), "logo.png (320x240)", fill=(235, 235, 240), font=font_sm)
+
+    # Row 3 right side: Mini contrast preview (sprites over board_gerobak crop)
+    cb4 = Image.open(BOARDS_DIR / "board_gerobak.jpg").convert("RGB").crop((0, 260, 540, 500)).resize((620, 240), Image.Resampling.LANCZOS)
+    preview_ids = ["batagor_tahu", "siomay_goreng", "jeruk_limau", "batagor_emas", "cabai_bomb", "batagor_gosong"]
+    for i, eid in enumerate(preview_ids):
+        spr = Image.open(SPRITES_DIR / f"{eid}.png").convert("RGBA").resize((94, 94), Image.Resampling.LANCZOS)
+        cb4.paste(spr, (14 + i * 98, 28 if i % 2 == 0 else 108), spr)
+    sheet.paste(cb4, (828, y2))
+    draw.rectangle([828, y2, 1448, y2 + 240], outline=(90, 90, 105))
+    draw.text((830, y2 + 244), "In-Game Contrast Preview (sprites on board_gerobak)", fill=(235, 235, 240), font=font_sm)
+
+    # Row 4: All 3 full boards (540x960 scaled to 342x608)
+    y3 = 780
+    draw.text((24, y3 - 24), "BOARDS (540x960 progressive JPEG q78)", fill=(200, 210, 225), font=font)
+    bw, bh = 342, 608
+    for idx, (bname, bfile) in enumerate(BOARDS):
+        x = 24 + idx * (bw + 32)
+        bim = Image.open(BOARDS_DIR / bfile).convert("RGB").resize((bw, bh), Image.Resampling.LANCZOS)
+        # Overlay subtle sprite pair in center of last panel? No, keep boards clean to inspect text/clutter!
+        sheet.paste(bim, (x, y3))
+        draw.rectangle([x, y3, x + bw, y3 + bh], outline=(110, 110, 125))
+        sz_kb = (BOARDS_DIR / bfile).stat().st_size / 1024.0
+        draw.text((x + 2, y3 + bh + 6), f"{bfile} ({sz_kb:.1f} KB)", fill=(235, 235, 240), font=font_sm)
+
+    # Summary box on bottom-right beside boards
+    sx, sy = 1148, 780
+    draw.rectangle([sx, sy, W - 24, sy + 608], fill=(32, 30, 38), outline=(90, 90, 105))
+    lines = ["ASSET SIZE AUDIT"]
+    total_bytes = 0
+    for label, d in [("sprites/", SPRITES_DIR), ("boards/", BOARDS_DIR), ("icons/", ICONS_DIR)]:
+        files = sorted(p for p in d.iterdir() if p.is_file())
+        b = sum(p.stat().st_size for p in files)
+        total_bytes += b
+        lines.append(f"  {label:10s} {len(files):2d} files  {b/1024:6.1f} KB")
+    lines.append("")
+    lines.append(f"TOTAL: {total_bytes/1024:.1f} KB ({total_bytes/(1024*1024):.2f} MB)")
+    lines.append("BUDGET: < 1.50 MB")
+    lines.append("STATUS: " + ("PASS" if total_bytes < 1.5 * 1024 * 1024 else "OVER!"))
+    for i, ln in enumerate(lines):
+        col = (120, 240, 140) if "PASS" in ln else ((255, 214, 102) if i in (0, 5) else (220, 224, 232))
+        draw.text((sx + 18, sy + 24 + i * 28), ln, fill=col, font=font if i in (0, 5, 7) else font_sm)
+
+    sheet.save(CONTACT_SHEET_PATH, "PNG")
+    print(f"Contact sheet saved to {CONTACT_SHEET_PATH}")
+
+
+def folder_size(path: Path) -> Tuple[int, int]:
+    files = [p for p in path.iterdir() if p.is_file()]
+    return len(files), sum(p.stat().st_size for p in files)
+
+
+def main() -> None:
+    SPRITES_DIR.mkdir(parents=True, exist_ok=True)
+    BOARDS_DIR.mkdir(parents=True, exist_ok=True)
+    ICONS_DIR.mkdir(parents=True, exist_ok=True)
+
+    print("=== Processing 9 Entity Sprites + 7 Sliced Half Pairs ===")
+    for eid in ALL_ENTITIES:
+        raw_path = RAW_DIR / f"{eid}.png"
+        src = Image.open(raw_path)
+        keyed, stats = remove_magenta_bg(src)
+        sprite = fit_centered(keyed, 192, 192, inner_pad=10)
+        out_path = SPRITES_DIR / f"{eid}.png"
+        save_quantized_png(sprite, out_path)
+        print(
+            f"  [sprite] {eid:16s} bg={stats['bg']} holes={stats['holes_cleared']:5d} "
+            f"halo={stats['halo_cleaned']:5d} specks={stats['specks_removed']:2d} "
+            f"size={out_path.stat().st_size/1024:5.1f} KB"
+        )
+
+        if eid in SLICEABLE_ENTITIES:
+            hl, hr = build_sliced_halves(sprite, eid)
+            pl = SPRITES_DIR / f"{eid}_half_l.png"
+            pr = SPRITES_DIR / f"{eid}_half_r.png"
+            save_quantized_png(hl, pl)
+            save_quantized_png(hr, pr)
+            print(
+                f"    -> halves: {pl.name} ({pl.stat().st_size/1024:.1f} KB), "
+                f"{pr.name} ({pr.stat().st_size/1024:.1f} KB)"
+            )
+
+    print("\n=== Processing Icons & Logo Emblem ===")
+    koin_raw = Image.open(RAW_DIR / "koin_kacang.png")
+    koin_keyed, k_stats = remove_magenta_bg(koin_raw)
+    koin_64 = fit_centered(koin_keyed, 64, 64, inner_pad=3)
+    save_quantized_png(koin_64, ICONS_DIR / "koin.png")
+    koin_180 = fit_centered(koin_keyed, 180, 180, inner_pad=8)
+    koin_180.convert("RGBA").save(ICONS_DIR / "revisit-reward-koin-180.png", format="PNG", optimize=True)
+    print(
+        f"  [icon] koin_kacang      bg={k_stats['bg']} holes={k_stats['holes_cleared']:5d} "
+        f"halo={k_stats['halo_cleaned']:5d} -> koin.png ({(ICONS_DIR / 'koin.png').stat().st_size/1024:.1f} KB), "
+        f"revisit-reward-koin-180.png ({(ICONS_DIR / 'revisit-reward-koin-180.png').stat().st_size/1024:.1f} KB)"
+    )
+
+    logo_raw = Image.open(RAW_DIR / "logo_batagor_master.png")
+    logo_keyed, l_stats = remove_magenta_bg(logo_raw)
+    logo_320 = fit_centered(logo_keyed, 320, 240, inner_pad=8)
+    save_quantized_png(logo_320, ICONS_DIR / "logo.png")
+    print(
+        f"  [icon] logo             bg={l_stats['bg']} holes={l_stats['holes_cleared']:5d} "
+        f"halo={l_stats['halo_cleaned']:5d} -> logo.png ({(ICONS_DIR / 'logo.png').stat().st_size/1024:.1f} KB)"
+    )
+
+    print("\n=== Processing 3 Boards (540x960 progressive JPEG q78) ===")
+    for raw_name, out_name in BOARDS:
+        src = Image.open(RAW_DIR / f"{raw_name}.png").convert("RGB")
+        # Cover-fit crop to exact 540x960 aspect ratio (raw is already 756x1344 = 9:16)
+        sw, sh = src.size
+        target_ratio = 540 / 960
+        src_ratio = sw / sh
+        if abs(src_ratio - target_ratio) > 0.005:
+            if src_ratio > target_ratio:
+                nw = int(sh * target_ratio)
+                left = (sw - nw) // 2
+                src = src.crop((left, 0, left + nw, sh))
+            else:
+                nh = int(sw / target_ratio)
+                top = (sh - nh) // 2
+                src = src.crop((0, top, sw, top + nh))
+        board = src.resize((540, 960), Image.Resampling.LANCZOS)
+        out_path = BOARDS_DIR / out_name
+        board.save(out_path, format="JPEG", quality=78, progressive=True, optimize=True)
+        print(f"  [board] {out_name:20s} 540x960 size={out_path.stat().st_size/1024:5.1f} KB")
+
+    print("\n=== Size Audit ===")
+    total_files = 0
+    total_bytes = 0
+    for name, d in [("assets/sprites", SPRITES_DIR), ("assets/boards", BOARDS_DIR), ("assets/icons", ICONS_DIR)]:
+        nf, nb = folder_size(d)
+        total_files += nf
+        total_bytes += nb
+        print(f"  {name:16s}: {nf:2d} files, {nb:8d} bytes ({nb/1024:6.1f} KB)")
+    print(f"  TOTAL           : {total_files:2d} files, {total_bytes:8d} bytes ({total_bytes/1024:6.1f} KB / {total_bytes/(1024*1024):.3f} MB)")
+    budget = int(1.5 * 1024 * 1024)
+    assert total_bytes < budget, f"Total asset size {total_bytes} exceeds 1.5 MB budget ({budget})!"
+    print(f"  BUDGET CHECK    : PASS (< 1.5 MB, {((budget - total_bytes)/1024):.1f} KB headroom)")
+
+    print("\n=== Rendering Visual QA Contact Sheet ===")
+    build_contact_sheet()
+
+
+if __name__ == "__main__":
+    main()
