@@ -162,6 +162,7 @@ export class GameEngine {
   public doubleCoinsClaimed = false;
   public isNewBest = false;
   public lastRank: RankId = 'pemula';
+  public gameOverReason: 'lives' | 'bomb' | 'time' = 'lives';
   private runFinalized = false;
 
   public entities: ActiveEntity[] = [];
@@ -184,6 +185,7 @@ export class GameEngine {
   }
 
   private initTitleFloaters(): void {
+    // Framed strictly along top/bottom margins with zero overlap behind the center CTA stack
     const layout: Array<{
       entityId: SliceableEntityId;
       x: number;
@@ -192,12 +194,12 @@ export class GameEngine {
       speed: number;
       spin: number;
     }> = [
-      { entityId: 'batagor_tahu', x: 86, y: 270, amp: 14, speed: 1.4, spin: 0.45 },
-      { entityId: 'siomay_goreng', x: 454, y: 295, amp: 12, speed: 1.25, spin: -0.5 },
-      { entityId: 'pangsit_goreng', x: 92, y: 690, amp: 16, speed: 1.1, spin: -0.35 },
-      { entityId: 'telur_batagor', x: 450, y: 650, amp: 13, speed: 1.5, spin: 0.4 },
-      { entityId: 'jeruk_limau', x: 440, y: 470, amp: 11, speed: 1.7, spin: 0.65 },
-      { entityId: 'kentang_goreng', x: 84, y: 475, amp: 11, speed: 1.35, spin: -0.55 },
+      { entityId: 'batagor_tahu', x: 64, y: 204, amp: 9, speed: 1.4, spin: 0.42 },
+      { entityId: 'siomay_goreng', x: 476, y: 210, amp: 9, speed: 1.25, spin: -0.46 },
+      { entityId: 'jeruk_limau', x: 56, y: 422, amp: 8, speed: 1.65, spin: 0.58 },
+      { entityId: 'kentang_goreng', x: 484, y: 422, amp: 8, speed: 1.35, spin: -0.5 },
+      { entityId: 'pangsit_goreng', x: 74, y: 804, amp: 9, speed: 1.15, spin: -0.34 },
+      { entityId: 'telur_batagor', x: 462, y: 798, amp: 9, speed: 1.45, spin: 0.38 },
     ];
     this.titleFloaters = layout.map((item, idx) => ({
       entityId: item.entityId,
@@ -216,6 +218,45 @@ export class GameEngine {
 
   public getAnimClock(): number {
     return this.animClock;
+  }
+
+  public getUpcomingTelegraphs(): Array<{
+    x: number;
+    y: number;
+    side: 'bottom' | 'left' | 'right';
+    entityId: EntityId;
+    progress: number;
+  }> {
+    const windowSec = 0.42;
+    const out: Array<{
+      x: number;
+      y: number;
+      side: 'bottom' | 'left' | 'right';
+      entityId: EntityId;
+      progress: number;
+    }> = [];
+    for (let i = 0; i < this.pendingSpawns.length; i += 1) {
+      const p = this.pendingSpawns[i];
+      if (p.timer <= windowSec && p.timer > 0) {
+        const progress = Math.max(0, Math.min(1, 1 - p.timer / windowSec));
+        let side: 'bottom' | 'left' | 'right' = 'bottom';
+        let x = Math.max(36, Math.min(LOGICAL_WIDTH - 36, p.startX));
+        let y = LOGICAL_HEIGHT - 16;
+        if (p.isSideCannon) {
+          if (p.startX < LOGICAL_WIDTH * 0.5) {
+            side = 'left';
+            x = 16;
+            y = Math.max(160, Math.min(LOGICAL_HEIGHT - 140, p.startY));
+          } else {
+            side = 'right';
+            x = LOGICAL_WIDTH - 16;
+            y = Math.max(160, Math.min(LOGICAL_HEIGHT - 140, p.startY));
+          }
+        }
+        out.push({ x, y, side, entityId: p.entityId, progress });
+      }
+    }
+    return out;
   }
 
   public drainEvents(): GameEvent[] {
@@ -248,6 +289,7 @@ export class GameEngine {
     this.doubleCoinsClaimed = false;
     this.isNewBest = false;
     this.lastRank = 'pemula';
+    this.gameOverReason = mode === 'arcade' ? 'time' : 'lives';
     this.runFinalized = false;
     this.entities = [];
     this.pendingSpawns = [];
@@ -392,7 +434,7 @@ export class GameEngine {
       this.reviveTimer -= dt;
       if (this.reviveTimer <= 0) {
         this.reviveTimer = 0;
-        this.finalizeGameOver();
+        this.finalizeGameOver('bomb');
       }
       return;
     }
@@ -429,7 +471,7 @@ export class GameEngine {
       this.timeRemaining -= dt;
       if (this.timeRemaining <= 0) {
         this.timeRemaining = 0;
-        this.finalizeGameOver();
+        this.finalizeGameOver('time');
         return;
       }
     }
@@ -534,7 +576,7 @@ export class GameEngine {
             livesLeft: this.lives,
           });
           if (this.lives <= 0) {
-            this.finalizeGameOver();
+            this.finalizeGameOver('lives');
             gameEnded = true;
           }
         }
@@ -731,7 +773,7 @@ export class GameEngine {
           penalty: 0,
           reviveOffered: false,
         });
-        this.finalizeGameOver();
+        this.finalizeGameOver('bomb');
       }
       return;
     }
@@ -789,13 +831,14 @@ export class GameEngine {
   public declineRevive(): void {
     if (this.screen === 'REVIVE_PROMPT') {
       this.lives = 0;
-      this.finalizeGameOver();
+      this.finalizeGameOver('bomb');
     }
   }
 
-  private finalizeGameOver(): void {
+  private finalizeGameOver(reason: 'lives' | 'bomb' | 'time' = 'lives'): void {
     if (this.runFinalized) return;
     this.runFinalized = true;
+    this.gameOverReason = reason;
 
     if (this.comboWindowTimer > 0 && this.comboCount >= 3) {
       this.flushCombo();

@@ -162,6 +162,8 @@ export function startBatagorGame(
   let activePointerId: number | null = null;
   let lastTouchX = 0;
   let lastTouchY = 0;
+  let titleSwipeDistance = 0;
+  let shopPadSwiping = false;
   let pressedButtonId: string | null = null;
   let lastWhooshMs = 0;
   let whooshToggle = false;
@@ -320,11 +322,16 @@ export function startBatagorGame(
       engine.goHome();
       return;
     }
-    if (buttonId === 'open_shop') {
+    if (buttonId === 'open_shop' || buttonId === 'open_shop_gear') {
+      vfx.clearShopTrail();
       engine.openShop(engine.screen);
       return;
     }
+    if (buttonId === 'shop_test_pad') {
+      return;
+    }
     if (buttonId === 'close_shop') {
+      vfx.clearShopTrail();
       engine.closeShop();
       return;
     }
@@ -474,6 +481,7 @@ export function startBatagorGame(
       switch (ev.type) {
         case 'slice': {
           vfx.spawnSliceEffect(ev.entityId, ev.x, ev.y, ev.angle, ev.goldenHit);
+          vfx.triggerScorePop();
           vfx.spawnCallout({
             x: ev.x,
             y: ev.y - 16,
@@ -587,6 +595,7 @@ export function startBatagorGame(
           break;
         }
         case 'miss': {
+          vfx.triggerLifeLost();
           vfx.spawnCallout({
             x: ev.x,
             y: ev.y,
@@ -633,7 +642,7 @@ export function startBatagorGame(
 
     const hitId = findHitButton(pt.x, pt.y);
     if (engine.screen === 'PLAYING') {
-      if (hitId === 'pause_game' || hitId === 'toggle_mute') {
+      if (hitId === 'pause_game') {
         pressedButtonId = hitId;
         activePointerId = pt.id;
         return;
@@ -646,6 +655,28 @@ export function startBatagorGame(
       return;
     }
 
+    if (engine.screen === 'TITLE') {
+      activePointerId = pt.id;
+      lastTouchX = pt.x;
+      lastTouchY = pt.y;
+      titleSwipeDistance = 0;
+      pressedButtonId = hitId;
+      vfx.clearTrail();
+      vfx.addTrailPoint(pt.x, pt.y, engine.save.equippedBlade);
+      return;
+    }
+
+    if (engine.screen === 'SHOP' && hitId === 'shop_test_pad') {
+      activePointerId = pt.id;
+      lastTouchX = pt.x;
+      lastTouchY = pt.y;
+      shopPadSwiping = true;
+      pressedButtonId = null;
+      vfx.clearShopTrail();
+      vfx.addShopTrailPoint(pt.x, pt.y, engine.save.equippedBlade);
+      return;
+    }
+
     activePointerId = pt.id;
     pressedButtonId = hitId;
   };
@@ -653,14 +684,65 @@ export function startBatagorGame(
   const onTouchMove = (pt: TouchPoint) => {
     if (destroyed || activePointerId === null || pt.id !== activePointerId) return;
 
-    if (engine.screen !== 'PLAYING' || pressedButtonId !== null) {
-      return;
-    }
-
     const dx = pt.x - lastTouchX;
     const dy = pt.y - lastTouchY;
     const dist = Math.sqrt(dx * dx + dy * dy);
     if (dist < 2) return;
+
+    // Interactive live Blade Test Pad inside Warung Shop
+    if (engine.screen === 'SHOP' && shopPadSwiping) {
+      vfx.addShopTrailPoint(pt.x, pt.y, engine.save.equippedBlade);
+      const nowMs = platform.now();
+      if (dist >= 22 && nowMs - lastWhooshMs >= 165) {
+        lastWhooshMs = nowMs;
+        whooshToggle = !whooshToggle;
+        platform.playAudio(whooshToggle ? 'swipe_1' : 'swipe_2', 0.36);
+      }
+      lastTouchX = pt.x;
+      lastTouchY = pt.y;
+      return;
+    }
+
+    // Live blade trail & Slice-to-Play on Title screen!
+    if (engine.screen === 'TITLE') {
+      vfx.addTrailPoint(pt.x, pt.y, engine.save.equippedBlade);
+      titleSwipeDistance += dist;
+      const nowMs = platform.now();
+      if (dist >= 22 && nowMs - lastWhooshMs >= 165) {
+        lastWhooshMs = nowMs;
+        whooshToggle = !whooshToggle;
+        platform.playAudio(whooshToggle ? 'swipe_1' : 'swipe_2', 0.38);
+      }
+      if (titleSwipeDistance >= 36) {
+        const crossed = findHitButton(pt.x, pt.y);
+        if (crossed === 'play_classic' || crossed === 'play_arcade') {
+          const angle = Math.atan2(dy, dx);
+          vfx.clearRound();
+          vfx.spawnSliceEffect(
+            crossed === 'play_classic' ? 'batagor_tahu' : 'jeruk_limau',
+            pt.x,
+            pt.y,
+            angle,
+            false,
+          );
+          platform.playAudio('slice_crunch', 0.8);
+          platform.vibrate('light');
+          pressedButtonId = null;
+          activePointerId = null;
+          titleSwipeDistance = 0;
+          vfx.clearTrail();
+          engine.startRun(crossed === 'play_classic' ? 'classic' : 'arcade');
+          return;
+        }
+      }
+      lastTouchX = pt.x;
+      lastTouchY = pt.y;
+      return;
+    }
+
+    if (engine.screen !== 'PLAYING' || pressedButtonId !== null) {
+      return;
+    }
 
     vfx.addTrailPoint(pt.x, pt.y, engine.save.equippedBlade);
 
@@ -680,6 +762,9 @@ export function startBatagorGame(
   const onTouchEnd = (pt: TouchPoint) => {
     if (destroyed || activePointerId === null || pt.id !== activePointerId) return;
 
+    shopPadSwiping = false;
+    titleSwipeDistance = 0;
+
     if (pressedButtonId !== null) {
       const hitAtRelease = findHitButton(pt.x, pt.y);
       const target = pressedButtonId;
@@ -698,6 +783,8 @@ export function startBatagorGame(
     if (activePointerId !== null && pt.id === activePointerId) {
       activePointerId = null;
       pressedButtonId = null;
+      shopPadSwiping = false;
+      titleSwipeDistance = 0;
       vfx.clearTrail();
     }
   };
@@ -782,6 +869,9 @@ export function startBatagorGame(
     const simDt = vfx.consumeHitStop(rawDt);
     if (simDt > 0) {
       engine.step(simDt);
+      if (engine.screen === 'PLAYING') {
+        vfx.emitEntityAmbience(engine.entities, simDt);
+      }
       processEngineEvents(engine.drainEvents());
     }
     vfx.step(rawDt);

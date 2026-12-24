@@ -436,3 +436,52 @@ describe('Combo batch window (220ms) and Sundanese tiers', () => {
     },
   );
 });
+
+describe('Game Over reasons and launch anticipation telegraphs', () => {
+  it('sets gameOverReason to lives, bomb, or time accurately', () => {
+    const eLives = makeEngine();
+    eLives.startRun('classic');
+    eLives.entities = [];
+    for (let i = 0; i < 3; i += 1) {
+      eLives.spawnEntityForTest({ entityId: 'batagor_tahu', x: 200, y: 900, vy: 250 });
+      advanceTime(eLives, 0.7, 0.05);
+    }
+    expect(eLives.screen).toBe('GAME_OVER');
+    expect(eLives.gameOverReason).toBe('lives');
+
+    const eBomb = makeEngine();
+    eBomb.startRun('classic');
+    eBomb.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 400 });
+    eBomb.sliceSegment(200, 400, 300, 400);
+    eBomb.declineRevive();
+    expect(eBomb.screen).toBe('GAME_OVER');
+    expect(eBomb.gameOverReason).toBe('bomb');
+
+    const eTime = makeEngine();
+    eTime.startRun('arcade');
+    advanceTime(eTime, 60.2, 0.05);
+    expect(eTime.screen).toBe('GAME_OVER');
+    expect(eTime.gameOverReason).toBe('time');
+  });
+
+  it('returns imminent spawn telegraphs within 0.42s window', () => {
+    const engine = makeEngine();
+    engine.startRun('arcade');
+    advanceTime(engine, 0.5, 0.05);
+    // Advance until at least one wave has delayed pending spawns and check telegraph output
+    const found: Array<{ side: string; progress: number }> = [];
+    for (let step = 0; step < 60; step += 1) {
+      engine.step(0.05);
+      const tgs = engine.getUpcomingTelegraphs();
+      for (const tg of tgs) {
+        found.push({ side: tg.side, progress: tg.progress });
+      }
+      if (found.length > 0) break;
+    }
+    expect(found.length).toBeGreaterThan(0);
+    expect(found[0].progress).toBeGreaterThanOrEqual(0);
+    expect(found[0].progress).toBeLessThanOrEqual(1);
+    expect(['bottom', 'left', 'right']).toContain(found[0].side);
+  });
+});
+

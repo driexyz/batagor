@@ -28,10 +28,14 @@ export interface TranslationBundle {
   reviveWatchAd: string;
   reviveSkip: string;
   gameOverTitle: string;
+  gameOverLives: string;
+  gameOverBomb: string;
+  gameOverTime: string;
   newBestBadge: string;
   finalScoreLabel: string;
   coinsEarnedLabel: string;
   doubleCoinsButton: string;
+  doubleCoinsShort: string;
   doubleCoinsClaimed: string;
   shareButton: string;
   playAgainButton: string;
@@ -44,6 +48,7 @@ export interface TranslationBundle {
   shopBack: string;
   shopTabBlades: string;
   shopTabBoards: string;
+  shopSwipeTestHint: string;
   shopFreeCoins: string;
   shopEquipped: string;
   shopEquip: string;
@@ -84,6 +89,7 @@ export interface TranslationBundle {
   boardTaglines: Record<BoardId, string>;
   swipeHint: string;
   watchHazardsHint: string;
+  sliceToPlayHint: string;
   pausedHint: string;
 }
 
@@ -114,11 +120,15 @@ const EN_BUNDLE: TranslationBundle = {
   reviveSub: 'Spicy cabai boom! Save your run?',
   reviveWatchAd: 'REVIVE (AD)',
   reviveSkip: 'END RUN',
-  gameOverTitle: 'SERVICE CLOSED!',
+  gameOverTitle: 'ORDER UP!',
+  gameOverLives: 'ORDER UP!',
+  gameOverBomb: 'TOO SPICY!',
+  gameOverTime: "TIME'S UP!",
   newBestBadge: 'NEW BEST!',
   finalScoreLabel: 'SCORE',
   coinsEarnedLabel: 'KOIN EARNED',
   doubleCoinsButton: '2× KOIN (AD)',
+  doubleCoinsShort: '2× AD',
   doubleCoinsClaimed: '2× CLAIMED',
   shareButton: 'SHARE',
   playAgainButton: 'PLAY AGAIN',
@@ -131,6 +141,7 @@ const EN_BUNDLE: TranslationBundle = {
   shopBack: 'BACK',
   shopTabBlades: 'BLADES',
   shopTabBoards: 'BOARDS',
+  shopSwipeTestHint: 'SWIPE HERE TO TEST BLADE',
   shopFreeCoins: 'FREE +100 KOIN (AD)',
   shopEquipped: 'EQUIPPED',
   shopEquip: 'EQUIP',
@@ -178,17 +189,18 @@ const EN_BUNDLE: TranslationBundle = {
     sumpit_emas: 'Royal Starlight Trail',
   },
   boardNames: {
-    gerobak_klasik: 'Gerobak Klasik',
+    gerobak_klasik: 'Gerobak',
     braga_night: 'Braga Night',
-    alunalun_festival: 'Alun-Alun Fest',
+    alunalun_festival: 'Alun-Alun',
   },
   boardTaglines: {
     gerobak_klasik: 'Warm Wood Cart',
-    braga_night: 'Bandung Neon Evening',
-    alunalun_festival: 'Lantern Plaza Mat',
+    braga_night: 'Neon Street Lights',
+    alunalun_festival: 'Bandung Lantern Fest',
   },
   swipeHint: 'Swipe snacks • Combo 3+!',
   watchHazardsHint: 'Avoid Cabai & Gosong!',
+  sliceToPlayHint: 'Tap or Slice a Mode!',
   pausedHint: 'Gerobak is on standby',
 };
 
@@ -219,11 +231,15 @@ const ID_BUNDLE: TranslationBundle = {
   reviveSub: 'Kena bom cabai! Lanjut main?',
   reviveWatchAd: 'BANGKIT (IKLAN)',
   reviveSkip: 'AKHIRI',
-  gameOverTitle: 'WARUNG TUTUP!',
+  gameOverTitle: 'LARIS MANIS!',
+  gameOverLives: 'LARIS MANIS!',
+  gameOverBomb: 'KEPEDESAN!',
+  gameOverTime: 'WAKTU HABIS!',
   newBestBadge: 'REKOR BARU!',
   finalScoreLabel: 'SKOR',
   coinsEarnedLabel: 'KOIN DIDAPAT',
   doubleCoinsButton: '2× KOIN (IKLAN)',
+  doubleCoinsShort: '2× IKLAN',
   doubleCoinsClaimed: '2× DIKLAIM',
   shareButton: 'BAGIKAN',
   playAgainButton: 'MAIN LAGI',
@@ -236,6 +252,7 @@ const ID_BUNDLE: TranslationBundle = {
   shopBack: 'KEMBALI',
   shopTabBlades: 'PISAU',
   shopTabBoards: 'TALENAN',
+  shopSwipeTestHint: 'USAP DI SINI UNTUK COBA',
   shopFreeCoins: 'GRATIS +100 KOIN (IKLAN)',
   shopEquipped: 'DIPAKAI',
   shopEquip: 'PAKAI',
@@ -283,17 +300,18 @@ const ID_BUNDLE: TranslationBundle = {
     sumpit_emas: 'Jejak Bintang Emas',
   },
   boardNames: {
-    gerobak_klasik: 'Gerobak Klasik',
+    gerobak_klasik: 'Gerobak',
     braga_night: 'Malam Braga',
-    alunalun_festival: 'Festival Alun-Alun',
+    alunalun_festival: 'Alun-Alun',
   },
   boardTaglines: {
     gerobak_klasik: 'Talenan Kayu Hangat',
     braga_night: 'Nuansa Malam Bandung',
-    alunalun_festival: 'Lampion Alun-Alun',
+    alunalun_festival: 'Festival Lentera',
   },
   swipeHint: 'Iris jajanan • Kombo 3+!',
   watchHazardsHint: 'Hindari Cabai & Gosong!',
+  sliceToPlayHint: 'Ketuk atau Iris Mode!',
   pausedHint: 'Gerobak lagi istirahat',
 };
 

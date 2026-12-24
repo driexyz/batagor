@@ -23,7 +23,9 @@ import {
   drawHeartPath,
   drawOutlinedText,
   drawRoundedRect,
+  drawStampBadge,
   drawStarPath,
+  drawWarungAwning,
   roundedRectPath,
   type HitRegion,
 } from './drawUtils';
@@ -74,6 +76,9 @@ function getRankTitle(rank: RankId, s: TranslationBundle): string {
 }
 
 export class GameRenderer {
+  private lastScreen = '';
+  private screenEnteredAt = 0;
+
   public render(
     ctx: CanvasRenderingContext2D,
     engine: GameEngine,
@@ -85,6 +90,12 @@ export class GameRenderer {
     const strings = getStrings(engine.save.locale);
     const { pressedId, metrics } = options;
     const t = engine.getAnimClock();
+
+    if (engine.screen !== this.lastScreen) {
+      this.lastScreen = engine.screen;
+      this.screenEnteredAt = t;
+    }
+    const screenAge = Math.max(0, t - this.screenEnteredAt);
 
     const safeTop = Math.max(12, metrics.safeArea.top);
     const safeBottom = Math.max(12, metrics.safeArea.bottom);
@@ -105,21 +116,27 @@ export class GameRenderer {
 
     this.drawBoardBackground(ctx, engine.save.equippedBoard, assets, t);
 
-    // Persistent peanut/kecap/chili splatters stuck to the cutting board
+    // Directional bumbu kacang / kecap manis / lime / chili splatters stuck to board
     this.drawSplatters(ctx, vfx);
 
     if (engine.screen === 'TITLE') {
       this.drawTitleFloaters(ctx, engine, assets);
     } else {
+      // Imminent launch anticipation telegraphs along bottom/side margins
+      if (engine.screen === 'PLAYING') {
+        this.drawTelegraphs(ctx, engine, t);
+      }
       // Shockwave rings
       this.drawRings(ctx, vfx);
       // Flying sliced halves behind active whole snacks
       this.drawFlyingHalves(ctx, vfx, assets);
       // Active entities in flight
       this.drawActiveEntities(ctx, engine, assets, strings, t);
+      // Crisp severance flash streaks
+      this.drawSlashFlashes(ctx, vfx);
       // Sparks, crumbs, smoke
       this.drawParticles(ctx, vfx);
-      // Player blade trail
+      // Tapered crescent blade trail
       this.drawBladeTrail(ctx, vfx.trail, engine.save.equippedBlade, t);
       // Floating score popups & Sundanese combo banners
       this.drawCallouts(ctx, vfx);
@@ -141,36 +158,47 @@ export class GameRenderer {
       ctx.restore();
     }
 
+    // Smooth elastic pop-in scale for modal overlays (0.91 -> 1.02 -> 1.0 over 0.22s)
+    const modalP = Math.min(1, screenAge / 0.22);
+    const modalScale =
+      modalP < 0.7
+        ? 0.91 + (modalP / 0.7) * 0.11
+        : 1.02 - ((modalP - 0.7) / 0.3) * 0.02;
+
     // Screen UI layer
     switch (engine.screen) {
       case 'TITLE':
         this.drawTitleOverlay(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, capsuleRight, t);
+        // Live blade trail & sparks right on top of Title UI for Slice-to-Play feedback!
+        this.drawSlashFlashes(ctx, vfx);
+        this.drawParticles(ctx, vfx);
+        this.drawBladeTrail(ctx, vfx.trail, engine.save.equippedBlade, t);
         break;
       case 'PLAYING':
-        this.drawPlayingHud(ctx, engine, assets, strings, registry, pressedId, safeTop, capsuleRight, capsuleBottom, t);
+        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, pressedId, safeTop, capsuleRight, capsuleBottom, t);
         break;
       case 'PAUSED':
-        this.drawPlayingHud(ctx, engine, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t);
-        this.drawPausedModal(ctx, engine, strings, registry, pressedId);
+        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t);
+        this.drawPausedModal(ctx, engine, strings, registry, pressedId, modalScale);
         break;
       case 'REVIVE_PROMPT':
-        this.drawPlayingHud(ctx, engine, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t);
-        this.drawReviveModal(ctx, engine, assets, strings, registry, pressedId, options.adBusy, t);
+        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t);
+        this.drawReviveModal(ctx, engine, assets, strings, registry, pressedId, options.adBusy, t, modalScale);
         break;
       case 'GAME_OVER':
-        this.drawGameOverModal(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, options.adBusy, t);
+        this.drawGameOverModal(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, options.adBusy, t, screenAge, modalScale);
         break;
       case 'SHOP':
-        this.drawShopScreen(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, capsuleBottom, options.adBusy, t);
+        this.drawShopScreen(ctx, engine, vfx, assets, strings, registry, pressedId, safeTop, safeBottom, capsuleBottom, options.adBusy, t);
         break;
     }
 
-    // Floating toast notification
+    // Floating toast notification (positioned cleanly clear of header & tabs)
     if (vfx.toast) {
       const toastY =
         engine.screen === 'SHOP'
           ? Math.max(safeTop + 56, capsuleBottom - 6)
-          : Math.max(safeTop + 68, capsuleBottom + 14);
+          : Math.max(safeTop + 66, capsuleBottom + 10);
       this.drawToast(ctx, vfx.toast, toastY);
     }
 
@@ -248,38 +276,149 @@ export class GameRenderer {
     for (let i = 0; i < vfx.splatters.length; i += 1) {
       const s = vfx.splatters[i];
       if (!s.active) continue;
-      const alpha = Math.min(1, s.life / 1.1) * 0.72;
+      const alpha = Math.min(1, s.life / 1.15) * 0.78;
       ctx.save();
       ctx.translate(s.x, s.y);
-      ctx.rotate(s.rotation);
+      ctx.rotate(s.angle);
       ctx.globalAlpha = alpha;
 
-      // Main sauce puddle
+      // Directional main sauce splash stretched along swipe vector
       ctx.fillStyle = s.color;
       ctx.beginPath();
-      ctx.arc(0, 0, s.radius * 0.62, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, s.radius * 0.96, s.radius * 0.44, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      for (let b = 0; b < s.blobs; b += 1) {
-        const a = (Math.PI * 2 * b) / s.blobs + Math.sin(s.seed + b * 2.1) * 0.35;
-        const dist = s.radius * (0.45 + 0.38 * Math.abs(Math.sin(s.seed * 1.3 + b)));
-        const br = s.radius * (0.14 + 0.12 * Math.abs(Math.cos(s.seed + b * 3.2)));
+      // Forward-flung teardrop streaks & side splashes
+      for (let b = 0; b < s.streakCount; b += 1) {
+        const frac = (b / Math.max(1, s.streakCount - 1)) - 0.5;
+        const spread = frac * 0.85 + Math.sin(s.seed + b * 2.3) * 0.14;
+        const dist = s.radius * (0.68 + 0.65 * Math.abs(Math.sin(s.seed + b * 1.9)));
+        const sx = Math.cos(spread) * dist;
+        const sy = Math.sin(spread) * dist * 0.68;
+        const len = s.radius * (0.28 + 0.2 * Math.abs(Math.cos(s.seed + b)));
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(spread);
         ctx.beginPath();
-        ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, br, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, len, len * 0.42, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
       }
 
-      // Secondary kecap manis / highlight flecks
+      // Crushed peanut / spice flecks
       ctx.fillStyle = s.secondaryColor;
-      ctx.globalAlpha = alpha * 0.85;
-      for (let k = 0; k < 4; k += 1) {
-        const a = s.seed + k * 1.75;
-        const dist = s.radius * (0.18 + 0.25 * (k % 2));
+      ctx.globalAlpha = alpha * 0.9;
+      for (let k = 0; k < 5; k += 1) {
+        const kx = Math.cos(s.seed + k * 1.7) * s.radius * 0.48;
+        const ky = Math.sin(s.seed * 1.4 + k * 2.1) * s.radius * 0.24;
         ctx.beginPath();
-        ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, s.radius * 0.11, 0, Math.PI * 2);
+        ctx.arc(kx, ky, s.radius * (0.065 + (k % 2) * 0.03), 0, Math.PI * 2);
         ctx.fill();
       }
 
+      // Glossy kecap manis curved drizzle across peanut splash
+      ctx.strokeStyle = s.color === '#C8823B' ? 'rgba(66, 28, 10, 0.78)' : s.secondaryColor;
+      ctx.lineWidth = Math.max(2.2, s.radius * 0.09);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-s.radius * 0.48, -s.radius * 0.08);
+      ctx.quadraticCurveTo(0, s.radius * 0.16, s.radius * 0.56, -s.radius * 0.06);
+      ctx.stroke();
+
+      // Tiny wet specular sheen arc
+      ctx.strokeStyle = 'rgba(255, 250, 235, 0.34)';
+      ctx.lineWidth = Math.max(1.8, s.radius * 0.06);
+      ctx.beginPath();
+      ctx.arc(-s.radius * 0.18, -s.radius * 0.1, s.radius * 0.24, Math.PI * 1.15, Math.PI * 1.65);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  private drawTelegraphs(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    t: number,
+  ): void {
+    const telegraphs = engine.getUpcomingTelegraphs();
+    for (let i = 0; i < telegraphs.length; i += 1) {
+      const tg = telegraphs[i];
+      const isBomb = tg.entityId === 'cabai_bomb';
+      const isGosong = tg.entityId === 'batagor_gosong';
+      const isSpecial = tg.entityId === 'jeruk_limau' || tg.entityId === 'batagor_emas';
+      // Only show strong warning cue for hazards/specials + soft warm glow for normal waves
+      const color = isBomb
+        ? '#FF4D4D'
+        : isGosong
+          ? '#9E9494'
+          : isSpecial
+            ? '#FFE04A'
+            : 'rgba(255, 214, 128, 0.7)';
+      const pulse = 0.75 + Math.sin(t * 24 + i) * 0.25;
+      const alpha = tg.progress * (isBomb ? 0.92 : isSpecial ? 0.78 : 0.42) * pulse;
+      const r = (isBomb ? 38 : isSpecial ? 32 : 24) * (0.6 + tg.progress * 0.5);
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.translate(tg.x, tg.y);
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, r);
+      glow.addColorStop(0, color);
+      glow.addColorStop(1, 'rgba(255, 200, 100, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isBomb || isSpecial) {
+        // Directional chevron arrow pointing into playfield
+        if (tg.side === 'left') ctx.rotate(Math.PI * 0.5);
+        else if (tg.side === 'right') ctx.rotate(-Math.PI * 0.5);
+        const bob = (1 - tg.progress) * 6;
+        ctx.strokeStyle = isBomb ? '#FFF2D6' : '#FFFDE0';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-9, -4 - bob);
+        ctx.lineTo(0, -13 - bob);
+        ctx.lineTo(9, -4 - bob);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawSlashFlashes(ctx: CanvasRenderingContext2D, vfx: VfxSystem): void {
+    for (let i = 0; i < vfx.slashFlashes.length; i += 1) {
+      const f = vfx.slashFlashes[i];
+      if (!f.active) continue;
+      const ratio = Math.max(0, f.life / f.maxLife);
+      const halfLen = f.length * 0.5 * (0.72 + (1 - ratio) * 0.42);
+      const thickness = 11 * ratio;
+
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.rotate(f.angle);
+      ctx.globalAlpha = Math.min(1, ratio * 1.25);
+
+      // Outer tinted severance flash diamond
+      ctx.fillStyle = f.color;
+      ctx.beginPath();
+      ctx.moveTo(-halfLen, 0);
+      ctx.quadraticCurveTo(0, -thickness * 1.4, halfLen, 0);
+      ctx.quadraticCurveTo(0, thickness * 1.4, -halfLen, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Blazing razor white core
+      ctx.fillStyle = '#FFFDF5';
+      ctx.beginPath();
+      ctx.moveTo(-halfLen * 0.85, 0);
+      ctx.quadraticCurveTo(0, -thickness * 0.62, halfLen * 0.85, 0);
+      ctx.quadraticCurveTo(0, thickness * 0.62, -halfLen * 0.85, 0);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
   }
@@ -308,8 +447,8 @@ export class GameRenderer {
     for (let i = 0; i < engine.titleFloaters.length; i += 1) {
       const f = engine.titleFloaters[i];
       ctx.save();
-      ctx.globalAlpha = 0.92;
-      this.drawEntitySprite(ctx, f.entityId, f.x, f.y, f.radius * 0.88, f.rotation, assets, engine.getAnimClock());
+      ctx.globalAlpha = 0.94;
+      this.drawEntitySprite(ctx, f.entityId, f.x, f.y, f.radius * 0.84, f.rotation, assets, engine.getAnimClock());
       ctx.restore();
     }
   }
@@ -325,50 +464,28 @@ export class GameRenderer {
       const e = engine.entities[i];
       if (e.sliced) continue;
 
-      // Special aura behind specials & hazards for unmistakable readability
+      // Clean soft radial backlighting only on specials (no wireframe circles or stick rays!)
       if (e.entityId === 'batagor_emas') {
-        const pulse = 1 + Math.sin(t * 10 + e.pulsePhase) * 0.14;
+        const pulse = 1 + Math.sin(t * 9 + e.pulsePhase) * 0.1;
         ctx.save();
-        ctx.translate(e.x, e.y);
-        const aura = ctx.createRadialGradient(0, 0, e.radius * 0.3, 0, 0, e.radius * 1.65 * pulse);
-        aura.addColorStop(0, 'rgba(255, 232, 92, 0.72)');
+        const aura = ctx.createRadialGradient(e.x, e.y, e.radius * 0.25, e.x, e.y, e.radius * 1.55 * pulse);
+        aura.addColorStop(0, 'rgba(255, 232, 92, 0.56)');
         aura.addColorStop(1, 'rgba(255, 212, 59, 0)');
         ctx.fillStyle = aura;
         ctx.beginPath();
-        ctx.arc(0, 0, e.radius * 1.65 * pulse, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, e.radius * 1.55 * pulse, 0, Math.PI * 2);
         ctx.fill();
-
-        // Spinning sparkle rays
-        ctx.strokeStyle = 'rgba(255, 245, 168, 0.75)';
-        ctx.lineWidth = 3;
-        ctx.rotate(t * 1.8);
-        for (let r = 0; r < 6; r += 1) {
-          const a = (Math.PI * 2 * r) / 6;
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(a) * (e.radius * 1.05), Math.sin(a) * (e.radius * 1.05));
-          ctx.lineTo(Math.cos(a) * (e.radius * 1.38 * pulse), Math.sin(a) * (e.radius * 1.38 * pulse));
-          ctx.stroke();
-        }
         ctx.restore();
       } else if (e.entityId === 'jeruk_limau') {
-        const pulse = 1 + Math.sin(t * 8 + e.pulsePhase) * 0.12;
+        const pulse = 1 + Math.sin(t * 7 + e.pulsePhase) * 0.1;
         ctx.save();
-        const aura = ctx.createRadialGradient(e.x, e.y, e.radius * 0.25, e.x, e.y, e.radius * 1.48 * pulse);
-        aura.addColorStop(0, 'rgba(158, 240, 26, 0.58)');
+        const aura = ctx.createRadialGradient(e.x, e.y, e.radius * 0.25, e.x, e.y, e.radius * 1.42 * pulse);
+        aura.addColorStop(0, 'rgba(158, 240, 26, 0.48)');
         aura.addColorStop(1, 'rgba(127, 216, 59, 0)');
         ctx.fillStyle = aura;
         ctx.beginPath();
-        ctx.arc(e.x, e.y, e.radius * 1.48 * pulse, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, e.radius * 1.42 * pulse, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
-      } else if (e.entityId === 'cabai_bomb') {
-        const pulse = 1 + Math.sin(t * 14 + e.pulsePhase) * 0.15;
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255, 70, 70, 0.78)';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.arc(e.x, e.y, e.radius * 1.15 * pulse, 0, Math.PI * 2);
-        ctx.stroke();
         ctx.restore();
       }
 
@@ -731,64 +848,110 @@ export class GameRenderer {
     blade: BladeDef,
     t: number,
   ): void {
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
     const n = points.length;
-    for (let i = 1; i < n; i += 1) {
-      const p0 = points[i - 1];
-      const p1 = points[i];
-      const lifeRatio = Math.max(0, 1 - p1.age / Math.max(0.01, p1.maxAge));
-      const taper = i / (n - 1);
-      const strength = lifeRatio * taper;
-      if (strength <= 0.02) continue;
+    if (n < 2) return;
+
+    // Precompute smoothed normals along the trail for a crisp tapered crescent katana silhouette
+    const leftOuter: Array<{ x: number; y: number }> = [];
+    const rightOuter: Array<{ x: number; y: number }> = [];
+    const leftInner: Array<{ x: number; y: number }> = [];
+    const rightInner: Array<{ x: number; y: number }> = [];
+    const leftEdge: Array<{ x: number; y: number }> = [];
+    const rightEdge: Array<{ x: number; y: number }> = [];
+
+    const maxHalfW = Math.max(10, blade.trailWidth * 0.88);
+    let maxLifeRatio = 0;
+
+    for (let i = 0; i < n; i += 1) {
+      const p = points[i];
+      const prev = points[Math.max(0, i - 1)];
+      const next = points[Math.min(n - 1, i + 1)];
+      const dx = next.x - prev.x;
+      const dy = next.y - prev.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+
+      const u = i / (n - 1);
+      // Taper cleanly to razor point at tail (0) and tip (1), swelling wide near head (~0.8)
+      const env = Math.pow(u, 0.85) * Math.pow(1 - u * 0.42, 0.6);
+      const lifeRatio = Math.max(0, 1 - p.age / Math.max(0.01, p.maxAge));
+      if (lifeRatio > maxLifeRatio) maxLifeRatio = lifeRatio;
 
       const wobble =
         blade.trailStyle === 'flame'
-          ? Math.sin(t * 40 + i * 1.4) * 3.2 * strength
+          ? Math.sin(t * 42 + i * 1.45) * 3.8 * env * lifeRatio
           : blade.trailStyle === 'dragon'
-            ? Math.sin(t * 32 + i * 0.9) * 2.4 * strength
+            ? Math.sin(t * 30 + i * 0.95) * 2.6 * env * lifeRatio
             : 0;
 
-      // Outer colored glow
-      ctx.globalAlpha = strength * (blade.trailStyle === 'steel' ? 0.55 : 0.72);
-      ctx.strokeStyle = blade.glowColor;
-      ctx.lineWidth = blade.trailWidth * strength * 1.65;
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x + wobble, p1.y - wobble * 0.4);
-      ctx.stroke();
+      const wOuter = maxHalfW * env * lifeRatio;
+      const wEdge = wOuter * 0.64;
+      const wInner = Math.max(0.8, wOuter * 0.34);
 
-      // Secondary accent edge for bamboo / flame / dragon
-      if (blade.trailStyle !== 'steel') {
-        ctx.globalAlpha = strength * 0.65;
-        ctx.strokeStyle = blade.accentColor;
-        ctx.lineWidth = blade.trailWidth * strength * 0.95;
-        ctx.beginPath();
-        ctx.moveTo(p0.x + wobble * 0.6, p0.y + 1.5);
-        ctx.lineTo(p1.x - wobble * 0.6, p1.y - 1.5);
-        ctx.stroke();
-      }
-
-      // Bright razor core
-      ctx.globalAlpha = Math.min(1, strength * 1.15);
-      ctx.strokeStyle = blade.coreColor;
-      ctx.lineWidth = Math.max(2, blade.trailWidth * strength * 0.52);
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
+      leftOuter.push({ x: p.x + nx * (wOuter + wobble), y: p.y + ny * (wOuter + wobble) });
+      rightOuter.push({ x: p.x - nx * (wOuter - wobble * 0.4), y: p.y - ny * (wOuter - wobble * 0.4) });
+      leftEdge.push({ x: p.x + nx * wEdge, y: p.y + ny * wEdge });
+      rightEdge.push({ x: p.x - nx * wEdge, y: p.y - ny * wEdge });
+      leftInner.push({ x: p.x + nx * wInner, y: p.y + ny * wInner });
+      rightInner.push({ x: p.x - nx * wInner, y: p.y - ny * wInner });
     }
 
-    // Gleaming star glint at active swipe tip for Sumpit Emas
-    if (blade.trailStyle === 'dragon' && n >= 2) {
-      const tip = points[n - 1];
-      const tipAlpha = Math.max(0, 1 - tip.age / tip.maxAge);
-      ctx.globalAlpha = tipAlpha;
-      ctx.fillStyle = '#FFFDF0';
-      drawStarPath(ctx, tip.x, tip.y, 4, 15 * tipAlpha, 5 * tipAlpha);
+    const traceRibbon = (
+      lPts: Array<{ x: number; y: number }>,
+      rPts: Array<{ x: number; y: number }>,
+    ) => {
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < n; i += 1) {
+        ctx.lineTo(lPts[i].x, lPts[i].y);
+      }
+      ctx.lineTo(points[n - 1].x, points[n - 1].y);
+      for (let i = n - 2; i >= 1; i -= 1) {
+        ctx.lineTo(rPts[i].x, rPts[i].y);
+      }
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Outer colored aura ribbon
+    ctx.globalAlpha = Math.min(0.82, maxLifeRatio * (blade.trailStyle === 'steel' ? 0.58 : 0.78));
+    ctx.fillStyle = blade.glowColor;
+    traceRibbon(leftOuter, rightOuter);
+    ctx.fill();
+
+    // Secondary accent edge ribbon for themed Sundanese blades
+    if (blade.trailStyle !== 'steel') {
+      ctx.globalAlpha = Math.min(0.88, maxLifeRatio * 0.76);
+      ctx.fillStyle = blade.accentColor;
+      traceRibbon(leftEdge, rightEdge);
       ctx.fill();
+    }
+
+    // Razor bright core
+    ctx.globalAlpha = Math.min(1, maxLifeRatio * 0.96);
+    ctx.fillStyle = blade.coreColor;
+    traceRibbon(leftInner, rightInner);
+    ctx.fill();
+
+    // Gleaming star glint at tip for Sumpit Emas / Golok Sunda
+    const tip = points[n - 1];
+    const tipAlpha = Math.max(0, 1 - tip.age / Math.max(0.01, tip.maxAge));
+    if (tipAlpha > 0.12) {
+      if (blade.trailStyle === 'dragon') {
+        ctx.globalAlpha = tipAlpha;
+        ctx.fillStyle = '#FFFDF0';
+        drawStarPath(ctx, tip.x, tip.y, 4, 16 * tipAlpha, 5 * tipAlpha);
+        ctx.fill();
+      } else if (blade.trailStyle === 'bamboo') {
+        ctx.globalAlpha = tipAlpha * 0.9;
+        ctx.fillStyle = '#B8FFD2';
+        drawStarPath(ctx, tip.x, tip.y, 4, 11 * tipAlpha, 3.5 * tipAlpha);
+        ctx.fill();
+      }
     }
 
     ctx.restore();
@@ -999,7 +1162,7 @@ export class GameRenderer {
     capsuleRight: number,
     t: number,
   ): void {
-    // Top-left bar guaranteed completely clear of TikTok's top-right ... capsule!
+    // Top-left bar strictly clear of TikTok's top-right ... capsule
     const topY = safeTop + 8;
     const coinW = Math.min(138, Math.max(106, capsuleRight - 148));
     this.drawCoinPill(ctx, 16, topY, coinW, 40, engine.save.coins, assets);
@@ -1029,38 +1192,37 @@ export class GameRenderer {
     });
     registry.add('toggle_lang', langRect);
 
-    // Warm sunbeam halo behind logo
+    // Warm rotating sunbeam halo behind logo
     ctx.save();
-    ctx.translate(LOGICAL_WIDTH * 0.5, 222);
-    ctx.rotate(t * 0.16);
-    ctx.fillStyle = 'rgba(255, 221, 102, 0.16)';
+    ctx.translate(LOGICAL_WIDTH * 0.5, 214);
+    ctx.rotate(t * 0.14);
+    ctx.fillStyle = 'rgba(255, 221, 102, 0.14)';
     for (let i = 0; i < 10; i += 1) {
       ctx.rotate((Math.PI * 2) / 10);
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(-22, -165);
-      ctx.lineTo(22, -165);
+      ctx.lineTo(-22, -160);
+      ctx.lineTo(22, -160);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
 
-    // Logo emblem floating gently
-    const bob = Math.sin(t * 2.4) * 7;
+    // Floating logo emblem
+    const bob = Math.sin(t * 2.4) * 6;
     const logoImg = assets.icons.logo;
     if (isImageReady(logoImg)) {
       const logoSize = 186;
       ctx.drawImage(
         logoImg as unknown as CanvasImageSource,
         LOGICAL_WIDTH * 0.5 - logoSize * 0.5,
-        122 + bob,
+        118 + bob,
         logoSize,
         logoSize,
       );
     } else {
-      // Illustrated vector emblem fallback
       ctx.save();
-      ctx.translate(LOGICAL_WIDTH * 0.5, 212 + bob);
+      ctx.translate(LOGICAL_WIDTH * 0.5, 210 + bob);
       ctx.beginPath();
       ctx.arc(0, 0, 74, 0, Math.PI * 2);
       ctx.fillStyle = '#FFE08A';
@@ -1072,86 +1234,135 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Stylized arcade Title Banner
-    const titleGrad = ctx.createLinearGradient(0, 315, 0, 378);
-    titleGrad.addColorStop(0, '#FFF8B8');
+    // Hero stylized title banner with subtle dynamic tilt
+    ctx.save();
+    ctx.translate(LOGICAL_WIDTH * 0.5, 342);
+    ctx.rotate(-0.02 + Math.sin(t * 1.4) * 0.008);
+    const titleGrad = ctx.createLinearGradient(0, -28, 0, 26);
+    titleGrad.addColorStop(0, '#FFF9C4');
     titleGrad.addColorStop(0.55, '#FFD036');
     titleGrad.addColorStop(1, '#F27D16');
+    drawOutlinedText(ctx, s.titleMain, 0, 0, `900 44px ${FONT_FAMILY}`, titleGrad, '#3A1604', 11);
+    ctx.restore();
 
-    drawOutlinedText(
-      ctx,
-      s.titleMain,
-      LOGICAL_WIDTH * 0.5,
-      344,
-      `900 44px ${FONT_FAMILY}`,
-      titleGrad,
-      '#3A1604',
-      11,
-    );
+    // Subtitle ribbon + playful Slice-to-Play cue
+    drawRoundedRect(ctx, 118, 376, 304, 34, 17, 'rgba(58, 25, 8, 0.90)', '#FFD43B', 2.5);
+    drawOutlinedText(ctx, s.titleSub, LOGICAL_WIDTH * 0.5, 393, `800 16px ${FONT_FAMILY}`, '#FFF3D1', '#240D02', 3);
 
-    // Subtitle ribbon
-    drawRoundedRect(ctx, 118, 378, 304, 34, 17, 'rgba(58, 25, 8, 0.88)', '#FFD43B', 2.5);
-    drawOutlinedText(
-      ctx,
-      s.titleSub,
-      LOGICAL_WIDTH * 0.5,
-      395,
-      `800 16px ${FONT_FAMILY}`,
-      '#FFF3D1',
-      '#240D02',
-      3,
-    );
+    const cueAlpha = 0.8 + Math.sin(t * 4.2) * 0.2;
+    ctx.save();
+    ctx.globalAlpha = cueAlpha;
+    drawRoundedRect(ctx, 152, 419, 236, 28, 14, 'rgba(34, 15, 6, 0.72)', 'rgba(255, 224, 102, 0.45)', 1.5);
+    drawOutlinedText(ctx, `✦ ${s.sliceToPlayHint} ✦`, LOGICAL_WIDTH * 0.5, 434, `800 13px ${FONT_FAMILY}`, '#FFF199', '#1E0B02', 3.5);
+    ctx.restore();
 
-    // Main menu CTA stack
-    const btnX = 100;
-    const btnW = 340;
+    // Main menu CTA stack with mini snack icons on left & recessed BEST pill inside right
+    const btnX = 68;
+    const btnW = 404;
 
     const classicRect = { x: btnX, y: 468, w: btnW, h: 86 };
     drawButton(ctx, classicRect, s.modeClassic, {
       theme: 'gold',
       subLabel: s.modeClassicDesc,
       badgeText: `${s.bestLabel} ${engine.save.bestClassic}`,
-      fontSize: 28,
+      fontSize: 27,
       pressed: pressedId === 'play_classic',
     });
+    this.drawEntitySprite(
+      ctx,
+      'batagor_tahu',
+      classicRect.x + 42,
+      classicRect.y + (pressedId === 'play_classic' ? 45 : 41),
+      23,
+      Math.sin(t * 2.1) * 0.14,
+      assets,
+      t,
+    );
     registry.add('play_classic', classicRect);
 
-    const arcadeRect = { x: btnX, y: 578, w: btnW, h: 86 };
+    const arcadeRect = { x: btnX, y: 574, w: btnW, h: 86 };
     drawButton(ctx, arcadeRect, s.modeArcade, {
       theme: 'emerald',
       subLabel: s.modeArcadeDesc,
       badgeText: `${s.bestLabel} ${engine.save.bestArcade}`,
-      fontSize: 25,
+      fontSize: 23,
       pressed: pressedId === 'play_arcade',
     });
+    this.drawEntitySprite(
+      ctx,
+      'jeruk_limau',
+      arcadeRect.x + 42,
+      arcadeRect.y + (pressedId === 'play_arcade' ? 45 : 41),
+      22,
+      -Math.sin(t * 2.5) * 0.16,
+      assets,
+      t,
+    );
     registry.add('play_arcade', arcadeRect);
 
-    const shopRect = { x: btnX + 20, y: 690, w: btnW - 40, h: 66 };
+    const shopRect = { x: btnX + 36, y: 682, w: btnW - 72, h: 64 };
     drawButton(ctx, shopRect, s.shopButton, {
       theme: 'wood',
-      fontSize: 22,
+      fontSize: 21,
       pressed: pressedId === 'open_shop',
     });
     registry.add('open_shop', shopRect);
 
-    // Bottom hint pill
-    const hintY = LOGICAL_HEIGHT - safeBottom - 44;
-    drawRoundedRect(ctx, 72, hintY, 396, 36, 18, 'rgba(32, 16, 8, 0.72)', 'rgba(255, 212, 59, 0.45)', 1.5);
-    drawOutlinedText(
+    // Bottom-left Equipped Gear Bar (leaves bottom-right peanut-sauce bowl & lime garnish unobstructed!)
+    const blade = getBladeDef(engine.save.equippedBlade);
+    const gearY = LOGICAL_HEIGHT - safeBottom - 54;
+    const gearRect = { x: 16, y: gearY, w: 326, h: 42 };
+    drawRoundedRect(
       ctx,
-      `${s.swipeHint}  •  ${s.watchHazardsHint}`,
-      LOGICAL_WIDTH * 0.5,
-      hintY + 18,
-      `700 13px ${FONT_FAMILY}`,
-      '#FFF3D1',
-      '#1E0B03',
+      gearRect.x,
+      gearRect.y + (pressedId === 'open_shop_gear' ? 2 : 0),
+      gearRect.w,
+      gearRect.h,
+      21,
+      'rgba(32, 16, 8, 0.84)',
+      'rgba(255, 212, 59, 0.58)',
       2,
     );
+    // Mini blade swatch glow circle
+    ctx.save();
+    ctx.fillStyle = blade.glowColor;
+    ctx.beginPath();
+    ctx.arc(gearRect.x + 22, gearRect.y + 21, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = blade.coreColor;
+    ctx.beginPath();
+    ctx.arc(gearRect.x + 22, gearRect.y + 21, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    drawOutlinedText(
+      ctx,
+      `${s.bladeNames[engine.save.equippedBlade]}  •  ${s.boardNames[engine.save.equippedBoard]}`,
+      gearRect.x + 40,
+      gearRect.y + 22,
+      `800 13px ${FONT_FAMILY}`,
+      '#FFF3D1',
+      '#1C0B02',
+      2.5,
+      'left',
+    );
+    drawOutlinedText(
+      ctx,
+      '›',
+      gearRect.x + gearRect.w - 16,
+      gearRect.y + 20,
+      `900 22px ${FONT_FAMILY}`,
+      '#FFD43B',
+      '#1C0B02',
+      2,
+    );
+    registry.add('open_shop_gear', gearRect);
   }
 
   private drawPlayingHud(
     ctx: CanvasRenderingContext2D,
     engine: GameEngine,
+    vfx: VfxSystem,
     _assets: LoadedAssets,
     s: TranslationBundle,
     registry: ReturnType<typeof createHitRegistry>,
@@ -1163,7 +1374,7 @@ export class GameRenderer {
   ): void {
     const topY = safeTop + 8;
 
-    // Left controls (safely clear of top-right TikTok capsule)
+    // Clean gameplay top-left: Pause ONLY (Mute moved out to Pause/Title to prevent accidental taps!)
     const pauseRect = { x: 16, y: topY, w: 46, h: 46 };
     drawButton(ctx, pauseRect, '', {
       theme: 'wood',
@@ -1179,39 +1390,30 @@ export class GameRenderer {
     );
     registry.add('pause_game', pauseRect);
 
-    const muteRect = { x: 68, y: topY, w: 42, h: 46 };
-    drawButton(ctx, muteRect, '', {
-      theme: engine.save.muted ? 'slate' : 'cream',
-      fontSize: 17,
-      radius: 14,
-      pressed: pressedId === 'toggle_mute',
-    });
-    this.drawSpeakerIcon(
-      ctx,
-      muteRect.x + muteRect.w * 0.5,
-      muteRect.y + (pressedId === 'toggle_mute' ? 25 : 21),
-      engine.save.muted,
-      engine.save.muted ? '#E6ECF5' : '#3A1E0A',
-    );
-    registry.add('toggle_mute', muteRect);
-
-    // Score readout next to controls
+    // Elastic-popping Score readout
+    const popFrac = Math.max(0, vfx.scorePopTimer / 0.24);
+    const scoreScale = 1 + Math.sin(popFrac * Math.PI) * 0.34;
+    ctx.save();
+    ctx.translate(76, topY + 20);
+    ctx.scale(scoreScale, scoreScale);
     drawOutlinedText(
       ctx,
       String(engine.score),
-      124,
-      topY + 18,
-      `900 38px ${FONT_FAMILY}`,
+      0,
+      0,
+      `900 42px ${FONT_FAMILY}`,
       engine.frenzyTimer > 0 ? '#FFE854' : '#FFF7D6',
       '#2B1203',
-      7,
+      8,
       'left',
     );
+    ctx.restore();
+
     drawOutlinedText(
       ctx,
       `${s.bestLabel} ${engine.getBestForMode()}`,
-      126,
-      topY + 46,
+      78,
+      topY + 48,
       `800 13px ${FONT_FAMILY}`,
       '#FFD98A',
       '#2B1203',
@@ -1219,9 +1421,12 @@ export class GameRenderer {
       'left',
     );
 
-    // Mode status (Lives or 60s Timer):
-    // Keep strictly OUT of TikTok capsule zone! If capsule leaves room (>= 388), place on top row.
-    // Otherwise drop neatly below capsuleBottom on the right side!
+    if (engine.frenzyTimer > 0) {
+      drawRoundedRect(ctx, 152, topY + 38, 42, 20, 10, '#E67700', '#FFF3A8', 2);
+      drawOutlinedText(ctx, '2×', 173, topY + 49, `900 12px ${FONT_FAMILY}`, '#FFFDE0', '#4A1E00', 2);
+    }
+
+    // Mode status (Lives or 60s Timer), guaranteed strictly clear of TikTok top-right capsule
     const statusFitsTop = capsuleRight >= 384;
     const statusY = statusFitsTop ? topY + 2 : Math.max(topY + 58, capsuleBottom + 8);
     const statusCenterX = statusFitsTop ? 314 : LOGICAL_WIDTH - 76;
@@ -1229,16 +1434,17 @@ export class GameRenderer {
     if (engine.mode === 'classic') {
       const heartW = 36;
       const totalW = CLASSIC_START_LIVES * heartW + 16;
-      const pillX = statusCenterX - totalW * 0.5;
-      drawRoundedRect(ctx, pillX, statusY, totalW, 40, 20, 'rgba(34, 16, 8, 0.72)', 'rgba(255, 212, 59, 0.55)', 2);
+      const lostShake = vfx.lifeLostTimer > 0 ? Math.sin(t * 58) * 6 * (vfx.lifeLostTimer / 0.45) : 0;
+      const pillX = statusCenterX - totalW * 0.5 + lostShake;
+      const borderCol = vfx.lifeLostTimer > 0 ? '#FF4D5A' : 'rgba(255, 212, 59, 0.55)';
+      drawRoundedRect(ctx, pillX, statusY, totalW, 40, 20, 'rgba(34, 16, 8, 0.78)', borderCol, 2.5);
       for (let i = 0; i < CLASSIC_START_LIVES; i += 1) {
         const hx = pillX + 26 + i * heartW;
         const hy = statusY + 20;
         const alive = i < engine.lives;
         ctx.save();
-        drawHeartPath(ctx, hx, hy, 22);
         if (alive) {
-          const pulse = engine.lives === 1 ? 1 + Math.sin(t * 14) * 0.1 : 1;
+          const pulse = engine.lives === 1 ? 1 + Math.sin(t * 14) * 0.12 : 1;
           ctx.translate(hx, hy);
           ctx.scale(pulse, pulse);
           ctx.translate(-hx, -hy);
@@ -1249,7 +1455,8 @@ export class GameRenderer {
           ctx.lineWidth = 2.5;
           ctx.stroke();
         } else {
-          ctx.fillStyle = 'rgba(72, 48, 40, 0.75)';
+          drawHeartPath(ctx, hx, hy, 22);
+          ctx.fillStyle = vfx.lifeLostTimer > 0 && i === engine.lives ? '#FF8787' : 'rgba(72, 48, 40, 0.75)';
           ctx.fill();
           ctx.strokeStyle = '#2B160C';
           ctx.lineWidth = 2;
@@ -1258,32 +1465,37 @@ export class GameRenderer {
         ctx.restore();
       }
     } else {
-      const pillW = 112;
+      const pillW = 114;
       const pillX = statusCenterX - pillW * 0.5;
       const sec = Math.max(0, Math.ceil(engine.timeRemaining));
       const urgent = sec <= 10;
+      const urgentScale = urgent ? 1 + Math.sin(t * 12) * 0.05 : 1;
       const borderCol = urgent ? '#FF4D5A' : '#FFD43B';
-      drawRoundedRect(ctx, pillX, statusY, pillW, 44, 22, 'rgba(34, 16, 8, 0.84)', borderCol, 2.5);
-      // Mini countdown arc indicator
-      const frac = Math.max(0, Math.min(1, engine.timeRemaining / ARCADE_DURATION_SEC));
+
       ctx.save();
+      ctx.translate(pillX + pillW * 0.5, statusY + 22);
+      ctx.scale(urgentScale, urgentScale);
+      ctx.translate(-(pillX + pillW * 0.5), -(statusY + 22));
+
+      drawRoundedRect(ctx, pillX, statusY, pillW, 44, 22, 'rgba(34, 16, 8, 0.86)', borderCol, 2.5);
+      const frac = Math.max(0, Math.min(1, engine.timeRemaining / ARCADE_DURATION_SEC));
       ctx.strokeStyle = urgent ? '#FF6B6B' : '#4EE39F';
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.arc(pillX + 24, statusY + 22, 13, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * frac);
       ctx.stroke();
-      ctx.restore();
 
       drawOutlinedText(
         ctx,
         `${sec}s`,
-        pillX + 69,
+        pillX + 70,
         statusY + 23,
         `900 22px ${FONT_FAMILY}`,
         urgent ? '#FF8787' : '#FFF4B8',
         '#240E04',
         4,
       );
+      ctx.restore();
     }
 
     // Active Bumbu Frenzy meter bar
@@ -1294,7 +1506,7 @@ export class GameRenderer {
       const barH = 26;
       const frac = Math.max(0, Math.min(1, engine.frenzyTimer / FRENZY_DURATION_SEC));
 
-      drawRoundedRect(ctx, barX, barY, barW, barH, 13, 'rgba(38, 22, 6, 0.82)', '#FFE066', 2.5);
+      drawRoundedRect(ctx, barX, barY, barW, barH, 13, 'rgba(38, 22, 6, 0.84)', '#FFE066', 2.5);
       if (frac > 0.02) {
         const fg = ctx.createLinearGradient(barX, 0, barX + barW, 0);
         fg.addColorStop(0, '#7FD83B');
@@ -1326,14 +1538,68 @@ export class GameRenderer {
     y: number,
     w: number,
     h: number,
-    accent = '#FFD43B',
+    accent = '#D89E36',
+    withAwning = true,
   ): void {
-    drawRoundedRect(ctx, x, y + 8, w, h, 28, 'rgba(0, 0, 0, 0.35)');
+    // Ground drop shadow
+    drawRoundedRect(ctx, x, y + 10, w, h, 26, 'rgba(0, 0, 0, 0.42)');
+
+    // Outer rich walnut frame
     const wood = ctx.createLinearGradient(x, y, x, y + h);
-    wood.addColorStop(0, '#7A4322');
-    wood.addColorStop(1, '#4C2711');
-    drawRoundedRect(ctx, x, y, w, h, 28, wood, '#261005', 4.5);
-    drawRoundedRect(ctx, x + 12, y + 12, w - 24, h - 24, 20, '#FFF4DA', accent, 3);
+    wood.addColorStop(0, '#854A24');
+    wood.addColorStop(1, '#4C2610');
+    drawRoundedRect(ctx, x, y, w, h, 26, wood, '#261005', 4.5);
+
+    // Warm parchment menu card inside frame
+    const paper = ctx.createLinearGradient(x, y + 12, x, y + h - 12);
+    paper.addColorStop(0, '#FCF2DA');
+    paper.addColorStop(1, '#ECD6AA');
+    drawRoundedRect(ctx, x + 11, y + 11, w - 22, h - 22, 19, paper, '#B5813D', 2.5);
+
+    // Subtle horizontal paper/wood grain texture lines
+    ctx.save();
+    ctx.strokeStyle = 'rgba(138, 86, 36, 0.08)';
+    ctx.lineWidth = 1.5;
+    for (let gy = y + 36; gy < y + h - 28; gy += 28) {
+      ctx.beginPath();
+      ctx.moveTo(x + 22, gy);
+      ctx.lineTo(x + w - 22, gy);
+      ctx.stroke();
+    }
+
+    // Stitched dashed inner trim
+    roundedRectPath(ctx, x + 19, y + 19, w - 38, h - 38, 14);
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.52;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // 4 brass corner rivets on wooden border
+    ctx.save();
+    ctx.fillStyle = '#F2C14E';
+    ctx.strokeStyle = '#3A1806';
+    ctx.lineWidth = 1.4;
+    const rivets = [
+      [x + 15, y + h - 15],
+      [x + w - 15, y + h - 15],
+      [x + 15, y + 15],
+      [x + w - 15, y + 15],
+    ];
+    for (let i = 0; i < rivets.length; i += 1) {
+      ctx.beginPath();
+      ctx.arc(rivets[i][0], rivets[i][1], 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Scalloped Bandung warung awning across top edge
+    if (withAwning) {
+      drawWarungAwning(ctx, x - 6, y - 16, w + 12, 42);
+    }
   }
 
   private drawPausedModal(
@@ -1342,20 +1608,27 @@ export class GameRenderer {
     s: TranslationBundle,
     registry: ReturnType<typeof createHitRegistry>,
     pressedId: string | null,
+    modalScale: number,
   ): void {
     this.drawModalBackdrop(ctx);
     const px = 70;
-    const py = 230;
+    const py = 228;
     const pw = 400;
-    const ph = 470;
+    const ph = 468;
+
+    ctx.save();
+    ctx.translate(px + pw * 0.5, py + ph * 0.5);
+    ctx.scale(modalScale, modalScale);
+    ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
+
     this.drawWoodPanel(ctx, px, py, pw, ph);
 
-    drawOutlinedText(ctx, s.pauseTitle, 270, py + 62, `900 38px ${FONT_FAMILY}`, '#F6A428', '#3A1804', 7);
-    drawOutlinedText(ctx, s.pausedHint, 270, py + 98, `700 15px ${FONT_FAMILY}`, '#754721', '#FFF4DA', 0);
+    drawOutlinedText(ctx, s.pauseTitle, 270, py + 72, `900 36px ${FONT_FAMILY}`, '#F6A428', '#3A1804', 7);
+    drawOutlinedText(ctx, s.pausedHint, 270, py + 106, `700 14px ${FONT_FAMILY}`, '#754721', '#FFF4DA', 0);
 
-    const bx = px + 44;
-    const bw = pw - 88;
-    const resumeRect = { x: bx, y: py + 132, w: bw, h: 68 };
+    const bx = px + 42;
+    const bw = pw - 84;
+    const resumeRect = { x: bx, y: py + 136, w: bw, h: 66 };
     drawButton(ctx, resumeRect, s.resumeButton, {
       theme: 'emerald',
       fontSize: 22,
@@ -1363,7 +1636,7 @@ export class GameRenderer {
     });
     registry.add('resume_game', resumeRect);
 
-    const restartRect = { x: bx, y: py + 216, w: bw, h: 62 };
+    const restartRect = { x: bx, y: py + 216, w: bw, h: 60 };
     drawButton(ctx, restartRect, s.restartButton, {
       theme: 'gold',
       fontSize: 20,
@@ -1371,7 +1644,7 @@ export class GameRenderer {
     });
     registry.add('restart_game', restartRect);
 
-    const soundRect = { x: bx, y: py + 294, w: bw, h: 58 };
+    const soundRect = { x: bx, y: py + 290, w: bw, h: 56 };
     drawButton(ctx, soundRect, engine.save.muted ? s.soundOff : s.soundOn, {
       theme: engine.save.muted ? 'slate' : 'cream',
       fontSize: 18,
@@ -1379,13 +1652,14 @@ export class GameRenderer {
     });
     registry.add('toggle_mute', soundRect);
 
-    const homeRect = { x: bx, y: py + 368, w: bw, h: 58 };
+    const homeRect = { x: bx, y: py + 360, w: bw, h: 56 };
     drawButton(ctx, homeRect, s.homeButton, {
       theme: 'wood',
       fontSize: 18,
       pressed: pressedId === 'go_home',
     });
     registry.add('go_home', homeRect);
+    ctx.restore();
   }
 
   private drawReviveModal(
@@ -1397,20 +1671,26 @@ export class GameRenderer {
     pressedId: string | null,
     adBusy: boolean,
     t: number,
+    modalScale: number,
   ): void {
     this.drawModalBackdrop(ctx, 'rgba(54, 10, 8, 0.72)');
     const px = 56;
     const py = 200;
     const pw = 428;
-    const ph = 520;
-    this.drawWoodPanel(ctx, px, py, pw, ph, '#FF5C5C');
+    const ph = 516;
 
-    drawOutlinedText(ctx, s.reviveTitle, 270, py + 62, `900 38px ${FONT_FAMILY}`, '#FF4D5A', '#3B080A', 7);
-    drawOutlinedText(ctx, s.reviveSub, 270, py + 98, `700 16px ${FONT_FAMILY}`, '#5C2C14', '#FFF4DA', 0);
+    ctx.save();
+    ctx.translate(px + pw * 0.5, py + ph * 0.5);
+    ctx.scale(modalScale, modalScale);
+    ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
 
-    // Animated 5-second countdown ring + chili icon
+    this.drawWoodPanel(ctx, px, py, pw, ph, '#D94136');
+
+    drawOutlinedText(ctx, s.reviveTitle, 270, py + 72, `900 36px ${FONT_FAMILY}`, '#FF4D5A', '#3B080A', 7);
+    drawOutlinedText(ctx, s.reviveSub, 270, py + 106, `700 15px ${FONT_FAMILY}`, '#5C2C14', '#FFF4DA', 0);
+
     const cx = 270;
-    const cy = py + 206;
+    const cy = py + 210;
     const r = 68;
     const frac = Math.max(0, Math.min(1, engine.reviveTimer / REVIVE_WINDOW_SEC));
 
@@ -1460,13 +1740,14 @@ export class GameRenderer {
     ctx.restore();
     registry.add('revive_ad', reviveRect);
 
-    const skipRect = { x: bx + 26, y: py + 422, w: bw - 52, h: 56 };
+    const skipRect = { x: bx + 26, y: py + 420, w: bw - 52, h: 56 };
     drawButton(ctx, skipRect, s.reviveSkip, {
       theme: 'crimson',
       fontSize: 18,
       pressed: pressedId === 'revive_skip',
     });
     registry.add('revive_skip', skipRect);
+    ctx.restore();
   }
 
   private drawGameOverModal(
@@ -1480,124 +1761,175 @@ export class GameRenderer {
     safeBottom: number,
     adBusy: boolean,
     t: number,
+    screenAge: number,
+    modalScale: number,
   ): void {
     this.drawModalBackdrop(ctx);
-    const maxH = LOGICAL_HEIGHT - safeTop - safeBottom - 24;
-    const ph = Math.min(716, maxH);
+    const hasRunCoins = engine.runCoinsEarned > 0;
     const pw = 448;
+    const ph = hasRunCoins ? 548 : 614;
     const px = (LOGICAL_WIDTH - pw) * 0.5;
-    const py = safeTop + Math.max(12, (LOGICAL_HEIGHT - safeTop - safeBottom - ph) * 0.5);
+    const py = safeTop + Math.max(18, (LOGICAL_HEIGHT - safeTop - safeBottom - ph) * 0.5);
+
+    ctx.save();
+    ctx.translate(px + pw * 0.5, py + ph * 0.5);
+    ctx.scale(modalScale, modalScale);
+    ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
 
     this.drawWoodPanel(ctx, px, py, pw, ph);
 
-    // Header
-    drawOutlinedText(ctx, s.gameOverTitle, 270, py + 54, `900 32px ${FONT_FAMILY}`, '#FFD036', '#3A1804', 7);
+    // Dynamic contextual headline (ORDER UP! / TOO SPICY! / TIME'S UP!)
+    const headline =
+      engine.gameOverReason === 'bomb'
+        ? s.gameOverBomb
+        : engine.gameOverReason === 'time'
+          ? s.gameOverTime
+          : s.gameOverLives;
+    const headColor = engine.gameOverReason === 'bomb' ? '#FF6B57' : '#FFD036';
+    drawOutlinedText(ctx, headline, 270, py + 62, `900 34px ${FONT_FAMILY}`, headColor, '#3A1804', 7);
 
-    // Mode pill
+    // Compact mode pill
     const modeLabel = engine.mode === 'arcade' ? s.modeArcade : s.modeClassic;
-    drawRoundedRect(ctx, 198, py + 82, 144, 28, 14, '#5B3117', '#FFD43B', 2);
-    drawOutlinedText(ctx, modeLabel, 270, py + 97, `800 13px ${FONT_FAMILY}`, '#FFF3DA', '#260E03', 2);
+    drawRoundedRect(ctx, 198, py + 88, 144, 26, 13, '#5B3117', '#FFD43B', 2);
+    drawOutlinedText(ctx, modeLabel, 270, py + 102, `800 12px ${FONT_FAMILY}`, '#FFF3DA', '#260E03', 2);
 
-    // Score card
-    drawRoundedRect(ctx, px + 34, py + 124, pw - 68, 128, 20, '#F5E0B5', '#9C6B39', 3);
-    drawOutlinedText(ctx, s.finalScoreLabel, 270, py + 150, `800 15px ${FONT_FAMILY}`, '#754721', '#FFF4DA', 0);
-    drawOutlinedText(ctx, String(engine.score), 270, py + 202, `900 58px ${FONT_FAMILY}`, '#3A1804', '#FFFDF5', 4);
+    // Score card with smooth roll-up animation (0 -> score over 0.45s)
+    const rollFrac = Math.min(1, screenAge / 0.45);
+    const easedRoll = 1 - Math.pow(1 - rollFrac, 3);
+    const shownScore = Math.round(engine.score * easedRoll);
+
+    drawRoundedRect(ctx, px + 30, py + 128, pw - 60, 146, 20, '#F5E0B5', '#9C6B39', 3);
+    drawOutlinedText(ctx, s.finalScoreLabel, 270, py + 154, `800 14px ${FONT_FAMILY}`, '#754721', '#FFF4DA', 0);
+    drawOutlinedText(ctx, String(shownScore), 270, py + 210, `900 64px ${FONT_FAMILY}`, '#3A1804', '#FFFDF5', 5);
 
     if (engine.isNewBest) {
-      const bob = Math.sin(t * 7) * 3;
-      drawRoundedRect(ctx, px + pw - 158, py + 114 + bob, 134, 30, 15, '#E63946', '#FFD43B', 2.5);
-      drawOutlinedText(ctx, s.newBestBadge, px + pw - 91, py + 130 + bob, `900 13px ${FONT_FAMILY}`, '#FFF5B0', '#4A070C', 2.5);
+      const bob = Math.sin(t * 7) * 2.5;
+      drawRoundedRect(ctx, px + 24, py + 118 + bob, 122, 28, 14, '#E63946', '#FFD43B', 2.5);
+      drawOutlinedText(ctx, s.newBestBadge, px + 85, py + 133 + bob, `900 12px ${FONT_FAMILY}`, '#FFF5B0', '#4A070C', 2.5);
     }
 
-    // Rank + Koin Earned row
-    const halfW = (pw - 82) * 0.5;
-    drawRoundedRect(ctx, px + 34, py + 266, halfW, 74, 16, '#EED3A1', '#8C582B', 2.5);
-    drawOutlinedText(ctx, s.rankLabel, px + 34 + halfW * 0.5, py + 286, `800 12px ${FONT_FAMILY}`, '#7A471E', '#FFF', 0);
-    drawOutlinedText(
-      ctx,
-      getRankTitle(engine.lastRank, s),
-      px + 34 + halfW * 0.5,
-      py + 314,
-      `900 16px ${FONT_FAMILY}`,
-      '#3A1804',
-      '#FFF6E0',
-      2,
-    );
+    // Slammed tilted rubber ink-stamp for Rank (slams in right after score roll-up!)
+    const stampDelay = 0.28;
+    if (screenAge >= stampDelay) {
+      const sp = Math.min(1, (screenAge - stampDelay) / 0.16);
+      const stampScale = 1.65 - sp * 0.65;
+      const rankColor =
+        engine.lastRank === 'master'
+          ? '#D97706'
+          : engine.lastRank === 'juragan'
+            ? '#0F766E'
+            : '#B91C1C';
+      drawStampBadge(
+        ctx,
+        getRankTitle(engine.lastRank, s).toUpperCase(),
+        px + pw - 102,
+        py + 236,
+        -0.13,
+        rankColor,
+        stampScale,
+      );
+    }
 
-    const koinBoxX = px + 48 + halfW;
-    drawRoundedRect(ctx, koinBoxX, py + 266, halfW, 74, 16, '#EED3A1', '#8C582B', 2.5);
-    drawOutlinedText(ctx, s.coinsEarnedLabel, koinBoxX + halfW * 0.5, py + 286, `800 12px ${FONT_FAMILY}`, '#7A471E', '#FFF', 0);
-    this.drawCoinIcon(ctx, koinBoxX + halfW * 0.5 - 30, py + 315, 13, assets);
+    // Koin Earned bar with inline golden 2x AD button (NO dead grey bar!)
+    const koinY = py + 290;
+    const koinW = pw - 60;
+    drawRoundedRect(ctx, px + 30, koinY, koinW, 60, 18, '#EED3A1', '#8C582B', 2.5);
+    this.drawCoinIcon(ctx, px + 60, koinY + 30, 14, assets);
     drawOutlinedText(
       ctx,
-      `+${engine.runCoinsEarned}`,
-      koinBoxX + halfW * 0.5 + 12,
-      py + 315,
+      `+${engine.runCoinsEarned} ${s.coinUnit}`,
+      px + 82,
+      koinY + 31,
       `900 22px ${FONT_FAMILY}`,
-      '#8F4500',
+      '#78350F',
       '#FFF9DC',
       2,
+      'left',
     );
 
-    // 2x Coins (Ad) + Share Row
-    const bx = px + 34;
-    const bw = pw - 68;
-    const doubleY = py + 362;
-    const doubleRect = { x: bx, y: doubleY, w: bw, h: 64 };
-    const claimed = engine.doubleCoinsClaimed;
-    drawButton(
-      ctx,
-      doubleRect,
-      claimed ? `✓ ${s.doubleCoinsClaimed}` : adBusy ? '...' : s.doubleCoinsButton,
-      {
-        theme: claimed ? 'slate' : 'gold',
-        fontSize: 20,
-        disabled: claimed || adBusy || engine.runCoinsEarned <= 0,
-        pressed: pressedId === 'double_coins',
-      },
-    );
-    if (!claimed && engine.runCoinsEarned > 0) {
-      registry.add('double_coins', doubleRect);
+    if (hasRunCoins) {
+      if (!engine.doubleCoinsClaimed) {
+        const inlineAdRect = { x: px + pw - 156, y: koinY + 8, w: 114, h: 44 };
+        drawButton(ctx, inlineAdRect, adBusy ? '...' : s.doubleCoinsShort, {
+          theme: 'gold',
+          fontSize: 15,
+          radius: 14,
+          pressed: pressedId === 'double_coins',
+          disabled: adBusy,
+        });
+        registry.add('double_coins', inlineAdRect);
+      } else {
+        drawRoundedRect(ctx, px + pw - 148, koinY + 13, 102, 34, 17, '#18A85C', '#0B2F1B', 2);
+        drawOutlinedText(ctx, '✓ 2×', px + pw - 97, koinY + 31, `900 15px ${FONT_FAMILY}`, '#FFFFFF', '#0B2F1B', 2);
+      }
     }
 
-    const playRect = { x: bx, y: doubleY + 80, w: bw, h: 68 };
+    // Heroic PLAY AGAIN primary CTA FIRST
+    const bx = px + 30;
+    const bw = pw - 60;
+    const playY = koinY + 76;
+    const playRect = { x: bx, y: playY, w: bw, h: 72 };
     drawButton(ctx, playRect, s.playAgainButton, {
       theme: 'emerald',
-      fontSize: 23,
+      fontSize: 24,
       pressed: pressedId === 'restart_game',
     });
     registry.add('restart_game', playRect);
 
-    const shareRect = { x: bx, y: doubleY + 162, w: bw, h: 56 };
+    let footerY = playY + 90;
+
+    // When run earned 0 coins, offer vibrant FREE +100 KOIN (AD) instead of a disabled button
+    if (!hasRunCoins) {
+      const freeRect = { x: bx, y: playY + 88, w: bw, h: 52 };
+      drawButton(ctx, freeRect, adBusy ? '...' : s.shopFreeCoins, {
+        theme: 'gold',
+        fontSize: 17,
+        radius: 16,
+        pressed: pressedId === 'shop_free_coins',
+        disabled: adBusy,
+      });
+      registry.add('shop_free_coins', freeRect);
+      footerY = playY + 156;
+    }
+
+    // Clean 3-column compact footer row: SHARE | SHOP | HOME
+    const footGap = 10;
+    const footW = (bw - footGap * 2) / 3;
+    const footH = 54;
+
+    const shareRect = { x: bx, y: footerY, w: footW, h: footH };
     drawButton(ctx, shareRect, s.shareButton, {
       theme: 'cream',
-      fontSize: 19,
+      fontSize: 14,
+      radius: 15,
       pressed: pressedId === 'share_score',
     });
     registry.add('share_score', shareRect);
 
-    const smallGap = 14;
-    const smallW = (bw - smallGap) * 0.5;
-    const shopRect = { x: bx, y: doubleY + 232, w: smallW, h: 56 };
-    drawButton(ctx, shopRect, s.shopButton, {
+    const shopRect = { x: bx + footW + footGap, y: footerY, w: footW, h: footH };
+    drawButton(ctx, shopRect, s.shopTitle.split(' ')[0], {
       theme: 'wood',
-      fontSize: 15,
+      fontSize: 14,
+      radius: 15,
       pressed: pressedId === 'open_shop',
     });
     registry.add('open_shop', shopRect);
 
-    const homeRect = { x: bx + smallW + smallGap, y: doubleY + 232, w: smallW, h: 56 };
+    const homeRect = { x: bx + (footW + footGap) * 2, y: footerY, w: footW, h: footH };
     drawButton(ctx, homeRect, s.homeButton, {
       theme: 'wood',
-      fontSize: 16,
+      fontSize: 14,
+      radius: 15,
       pressed: pressedId === 'go_home',
     });
     registry.add('go_home', homeRect);
+    ctx.restore();
   }
 
   private drawShopScreen(
     ctx: CanvasRenderingContext2D,
     engine: GameEngine,
+    vfx: VfxSystem,
     assets: LoadedAssets,
     s: TranslationBundle,
     registry: ReturnType<typeof createHitRegistry>,
@@ -1608,38 +1940,39 @@ export class GameRenderer {
     adBusy: boolean,
     t: number,
   ): void {
-    this.drawModalBackdrop(ctx, 'rgba(22, 12, 6, 0.72)');
+    this.drawModalBackdrop(ctx, 'rgba(22, 12, 6, 0.74)');
 
     // Top row safely clear of TikTok top-right capsule
     const topY = safeTop + 8;
-    const backRect = { x: 18, y: topY, w: 108, h: 42 };
+    const backRect = { x: 18, y: topY, w: 128, h: 42 };
     drawButton(ctx, backRect, `← ${s.shopBack}`, {
       theme: 'wood',
-      fontSize: 15,
+      fontSize: 14,
       radius: 15,
       pressed: pressedId === 'close_shop',
     });
     registry.add('close_shop', backRect);
 
-    this.drawCoinPill(ctx, 138, topY + 1, 152, 40, engine.save.coins, assets);
+    this.drawCoinPill(ctx, 156, topY + 1, 144, 40, engine.save.coins, assets);
 
-    const panelTop = Math.max(topY + 62, capsuleBottom + 12);
-    const panelBottom = LOGICAL_HEIGHT - safeBottom - 16;
-    const panelH = Math.max(520, panelBottom - panelTop);
-    const px = 24;
-    const pw = LOGICAL_WIDTH - 48;
+    // Snug, zero-void Warung awning panel
+    const panelTop = Math.max(topY + 72, capsuleBottom + 16);
+    const maxAvailH = LOGICAL_HEIGHT - safeBottom - 16 - panelTop;
+    const panelH = Math.min(760, Math.max(660, maxAvailH));
+    const px = 20;
+    const pw = LOGICAL_WIDTH - 40;
 
     this.drawWoodPanel(ctx, px, panelTop, pw, panelH);
 
     // Shop title
-    drawOutlinedText(ctx, s.shopTitle, 270, panelTop + 46, `900 30px ${FONT_FAMILY}`, '#F6A428', '#3A1804', 6);
+    drawOutlinedText(ctx, s.shopTitle, 270, panelTop + 54, `900 30px ${FONT_FAMILY}`, '#F6A428', '#3A1804', 6);
 
     // Tabs: Blades / Boards
-    const tabY = panelTop + 76;
+    const tabY = panelTop + 84;
     const tabGap = 14;
-    const tabW = (pw - 56 - tabGap) * 0.5;
-    const bladeTabRect = { x: px + 28, y: tabY, w: tabW, h: 48 };
-    const boardTabRect = { x: px + 28 + tabW + tabGap, y: tabY, w: tabW, h: 48 };
+    const tabW = (pw - 52 - tabGap) * 0.5;
+    const bladeTabRect = { x: px + 26, y: tabY, w: tabW, h: 48 };
+    const boardTabRect = { x: px + 26 + tabW + tabGap, y: tabY, w: tabW, h: 48 };
 
     drawButton(ctx, bladeTabRect, s.shopTabBlades, {
       theme: engine.shopTab === 'blades' ? 'gold' : 'cream',
@@ -1657,22 +1990,78 @@ export class GameRenderer {
     });
     registry.add('tab_boards', boardTabRect);
 
-    const contentTop = tabY + 66;
-    const freeBtnH = 62;
-    const freeBtnY = panelTop + panelH - freeBtnH - 26;
+    const contentTop = tabY + 62;
+    const freeBtnH = 60;
+    const freeBtnY = panelTop + panelH - freeBtnH - 22;
     const contentH = freeBtnY - contentTop - 16;
 
     if (engine.shopTab === 'blades') {
+      // Interactive live Blade Test Pad at top of Blades tab (zero dead void!)
+      const padH = 122;
+      const padRect = { x: px + 26, y: contentTop, w: pw - 52, h: padH };
+      drawRoundedRect(ctx, padRect.x, padRect.y, padRect.w, padRect.h, 18, '#28150B', '#6E3E1E', 3);
+
+      // Faint chopping board lines inside pad
+      ctx.save();
+      roundedRectPath(ctx, padRect.x + 2, padRect.y + 2, padRect.w - 4, padRect.h - 4, 16);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(255, 224, 178, 0.08)';
+      ctx.lineWidth = 2;
+      for (let gx = padRect.x + 48; gx < padRect.x + padRect.w; gx += 58) {
+        ctx.beginPath();
+        ctx.moveTo(gx, padRect.y);
+        ctx.lineTo(gx, padRect.y + padRect.h);
+        ctx.stroke();
+      }
+
+      const equippedDef = getBladeDef(engine.save.equippedBlade);
+      if (vfx.shopTrail.length >= 2) {
+        this.drawStyledRibbon(ctx, vfx.shopTrail, equippedDef, t);
+      } else {
+        // Gentle looping showcase slash of the currently equipped blade
+        const phase = (t * 0.95) % 1;
+        const autoPts: TrailPoint[] = [];
+        for (let k = 0; k < 14; k += 1) {
+          const u = k / 13;
+          const arcT = Math.max(0, Math.min(1, phase - (1 - u) * 0.36));
+          autoPts.push({
+            x: padRect.x + 42 + arcT * (padRect.w - 84),
+            y: padRect.y + padRect.h * 0.62 - Math.sin(arcT * Math.PI) * 44,
+            age: (1 - u) * 0.14,
+            maxAge: 0.2,
+          });
+        }
+        if (phase > 0.08) {
+          this.drawStyledRibbon(ctx, autoPts, equippedDef, t);
+        }
+      }
+
+      drawOutlinedText(
+        ctx,
+        `✦  ${s.shopSwipeTestHint}  ✦`,
+        padRect.x + padRect.w * 0.5,
+        padRect.y + padRect.h - 18,
+        `800 11px ${FONT_FAMILY}`,
+        'rgba(255, 232, 168, 0.72)',
+        '#140903',
+        2,
+      );
+      ctx.restore();
+      registry.add('shop_test_pad', padRect);
+
+      // Spacious 2x2 Blade cards filling cleanly down to the bottom CTA
+      const gridTop = contentTop + padH + 14;
+      const gridH = freeBtnY - gridTop - 16;
       const gap = 14;
-      const cardW = (pw - 56 - gap) * 0.5;
-      const cardH = Math.min(206, (contentH - gap) * 0.5);
+      const cardW = (pw - 52 - gap) * 0.5;
+      const cardH = Math.max(166, (gridH - gap) * 0.5);
 
       for (let i = 0; i < BLADE_LIST.length; i += 1) {
         const blade = BLADE_LIST[i];
         const col = i % 2;
         const row = Math.floor(i / 2);
-        const cx = px + 28 + col * (cardW + gap);
-        const cy = contentTop + row * (cardH + gap);
+        const cx = px + 26 + col * (cardW + gap);
+        const cy = gridTop + row * (cardH + gap);
 
         const unlocked = engine.save.unlockedBlades.includes(blade.id);
         const equipped = engine.save.equippedBlade === blade.id;
@@ -1689,42 +2078,24 @@ export class GameRenderer {
           equipped ? 4 : 2.5,
         );
 
-        // Live animated blade trail preview frame
-        drawRoundedRect(ctx, cx + 12, cy + 12, cardW - 24, 68, 12, '#2C180E', '#593319', 2);
+        // Blade crescent trail preview frame
+        drawRoundedRect(ctx, cx + 12, cy + 12, cardW - 24, 62, 12, '#2C180E', '#593319', 2);
         const previewPts: TrailPoint[] = [];
-        for (let k = 0; k < 10; k += 1) {
-          const frac = k / 9;
+        for (let k = 0; k < 12; k += 1) {
+          const frac = k / 11;
           previewPts.push({
-            x: cx + 28 + frac * (cardW - 56),
-            y: cy + 56 - Math.sin(frac * Math.PI) * 26 + Math.sin(t * 4 + k * 0.5 + i) * 3,
-            age: (1 - frac) * 0.12,
-            maxAge: 0.18,
+            x: cx + 24 + frac * (cardW - 48),
+            y: cy + 52 - Math.sin(frac * Math.PI) * 24 + Math.sin(t * 4 + k * 0.5 + i) * 2.5,
+            age: (1 - frac) * 0.11,
+            maxAge: 0.2,
           });
         }
         this.drawStyledRibbon(ctx, previewPts, blade, t);
 
-        drawOutlinedText(
-          ctx,
-          s.bladeNames[blade.id],
-          cx + cardW * 0.5,
-          cy + 98,
-          `900 16px ${FONT_FAMILY}`,
-          '#3A1804',
-          '#FFF',
-          0,
-        );
-        drawOutlinedText(
-          ctx,
-          s.bladeTaglines[blade.id],
-          cx + cardW * 0.5,
-          cy + 118,
-          `700 11px ${FONT_FAMILY}`,
-          '#754721',
-          '#FFF',
-          0,
-        );
+        drawOutlinedText(ctx, s.bladeNames[blade.id], cx + cardW * 0.5, cy + 92, `900 16px ${FONT_FAMILY}`, '#3A1804', '#FFF', 0);
+        drawOutlinedText(ctx, s.bladeTaglines[blade.id], cx + cardW * 0.5, cy + 112, `700 11px ${FONT_FAMILY}`, '#754721', '#FFF', 0);
 
-        const actRect = { x: cx + 18, y: cy + cardH - 56, w: cardW - 36, h: 44 };
+        const actRect = { x: cx + 16, y: cy + cardH - 54, w: cardW - 32, h: 42 };
         const btnLabel = equipped
           ? `✓ ${s.shopEquipped}`
           : unlocked
@@ -1732,7 +2103,7 @@ export class GameRenderer {
             : `${blade.price} ${s.coinUnit}`;
         drawButton(ctx, actRect, btnLabel, {
           theme: equipped ? 'emerald' : unlocked ? 'gold' : engine.save.coins >= blade.price ? 'wood' : 'slate',
-          fontSize: 14,
+          fontSize: 13,
           radius: 14,
           pressed: pressedId === `blade_${blade.id}`,
           disabled: !unlocked && engine.save.coins < blade.price,
@@ -1740,14 +2111,15 @@ export class GameRenderer {
         registry.add(`blade_${blade.id}`, actRect);
       }
     } else {
-      const gap = 14;
-      const cardW = pw - 56;
-      const cardH = Math.min(132, (contentH - gap * 2) / 3);
+      // 3-Column Full-Height Vertical Poster Showcase revealing the ENTIRE 9:16 Nano Banana board art!
+      const gap = 12;
+      const cardW = (pw - 52 - gap * 2) / 3;
+      const cardH = Math.max(360, contentH);
 
       for (let i = 0; i < BOARD_LIST.length; i += 1) {
         const board = BOARD_LIST[i];
-        const cx = px + 28;
-        const cy = contentTop + i * (cardH + gap);
+        const cx = px + 26 + i * (cardW + gap);
+        const cy = contentTop;
 
         const unlocked = engine.save.unlockedBoards.includes(board.id);
         const equipped = engine.save.equippedBoard === board.id;
@@ -1764,68 +2136,66 @@ export class GameRenderer {
           equipped ? 4 : 2.5,
         );
 
-        // Board thumbnail
-        const thumbX = cx + 12;
-        const thumbY = cy + 12;
-        const thumbW = 94;
-        const thumbH = cardH - 24;
+        // Tall 9:16 miniature poster image — shows lanterns, Braga lights, Alun-Alun golden batik!
+        const posterX = cx + 8;
+        const posterY = cy + 8;
+        const posterW = cardW - 16;
+        const posterH = Math.max(200, cardH - 116);
         ctx.save();
-        roundedRectPath(ctx, thumbX, thumbY, thumbW, thumbH, 12);
+        roundedRectPath(ctx, posterX, posterY, posterW, posterH, 12);
         ctx.clip();
         const img = assets.boards[board.id];
         if (isImageReady(img)) {
-          const sc = Math.max(thumbW / img.width, thumbH / img.height);
+          const sc = Math.max(posterW / img.width, posterH / img.height);
           ctx.drawImage(
             img as unknown as CanvasImageSource,
-            thumbX + (thumbW - img.width * sc) * 0.5,
-            thumbY + (thumbH - img.height * sc) * 0.5,
+            posterX + (posterW - img.width * sc) * 0.5,
+            posterY + (posterH - img.height * sc) * 0.5,
             img.width * sc,
             img.height * sc,
           );
         } else {
-          const g = ctx.createLinearGradient(0, thumbY, 0, thumbY + thumbH);
+          const g = ctx.createLinearGradient(0, posterY, 0, posterY + posterH);
           g.addColorStop(0, board.fallbackTop);
           g.addColorStop(1, board.fallbackBottom);
           ctx.fillStyle = g;
-          ctx.fillRect(thumbX, thumbY, thumbW, thumbH);
+          ctx.fillRect(posterX, posterY, posterW, posterH);
         }
         ctx.restore();
-        drawRoundedRect(ctx, thumbX, thumbY, thumbW, thumbH, 12, undefined, '#3A1804', 2);
+        drawRoundedRect(ctx, posterX, posterY, posterW, posterH, 12, undefined, '#3A1804', 2);
 
-        // Labels
+        // Crisp title + tagline + button below the poster
         drawOutlinedText(
           ctx,
           s.boardNames[board.id],
-          thumbX + thumbW + 16,
-          cy + cardH * 0.36,
-          `900 18px ${FONT_FAMILY}`,
+          cx + cardW * 0.5,
+          posterY + posterH + 22,
+          `900 15px ${FONT_FAMILY}`,
           '#3A1804',
           '#FFF',
           0,
-          'left',
         );
         drawOutlinedText(
           ctx,
           s.boardTaglines[board.id],
-          thumbX + thumbW + 16,
-          cy + cardH * 0.62,
-          `700 12px ${FONT_FAMILY}`,
+          cx + cardW * 0.5,
+          posterY + posterH + 40,
+          `700 10px ${FONT_FAMILY}`,
           '#754721',
           '#FFF',
           0,
-          'left',
         );
 
-        const actRect = { x: cx + cardW - 134, y: cy + (cardH - 46) * 0.5, w: 120, h: 46 };
+        const actRect = { x: cx + 10, y: cy + cardH - 52, w: cardW - 20, h: 42 };
         const btnLabel = equipped
           ? `✓ ${s.shopEquipped}`
           : unlocked
             ? s.shopEquip
-            : `${board.price} ${s.coinUnit}`;
+            : `${board.price}`;
         drawButton(ctx, actRect, btnLabel, {
           theme: equipped ? 'emerald' : unlocked ? 'gold' : engine.save.coins >= board.price ? 'wood' : 'slate',
-          fontSize: 13,
-          radius: 14,
+          fontSize: equipped ? 11 : 13,
+          radius: 13,
           pressed: pressedId === `board_${board.id}`,
           disabled: !unlocked && engine.save.coins < board.price,
         });
@@ -1834,7 +2204,7 @@ export class GameRenderer {
     }
 
     // Bottom FREE +100 KOIN ad CTA
-    const freeRect = { x: px + 28, y: freeBtnY, w: pw - 56, h: freeBtnH };
+    const freeRect = { x: px + 26, y: freeBtnY, w: pw - 52, h: freeBtnH };
     drawButton(ctx, freeRect, adBusy ? '...' : s.shopFreeCoins, {
       theme: 'emerald',
       fontSize: 19,

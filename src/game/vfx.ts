@@ -7,13 +7,26 @@ export interface SplatterDecal {
   x: number;
   y: number;
   radius: number;
+  angle: number;
   color: string;
   secondaryColor: string;
   life: number;
   maxLife: number;
   rotation: number;
   blobs: number;
+  streakCount: number;
   seed: number;
+}
+
+export interface SlashFlash {
+  active: boolean;
+  x: number;
+  y: number;
+  angle: number;
+  length: number;
+  color: string;
+  life: number;
+  maxLife: number;
 }
 
 export interface FlyingHalf {
@@ -89,20 +102,23 @@ export interface ToastBanner {
 }
 
 const MAX_SPLATTERS = 28;
+const MAX_SLASH_FLASHES = 10;
 const MAX_HALVES = 36;
-const MAX_PARTICLES = 190;
+const MAX_PARTICLES = 210;
 const MAX_RINGS = 14;
 const MAX_CALLOUTS = 24;
 const MAX_TRAIL_POINTS = 26;
-const TRAIL_MAX_AGE = 0.18;
+const TRAIL_MAX_AGE = 0.2;
 
 export class VfxSystem {
   public readonly splatters: SplatterDecal[] = [];
+  public readonly slashFlashes: SlashFlash[] = [];
   public readonly halves: FlyingHalf[] = [];
   public readonly particles: Particle[] = [];
   public readonly rings: ShockwaveRing[] = [];
   public readonly callouts: FloatingCallout[] = [];
   public trail: TrailPoint[] = [];
+  public shopTrail: TrailPoint[] = [];
 
   public shakeTime = 0;
   public shakeMaxTime = 0.2;
@@ -110,8 +126,11 @@ export class VfxSystem {
   public hitStopTimer = 0;
   public flashColor = '#FFFFFF';
   public flashAlpha = 0;
+  public scorePopTimer = 0;
+  public lifeLostTimer = 0;
   public toast: ToastBanner | null = null;
 
+  private ambienceAccum = 0;
   private rng: () => number;
 
   constructor(rng: () => number = Math.random) {
@@ -122,13 +141,27 @@ export class VfxSystem {
         x: 0,
         y: 0,
         radius: 20,
+        angle: 0,
         color: '#C8823B',
         secondaryColor: '#4D2612',
         life: 0,
         maxLife: 1,
         rotation: 0,
         blobs: 5,
+        streakCount: 4,
         seed: i * 1.7,
+      });
+    }
+    for (let i = 0; i < MAX_SLASH_FLASHES; i += 1) {
+      this.slashFlashes.push({
+        active: false,
+        x: 0,
+        y: 0,
+        angle: 0,
+        length: 145,
+        color: '#FFD43B',
+        life: 0,
+        maxLife: 0.16,
       });
     }
     for (let i = 0; i < MAX_HALVES; i += 1) {
@@ -197,6 +230,7 @@ export class VfxSystem {
 
   public clearRound(): void {
     for (let i = 0; i < this.splatters.length; i += 1) this.splatters[i].active = false;
+    for (let i = 0; i < this.slashFlashes.length; i += 1) this.slashFlashes[i].active = false;
     for (let i = 0; i < this.halves.length; i += 1) this.halves[i].active = false;
     for (let i = 0; i < this.particles.length; i += 1) this.particles[i].active = false;
     for (let i = 0; i < this.rings.length; i += 1) this.rings[i].active = false;
@@ -206,10 +240,32 @@ export class VfxSystem {
     this.shakeMagnitude = 0;
     this.hitStopTimer = 0;
     this.flashAlpha = 0;
+    this.scorePopTimer = 0;
+    this.lifeLostTimer = 0;
+    this.ambienceAccum = 0;
   }
 
   public clearTrail(): void {
     this.trail = [];
+  }
+
+  public clearShopTrail(): void {
+    this.shopTrail = [];
+  }
+
+  public triggerScorePop(): void {
+    this.scorePopTimer = 0.24;
+  }
+
+  public triggerLifeLost(): void {
+    this.lifeLostTimer = 0.45;
+  }
+
+  public addShopTrailPoint(x: number, y: number, _bladeId: BladeId): void {
+    this.shopTrail.push({ x, y, age: 0, maxAge: 0.24 });
+    if (this.shopTrail.length > MAX_TRAIL_POINTS) {
+      this.shopTrail.shift();
+    }
   }
 
   public addTrailPoint(x: number, y: number, bladeId: BladeId): void {
@@ -244,6 +300,75 @@ export class VfxSystem {
                   : 'circle',
           });
         }
+      }
+    }
+  }
+
+  public emitEntityAmbience(
+    entities: ReadonlyArray<{ entityId: string; x: number; y: number; rotation: number; sliced: boolean }>,
+    dt: number,
+  ): void {
+    this.ambienceAccum += dt;
+    if (this.ambienceAccum < 0.045) return;
+    this.ambienceAccum = 0;
+
+    for (let i = 0; i < entities.length; i += 1) {
+      const e = entities[i];
+      if (e.sliced) continue;
+      if (e.entityId === 'cabai_bomb') {
+        const fx = e.x + Math.cos(e.rotation - Math.PI * 0.5) * 28;
+        const fy = e.y + Math.sin(e.rotation - Math.PI * 0.5) * 28;
+        this.spawnParticle({
+          x: fx + (this.rng() - 0.5) * 6,
+          y: fy + (this.rng() - 0.5) * 6,
+          vx: (this.rng() - 0.5) * 95,
+          vy: -45 - this.rng() * 85,
+          size: 3.5 + this.rng() * 3.5,
+          color: this.rng() > 0.45 ? '#FFBE0B' : '#FF5A1F',
+          maxLife: 0.24 + this.rng() * 0.14,
+          gravityScale: 0.35,
+          shape: this.rng() > 0.5 ? 'star' : 'circle',
+        });
+      } else if (e.entityId === 'batagor_gosong') {
+        this.spawnParticle({
+          x: e.x + (this.rng() - 0.5) * 24,
+          y: e.y - 16 + (this.rng() - 0.5) * 10,
+          vx: (this.rng() - 0.5) * 32,
+          vy: -36 - this.rng() * 44,
+          size: 7 + this.rng() * 6,
+          color: this.rng() > 0.45 ? '#5C5454' : '#3A3535',
+          maxLife: 0.46 + this.rng() * 0.24,
+          gravityScale: -0.22,
+          shape: 'circle',
+        });
+      } else if (e.entityId === 'batagor_emas' && this.rng() > 0.35) {
+        const a = this.rng() * Math.PI * 2;
+        const d = 18 + this.rng() * 24;
+        this.spawnParticle({
+          x: e.x + Math.cos(a) * d,
+          y: e.y + Math.sin(a) * d,
+          vx: Math.cos(a) * 28,
+          vy: Math.sin(a) * 28 - 22,
+          size: 4 + this.rng() * 4,
+          color: this.rng() > 0.5 ? '#FFF8B8' : '#FFD43B',
+          maxLife: 0.3 + this.rng() * 0.2,
+          gravityScale: -0.08,
+          shape: 'star',
+        });
+      } else if (e.entityId === 'jeruk_limau' && this.rng() > 0.5) {
+        const a = this.rng() * Math.PI * 2;
+        const d = 16 + this.rng() * 22;
+        this.spawnParticle({
+          x: e.x + Math.cos(a) * d,
+          y: e.y + Math.sin(a) * d,
+          vx: Math.cos(a) * 24,
+          vy: Math.sin(a) * 24 - 16,
+          size: 3.5 + this.rng() * 3.5,
+          color: this.rng() > 0.45 ? '#D9FF7A' : '#7FD83B',
+          maxLife: 0.28 + this.rng() * 0.18,
+          gravityScale: -0.06,
+          shape: 'diamond',
+        });
       }
     }
   }
@@ -294,6 +419,13 @@ export class VfxSystem {
     const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(rawDt, 0.05)) : 0;
     this.decayFlashAndShake(dt);
 
+    if (this.scorePopTimer > 0) {
+      this.scorePopTimer = Math.max(0, this.scorePopTimer - dt);
+    }
+    if (this.lifeLostTimer > 0) {
+      this.lifeLostTimer = Math.max(0, this.lifeLostTimer - dt);
+    }
+
     if (this.toast) {
       this.toast.life -= dt;
       if (this.toast.life <= 0) {
@@ -306,6 +438,20 @@ export class VfxSystem {
       if (this.trail[i].age >= this.trail[i].maxAge) {
         this.trail.splice(i, 1);
       }
+    }
+
+    for (let i = this.shopTrail.length - 1; i >= 0; i -= 1) {
+      this.shopTrail[i].age += dt;
+      if (this.shopTrail[i].age >= this.shopTrail[i].maxAge) {
+        this.shopTrail.splice(i, 1);
+      }
+    }
+
+    for (let i = 0; i < this.slashFlashes.length; i += 1) {
+      const f = this.slashFlashes[i];
+      if (!f.active) continue;
+      f.life -= dt;
+      if (f.life <= 0) f.active = false;
     }
 
     for (let i = 0; i < this.splatters.length; i += 1) {
@@ -377,34 +523,38 @@ export class VfxSystem {
   ): void {
     const def = getEntityDef(entityId);
 
-    // Persistent peanut/kecap/lime/gold splatter decal on board
-    this.spawnSplatter(x, y, def.splashPrimary, def.splashSecondary, goldenHit ? 48 : 40);
+    // Directional peanut/kecap/lime/gold splatter decal aligned to the swipe vector
+    this.spawnSplatter(x, y, def.splashPrimary, def.splashSecondary, goldenHit ? 50 : 42, angle);
+
+    // Sharp Fruit-Ninja severance slash flash streak
+    this.spawnSlashFlash(x, y, angle, goldenHit ? 185 : 145, goldenHit ? '#FFE854' : def.splashSecondary);
 
     // Two rotating sliced halves launching perpendicular to slice angle
     if (!goldenHit) {
       const perpX = -Math.sin(angle);
       const perpY = Math.cos(angle);
-      const speed = 155 + this.rng() * 90;
-      this.spawnHalf(entityId, 'left', x, y, -perpX * speed, -Math.abs(perpY * speed) - 180, angle, -4.5 - this.rng() * 3.5, def.radius);
-      this.spawnHalf(entityId, 'right', x, y, perpX * speed, -Math.abs(perpY * speed) - 165, angle, 4.5 + this.rng() * 3.5, def.radius);
+      const speed = 165 + this.rng() * 90;
+      this.spawnHalf(entityId, 'left', x, y, -perpX * speed, -Math.abs(perpY * speed) - 185, angle, -4.5 - this.rng() * 3.5, def.radius);
+      this.spawnHalf(entityId, 'right', x, y, perpX * speed, -Math.abs(perpY * speed) - 170, angle, 4.5 + this.rng() * 3.5, def.radius);
+      this.triggerHitStop(0.024);
     } else {
       // Batagor Emas piñata burst ring & extra stars
       this.spawnRing(x, y, 108, '#FFD43B', 7, 0.34);
       this.triggerShake(7, 0.14);
-      this.triggerHitStop(0.036);
+      this.triggerHitStop(0.04);
       this.triggerFlash('#FFE680', 0.16);
     }
 
-    // Sauce droplets & crispy crumbs
+    // Sauce droplets & crispy crumbs biased slightly along slice direction
     const dropletCount = goldenHit ? 18 : 13;
     for (let i = 0; i < dropletCount; i += 1) {
-      const a = this.rng() * Math.PI * 2;
-      const spd = 120 + this.rng() * (goldenHit ? 310 : 240);
+      const a = i < 6 ? angle + (this.rng() - 0.5) * 0.9 : this.rng() * Math.PI * 2;
+      const spd = 135 + this.rng() * (goldenHit ? 310 : 255);
       this.spawnParticle({
         x,
         y,
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 90,
+        vy: Math.sin(a) * spd - 85,
         size: 4 + this.rng() * (goldenHit ? 7 : 6),
         color: i % 3 === 0 ? def.splashSecondary : def.splashPrimary,
         maxLife: 0.38 + this.rng() * 0.28,
@@ -441,7 +591,7 @@ export class VfxSystem {
   }
 
   public spawnCabaiExplosion(x: number, y: number): void {
-    this.spawnSplatter(x, y, '#E63946', '#FF9F1C', 64);
+    this.spawnSplatter(x, y, '#E63946', '#FF9F1C', 64, this.rng() * Math.PI * 2);
     this.spawnRing(x, y, 210, '#FF4D4D', 12, 0.42);
     this.spawnRing(x, y, 140, '#FFD166', 8, 0.32);
     this.triggerShake(18, 0.38);
@@ -465,7 +615,7 @@ export class VfxSystem {
   }
 
   public spawnGosongPuff(x: number, y: number): void {
-    this.spawnSplatter(x, y, '#3A3535', '#6B6363', 46);
+    this.spawnSplatter(x, y, '#3A3535', '#6B6363', 46, this.rng() * Math.PI * 2);
     this.spawnRing(x, y, 96, '#5C5454', 7, 0.34);
     this.triggerShake(9, 0.22);
     this.triggerHitStop(0.038);
@@ -523,12 +673,40 @@ export class VfxSystem {
     slot.isBanner = Boolean(opts.isBanner);
   }
 
+  private spawnSlashFlash(
+    x: number,
+    y: number,
+    angle: number,
+    length: number,
+    color: string,
+  ): void {
+    let slot = this.slashFlashes[0];
+    for (let i = 0; i < this.slashFlashes.length; i += 1) {
+      if (!this.slashFlashes[i].active) {
+        slot = this.slashFlashes[i];
+        break;
+      }
+      if (this.slashFlashes[i].life < slot.life) {
+        slot = this.slashFlashes[i];
+      }
+    }
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.angle = angle;
+    slot.length = length;
+    slot.color = color;
+    slot.maxLife = 0.16;
+    slot.life = slot.maxLife;
+  }
+
   private spawnSplatter(
     x: number,
     y: number,
     color: string,
     secondaryColor: string,
     radius: number,
+    angle: number,
   ): void {
     let slot = this.splatters[0];
     for (let i = 0; i < this.splatters.length; i += 1) {
@@ -544,12 +722,14 @@ export class VfxSystem {
     slot.x = x;
     slot.y = y;
     slot.radius = radius + (this.rng() - 0.5) * 10;
+    slot.angle = angle;
     slot.color = color;
     slot.secondaryColor = secondaryColor;
-    slot.maxLife = 4.2 + this.rng() * 1.4;
+    slot.maxLife = 4.4 + this.rng() * 1.4;
     slot.life = slot.maxLife;
     slot.rotation = this.rng() * Math.PI * 2;
-    slot.blobs = 5 + Math.floor(this.rng() * 4);
+    slot.blobs = 5 + Math.floor(this.rng() * 3);
+    slot.streakCount = 4 + Math.floor(this.rng() * 3);
     slot.seed = this.rng() * 100;
   }
 

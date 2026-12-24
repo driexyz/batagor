@@ -233,22 +233,52 @@ export function drawButton(
   // Extruded bottom lip
   drawRoundedRect(ctx, bx, by + lipH, bw, bh, r, palette.lip, palette.border, 3);
 
-  // Main face gradient
+  // Main painted signboard face (warm directional gradient, zero Web 2.0 gloss bar)
   const grad = ctx.createLinearGradient(bx, by, bx, by + bh);
   grad.addColorStop(0, palette.top);
   grad.addColorStop(1, palette.bottom);
-  drawRoundedRect(ctx, bx, by, bw, bh, r, grad, palette.border, 3);
+  drawRoundedRect(ctx, bx, by, bw, bh, r, grad, palette.border, 3.5);
 
-  // Upper inner highlight gloss
-  drawRoundedRect(
-    ctx,
-    bx + 5,
-    by + 4,
-    bw - 10,
-    Math.max(8, bh * 0.38),
-    Math.max(4, r - 5),
-    palette.gloss,
-  );
+  // Crisp inner warm bevel outline
+  ctx.save();
+  roundedRectPath(ctx, bx + 4, by + 4, bw - 8, bh - 8, Math.max(4, r - 4));
+  ctx.strokeStyle = 'rgba(255, 248, 224, 0.24)';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // Subtle wood-grain lines & brass corner pins on wooden signboards
+  if (opts.theme === 'wood' && !opts.disabled) {
+    ctx.strokeStyle = 'rgba(42, 18, 6, 0.22)';
+    ctx.lineWidth = 1.4;
+    for (let g = 1; g <= 2; g += 1) {
+      const gy = by + (bh * g) / 3;
+      ctx.beginPath();
+      ctx.moveTo(bx + 12, gy);
+      ctx.lineTo(bx + bw - 12, gy + (g === 1 ? 1.5 : -1));
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#F2C14E';
+    const pinOff = 10;
+    const pins = [
+      [bx + pinOff, by + pinOff],
+      [bx + bw - pinOff, by + pinOff],
+      [bx + pinOff, by + bh - pinOff],
+      [bx + bw - pinOff, by + bh - pinOff],
+    ];
+    for (let i = 0; i < pins.length; i += 1) {
+      ctx.beginPath();
+      ctx.arc(pins[i][0], pins[i][1], 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Twin comic cel-shaded specular dashes in upper-left corner
+  ctx.fillStyle = 'rgba(255, 252, 232, 0.55)';
+  roundedRectPath(ctx, bx + 11, by + 7, 14, 4, 2);
+  ctx.fill();
+  roundedRectPath(ctx, bx + 29, by + 7, 6, 4, 2);
+  ctx.fill();
+  ctx.restore();
 
   // Label
   const fontSize = opts.fontSize ?? Math.max(15, Math.min(24, bh * 0.38));
@@ -261,7 +291,7 @@ export function drawButton(
 
   if (palette.text === '#FFFFFF' || palette.text === '#FFF3DA') {
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(25, 10, 4, 0.55)';
+    ctx.strokeStyle = 'rgba(25, 10, 4, 0.62)';
     ctx.lineWidth = 4;
     ctx.strokeText(label, bx + bw * 0.5, labelY);
   }
@@ -274,18 +304,121 @@ export function drawButton(
     ctx.fillText(opts.subLabel, bx + bw * 0.5, by + bh * 0.72);
   }
 
-  // Optional corner badge (e.g., Best score or price tag)
+  // Optional recessed inside pill badge (no overhanging sticker corners)
   if (opts.badgeText) {
-    const badgeW = Math.max(66, opts.badgeText.length * 8.2 + 18);
+    const badgeW = Math.max(66, opts.badgeText.length * 7.8 + 18);
     const badgeH = 22;
-    const badgeX = bx + bw - badgeW - 8;
-    const badgeY = by - 9;
-    drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 11, '#2D1609', '#FFD43B', 2);
+    const badgeX = bx + bw - badgeW - 12;
+    const badgeY = by + (bh - badgeH) * 0.5;
+    drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 11, 'rgba(34, 16, 6, 0.85)', '#FFD43B', 1.8);
     ctx.font = '800 11px "Trebuchet MS", "Helvetica Neue", sans-serif';
     ctx.fillStyle = '#FFE888';
     ctx.fillText(opts.badgeText, badgeX + badgeW * 0.5, badgeY + badgeH * 0.52);
   }
 
+  ctx.restore();
+}
+
+export function drawWarungAwning(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  const stripeCount = Math.max(6, Math.round(w / 46));
+  const stripeW = w / stripeCount;
+  const scallopR = stripeW * 0.5;
+  const bodyH = Math.max(10, h - scallopR * 0.65);
+
+  ctx.save();
+  // Soft underside cast shadow onto the parchment/wood panel
+  ctx.fillStyle = 'rgba(28, 10, 4, 0.34)';
+  ctx.beginPath();
+  ctx.moveTo(x + 4, y + bodyH + 6);
+  for (let i = 0; i < stripeCount; i += 1) {
+    const cx = x + i * stripeW + scallopR;
+    ctx.arc(cx, y + bodyH + 6, scallopR, Math.PI, 0, true);
+  }
+  ctx.lineTo(x + w - 4, y + bodyH);
+  ctx.closePath();
+  ctx.fill();
+
+  // Alternating Bandung warung terracotta-red & warm cream scalloped drapes
+  for (let i = 0; i < stripeCount; i += 1) {
+    const sx = x + i * stripeW;
+    const isRed = i % 2 === 0;
+    const grad = ctx.createLinearGradient(0, y, 0, y + h);
+    if (isRed) {
+      grad.addColorStop(0, '#DC4A37');
+      grad.addColorStop(1, '#AE281A');
+    } else {
+      grad.addColorStop(0, '#FFF8E5');
+      grad.addColorStop(1, '#F1DCAC');
+    }
+
+    ctx.beginPath();
+    if (i === 0) {
+      ctx.moveTo(sx, y + 18);
+      ctx.quadraticCurveTo(sx, y, sx + 18, y);
+    } else {
+      ctx.moveTo(sx, y);
+    }
+    if (i === stripeCount - 1) {
+      ctx.lineTo(sx + stripeW - 18, y);
+      ctx.quadraticCurveTo(sx + stripeW, y, sx + stripeW, y + 18);
+    } else {
+      ctx.lineTo(sx + stripeW, y);
+    }
+    ctx.lineTo(sx + stripeW, y + bodyH);
+    ctx.arc(sx + scallopR, y + bodyH, scallopR, 0, Math.PI, false);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = '#3A1806';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+  }
+
+  // Subtle brass mounting bar across top
+  drawRoundedRect(ctx, x - 3, y - 2, w + 6, 8, 4, '#E8B84B', '#3A1806', 2);
+  ctx.restore();
+}
+
+export function drawStampBadge(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  cy: number,
+  angleRad: number,
+  color: string,
+  scale = 1,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angleRad);
+  ctx.scale(scale, scale);
+
+  ctx.font = '900 18px "Trebuchet MS", "Arial Rounded MT Bold", sans-serif';
+  const tw = ctx.measureText(text).width;
+  const w = Math.max(122, tw + 34);
+  const h = 42;
+
+  // Translucent ink fill + double-ring distressed rubber stamp frame
+  drawRoundedRect(ctx, -w * 0.5, -h * 0.5, w, h, 8, 'rgba(255, 248, 228, 0.90)', color, 4);
+  ctx.save();
+  roundedRectPath(ctx, -w * 0.5 + 5, -h * 0.5 + 5, w - 10, h - 10, 5);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([5, 3]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.fillText(text, 0, 1);
   ctx.restore();
 }
 
