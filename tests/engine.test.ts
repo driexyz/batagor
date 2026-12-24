@@ -1,0 +1,438 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ARCADE_DURATION_SEC,
+  CLASSIC_START_LIVES,
+  COMBO_WINDOW_SEC,
+  FRENZY_DURATION_SEC,
+  GOLDEN_HIT_COOLDOWN_SEC,
+  REVIVE_INVULN_SEC,
+  REVIVE_WINDOW_SEC,
+  GameEngine,
+  getComboTier,
+} from '../src/game/engine';
+import { createDefaultSave } from '../src/game/saveStore';
+import { LOGICAL_HEIGHT } from '../src/types/contracts';
+
+function makeEngine(): GameEngine {
+  // Deterministic RNG returning 0.5
+  return new GameEngine(createDefaultSave('en'), () => 0.5);
+}
+
+function dropEntityPastBottom(engine: GameEngine, entityId: Parameters<GameEngine['spawnEntityForTest']>[0]['entityId'], x = 270): void {
+  engine.spawnEntityForTest({
+    entityId,
+    x,
+    y: LOGICAL_HEIGHT + 85,
+    vx: 0,
+    vy: 120,
+    enteredPlay: true,
+  });
+  engine.step(0.016);
+}
+
+function advanceTime(engine: GameEngine, totalSec: number, dt = 0.05): void {
+  let remaining = totalSec;
+  while (remaining > 1e-9) {
+    const stepDt = Math.min(dt, remaining);
+    engine.step(stepDt);
+    remaining -= stepDt;
+  }
+}
+
+describe('Classic mode rules', () => {
+  it('ends the run with GAME_OVER after 3 dropped core snacks', () => {
+    const engine = makeEngine();
+    engine.startRun('classic');
+    engine.drainEvents();
+
+    expect(engine.lives).toBe(CLASSIC_START_LIVES);
+
+    // Non-core specials and hazards falling do not cost lives
+    dropEntityPastBottom(engine, 'jeruk_limau');
+    dropEntityPastBottom(engine, 'batagor_emas');
+    dropEntityPastBottom(engine, 'cabai_bomb');
+    dropEntityPastBottom(engine, 'batagor_gosong');
+    expect(engine.lives).toBe(3);
+    expect(engine.screen).toBe('PLAYING');
+
+    // First 2 dropped core snacks decrement lives without ending the run
+    dropEntityPastBottom(engine, 'batagor_tahu');
+    expect(engine.lives).toBe(2);
+    expect(engine.screen).toBe('PLAYING');
+
+    dropEntityPastBottom(engine, 'siomay_goreng');
+    expect(engine.lives).toBe(1);
+    expect(engine.screen).toBe('PLAYING');
+
+    // Third dropped core snack triggers GAME_OVER
+    dropEntityPastBottom(engine, 'pangsit_goreng');
+    expect(engine.lives).toBe(0);
+    expect(engine.screen).toBe('GAME_OVER');
+
+    const events = engine.drainEvents();
+    const misses = events.filter((e) => e.type === 'miss');
+    expect(misses).toHaveLength(3);
+    expect(events.some((e) => e.type === 'game_over' && e.mode === 'classic')).toBe(true);
+    expect(events.some((e) => e.type === 'save_dirty')).toBe(true);
+  });
+
+  it('triggers REVIVE_PROMPT once on cabai_bomb, restores play via reviveFromAd() with invulnerability and cleared hazards, and ends run on second cabai_bomb', () => {
+    const engine = makeEngine();
+    engine.startRun('classic');
+
+    // Drop 2 snacks so remaining life is 1 when hitting cabai_bomb
+    dropEntityPastBottom(engine, 'batagor_tahu');
+    dropEntityPastBottom(engine, 'siomay_goreng');
+    expect(engine.lives).toBe(1);
+
+    // Place a bomb, a second hazard, and a safe snack
+    engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 420 });
+    engine.spawnEntityForTest({ entityId: 'batagor_gosong', x: 390, y: 420 });
+    engine.spawnEntityForTest({ entityId: 'telur_batagor', x: 110, y: 420 });
+    engine.drainEvents();
+
+    const hits = engine.sliceSegment(200, 420, 300, 420);
+    expect(hits).toBe(1);
+    expect(engine.screen).toBe('REVIVE_PROMPT');
+    expect(engine.reviveTimer).toBe(REVIVE_WINDOW_SEC);
+    expect(engine.entities.some((e) => e.entityId === 'cabai_bomb' || e.entityId === 'batagor_gosong')).toBe(false);
+    expect(engine.entities.some((e) => e.entityId === 'telur_batagor')).toBe(true);
+
+    const hitEvents = engine.drainEvents();
+    expect(hitEvents).toContainEqual(
+      expect.objectContaining({ type: 'cabai_hit', fatal: true, reviveOffered: true, penalty: 0 }),
+    );
+
+    // Confirm safe snack stayed on screen immediately after hit, then remove it so it cannot fall and end the 1-life run while expiring invulnerability
+    expect(engine.entities.some((e) => e.entityId === 'telur_batagor')).toBe(true);
+    engine.entities = [];
+
+    // Place another hazard before reviving to confirm reviveFromAd() clears hazards too
+    engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 270, y: 360 });
+    expect(engine.reviveFromAd()).toBe(true);
+    expect(engine.screen).toBe('PLAYING');
+    expect(engine.reviveUsed).toBe(true);
+    expect(engine.lives).toBe(1);
+    expect(engine.invulnTimer).toBe(REVIVE_INVULN_SEC);
+    expect(engine.entities.some((e) => e.entityId === 'cabai_bomb')).toBe(false);
+    expect(engine.drainEvents().some((e) => e.type === 'revive_success')).toBe(true);
+
+    // Cannot revive twice
+    expect(engine.reviveFromAd()).toBe(false);
+
+    // During invulnerability window, slicing hazards is ignored
+    engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 260, y: 400 });
+    expect(engine.sliceSegment(210, 400, 310, 400)).toBe(0);
+    expect(engine.screen).toBe('PLAYING');
+
+    // Expire invulnerability and slice cabai_bomb again -> straight to GAME_OVER
+    advanceTime(engine, REVIVE_INVULN_SEC + 0.05);
+    expect(engine.invulnTimer).toBe(0);
+
+    engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 260, y: 400 });
+    engine.drainEvents();
+    engine.sliceSegment(210, 400, 310, 400);
+    expect(engine.screen).toBe('GAME_OVER');
+    expect(engine.lives).toBe(0);
+
+    const secondEvents = engine.drainEvents();
+    expect(secondEvents).toContainEqual(
+      expect.objectContaining({ type: 'cabai_hit', fatal: true, reviveOffered: false }),
+    );
+    expect(secondEvents.some((e) => e.type === 'game_over')).toBe(true);
+  });
+
+  it('transitions to GAME_OVER when REVIVE_PROMPT timer expires or is declined', () => {
+    const engine = makeEngine();
+    engine.startRun('classic');
+    engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 400 });
+    engine.sliceSegment(200, 400, 300, 400);
+    expect(engine.screen).toBe('REVIVE_PROMPT');
+
+    advanceTime(engine, REVIVE_WINDOW_SEC + 0.05);
+    expect(engine.screen).toBe('GAME_OVER');
+
+    const engine2 = makeEngine();
+    engine2.startRun('classic');
+    engine2.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 400 });
+    engine2.sliceSegment(200, 400, 300, 400);
+    engine2.declineRevive();
+    expect(engine2.screen).toBe('GAME_OVER');
+    expect(engine2.lives).toBe(0);
+  });
+
+  it('preserves remaining lives when >1 and restores 1 life if revived from 0', () => {
+    const engine = makeEngine();
+    engine.startRun('classic');
+    expect(engine.lives).toBe(3);
+
+    engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 400 });
+    engine.sliceSegment(200, 400, 300, 400);
+    expect(engine.screen).toBe('REVIVE_PROMPT');
+
+    expect(engine.reviveFromAd()).toBe(true);
+    expect(engine.screen).toBe('PLAYING');
+    expect(engine.lives).toBe(3);
+
+    const engineZero = makeEngine();
+    engineZero.startRun('classic');
+    engineZero.lives = 0;
+    engineZero.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 400 });
+    engineZero.sliceSegment(200, 400, 300, 400);
+    expect(engineZero.reviveFromAd()).toBe(true);
+    expect(engineZero.lives).toBe(1);
+  });
+
+  it('deducts 5 pts clamped at 0, breaks combo, emits gosong_hit, and does not end the run on batagor_gosong', () => {
+    const engine = makeEngine();
+    engine.startRun('classic');
+
+    // Score clamped at 0 when below 5
+    engine.spawnEntityForTest({ entityId: 'batagor_tahu', x: 100, y: 300 });
+    engine.spawnEntityForTest({ entityId: 'siomay_goreng', x: 180, y: 300 });
+    engine.sliceSegment(60, 300, 220, 300);
+    expect(engine.score).toBe(2);
+    expect(engine.comboCount).toBe(2);
+
+    engine.spawnEntityForTest({ entityId: 'batagor_gosong', x: 300, y: 300 });
+    engine.drainEvents();
+    engine.sliceSegment(260, 300, 340, 300);
+
+    expect(engine.screen).toBe('PLAYING');
+    expect(engine.lives).toBe(CLASSIC_START_LIVES);
+    expect(engine.score).toBe(0);
+    expect(engine.comboCount).toBe(0);
+    expect(engine.comboWindowTimer).toBe(0);
+    expect(engine.drainEvents()).toContainEqual(
+      expect.objectContaining({ type: 'gosong_hit', penalty: 5 }),
+    );
+
+    // Non-clamped deduction (12 -> 7)
+    engine.score = 12;
+    engine.spawnEntityForTest({ entityId: 'batagor_gosong', x: 260, y: 380 });
+    engine.sliceSegment(200, 380, 320, 380);
+    expect(engine.score).toBe(7);
+    expect(engine.screen).toBe('PLAYING');
+  });
+});
+
+describe('Arcade Rush mode rules', () => {
+  it('counts down 60s to GAME_OVER', () => {
+    const engine = makeEngine();
+    engine.startRun('arcade');
+    engine.drainEvents();
+    expect(engine.timeRemaining).toBe(ARCADE_DURATION_SEC);
+
+    advanceTime(engine, 59.5);
+    expect(engine.screen).toBe('PLAYING');
+    expect(engine.timeRemaining).toBeCloseTo(0.5, 2);
+
+    advanceTime(engine, 0.6);
+    expect(engine.timeRemaining).toBe(0);
+    expect(engine.screen).toBe('GAME_OVER');
+    expect(engine.drainEvents().some((e) => e.type === 'game_over' && e.mode === 'arcade')).toBe(true);
+  });
+
+  it('deducts 10 pts (clamped at 0) and clears nearby entities on cabai_bomb without ending the run', () => {
+    const engine = makeEngine();
+    engine.startRun('arcade');
+    engine.entities = [];
+    engine.score = 7;
+
+    engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 270, y: 400 });
+    engine.spawnEntityForTest({ entityId: 'batagor_tahu', x: 350, y: 400 }); // dist 80 <= 210
+    engine.spawnEntityForTest({ entityId: 'batagor_gosong', x: 50, y: 800 }); // far hazard, still cleared
+    const farSnack = engine.spawnEntityForTest({ entityId: 'siomay_goreng', x: 50, y: 100 }); // dist > 210
+
+    engine.drainEvents();
+    engine.sliceSegment(220, 400, 320, 400);
+
+    expect(engine.screen).toBe('PLAYING');
+    expect(engine.score).toBe(0);
+    expect(engine.entities).toEqual([farSnack]);
+    expect(engine.drainEvents()).toContainEqual(
+      expect.objectContaining({ type: 'cabai_hit', fatal: false, penalty: 10, reviveOffered: false }),
+    );
+
+    // Expire brief Arcade invulnerability and verify non-clamped 25 -> 15 deduction
+    advanceTime(engine, 0.65);
+    engine.score = 25;
+    engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 270, y: 400 });
+    engine.sliceSegment(220, 400, 320, 400);
+    expect(engine.score).toBe(15);
+    expect(engine.screen).toBe('PLAYING');
+  });
+
+  it('deducts 5 pts and breaks combo on batagor_gosong without miss penalty on dropped snacks', () => {
+    const engine = makeEngine();
+    engine.startRun('arcade');
+    engine.score = 10;
+
+    engine.spawnEntityForTest({ entityId: 'batagor_tahu', x: 150, y: 300 });
+    engine.spawnEntityForTest({ entityId: 'pangsit_goreng', x: 230, y: 300 });
+    engine.sliceSegment(100, 300, 280, 300);
+    expect(engine.score).toBe(12);
+    expect(engine.comboCount).toBe(2);
+
+    engine.spawnEntityForTest({ entityId: 'batagor_gosong', x: 350, y: 300 });
+    engine.sliceSegment(310, 300, 390, 300);
+    expect(engine.score).toBe(7);
+    expect(engine.comboCount).toBe(0);
+    expect(engine.screen).toBe('PLAYING');
+
+    // Dropping core snacks does not penalize lives or end Arcade Rush
+    engine.drainEvents();
+    for (let i = 0; i < 5; i += 1) {
+      dropEntityPastBottom(engine, 'batagor_tahu');
+    }
+    expect(engine.screen).toBe('PLAYING');
+    expect(engine.lives).toBe(CLASSIC_START_LIVES);
+    expect(engine.drainEvents().some((e) => e.type === 'miss')).toBe(false);
+  });
+});
+
+describe('Specials (Jeruk Limau & Batagor Emas)', () => {
+  it('activates 6s Bumbu Frenzy with 2x slice scoring via jeruk_limau', () => {
+    const engine = makeEngine();
+    engine.startRun('arcade');
+
+    engine.spawnEntityForTest({ entityId: 'jeruk_limau', x: 260, y: 350 });
+    engine.drainEvents();
+    engine.sliceSegment(200, 350, 320, 350);
+
+    expect(engine.frenzyTimer).toBe(FRENZY_DURATION_SEC);
+    // jeruk_limau itself awards base 2 pts & 1 coin before starting frenzy
+    expect(engine.score).toBe(2);
+    expect(engine.runBonusCoins).toBe(1);
+    expect(engine.drainEvents()).toContainEqual(
+      expect.objectContaining({ type: 'frenzy_start', duration: FRENZY_DURATION_SEC }),
+    );
+
+    // During frenzy, slices earn 2x points
+    engine.spawnEntityForTest({ entityId: 'batagor_tahu', x: 180, y: 320 }); // 1 * 2 = 2
+    engine.spawnEntityForTest({ entityId: 'telur_batagor', x: 300, y: 320 }); // 2 * 2 = 4
+    engine.sliceSegment(120, 320, 360, 320);
+    expect(engine.score).toBe(8);
+
+    // After 6s frenzy expires (which also flushes the 3x combo bonus +3 pts -> 11), scoring returns to 1x
+    advanceTime(engine, FRENZY_DURATION_SEC + 0.05);
+    expect(engine.frenzyTimer).toBe(0);
+    const scoreBeforePostFrenzySlice = engine.score;
+    expect(scoreBeforePostFrenzySlice).toBe(11);
+
+    // Clear auto-spawned wave entities so we only slice the test batagor_tahu
+    engine.entities = [];
+    engine.spawnEntityForTest({ entityId: 'batagor_tahu', x: 250, y: 320 });
+    engine.sliceSegment(200, 320, 300, 320);
+    expect(engine.score).toBe(scoreBeforePostFrenzySlice + 1);
+  });
+
+  it('supports rapid multi-slice bonus on batagor_emas (+3 pts, +2 coins) respecting 0.10s cooldown', () => {
+    const engine = makeEngine();
+    engine.startRun('arcade');
+
+    const golden = engine.spawnEntityForTest({
+      entityId: 'batagor_emas',
+      x: 270,
+      y: 280,
+      vx: 0,
+      vy: 0,
+    });
+    engine.drainEvents();
+
+    // First slash succeeds
+    expect(engine.sliceSegment(200, golden.y, 340, golden.y)).toBe(1);
+    expect(engine.score).toBe(3);
+    expect(engine.runBonusCoins).toBe(2);
+    expect(golden.goldenHits).toBe(1);
+    expect(golden.hitCooldown).toBeCloseTo(GOLDEN_HIT_COOLDOWN_SEC, 5);
+    expect(engine.entities).toContain(golden);
+
+    // Slash during cooldown (after 0.05s) is rejected
+    engine.step(0.05);
+    expect(engine.sliceSegment(200, golden.y, 340, golden.y)).toBe(0);
+    expect(engine.score).toBe(3);
+    expect(engine.runBonusCoins).toBe(2);
+    expect(golden.goldenHits).toBe(1);
+
+    // Slash after cooldown finishes (total >= 0.10s) succeeds again
+    engine.step(0.055);
+    expect(engine.sliceSegment(200, golden.y, 340, golden.y)).toBe(1);
+    expect(engine.score).toBe(6);
+    expect(engine.runBonusCoins).toBe(4);
+    expect(golden.goldenHits).toBe(2);
+
+    const sliceEvents = engine.drainEvents().filter((e) => e.type === 'slice');
+    expect(sliceEvents).toHaveLength(2);
+    expect(sliceEvents[0]).toMatchObject({ entityId: 'batagor_emas', points: 3, coins: 2, goldenHit: true });
+    expect(sliceEvents[1]).toMatchObject({ entityId: 'batagor_emas', points: 3, coins: 2, goldenHit: true });
+  });
+});
+
+describe('Combo batch window (220ms) and Sundanese tiers', () => {
+  it('maps exact combo counts to Sundanese tier identifiers', () => {
+    expect(getComboTier(3)).toBe('mantap');
+    expect(getComboTier(4)).toBe('raoseun');
+    expect(getComboTier(5)).toBe('lada_pisan');
+    expect(getComboTier(6)).toBe('lada_pisan');
+    expect(getComboTier(7)).toBe('gaskeun');
+    expect(getComboTier(10)).toBe('gaskeun');
+  });
+
+  it('does not trigger combo bonus for only 2 slices inside 220ms', () => {
+    const engine = makeEngine();
+    engine.startRun('arcade');
+    engine.spawnEntityForTest({ entityId: 'batagor_tahu', x: 150, y: 300 });
+    engine.spawnEntityForTest({ entityId: 'siomay_goreng', x: 250, y: 300 });
+    engine.drainEvents();
+
+    engine.sliceSegment(100, 300, 300, 300);
+    advanceTime(engine, COMBO_WINDOW_SEC + 0.02);
+
+    expect(engine.score).toBe(2);
+    expect(engine.runBonusCoins).toBe(0);
+    expect(engine.drainEvents().some((e) => e.type === 'combo')).toBe(false);
+  });
+
+  it.each([
+    { count: 3, tier: 'mantap' },
+    { count: 4, tier: 'raoseun' },
+    { count: 5, tier: 'lada_pisan' },
+    { count: 6, tier: 'lada_pisan' },
+    { count: 7, tier: 'gaskeun' },
+    { count: 8, tier: 'gaskeun' },
+  ] as const)(
+    'awards bonus points, coins, and tier "$tier" for $count core snacks sliced within 220ms',
+    ({ count, tier }) => {
+      const engine = makeEngine();
+      engine.startRun('arcade');
+      engine.drainEvents();
+
+      for (let i = 0; i < count; i += 1) {
+        engine.spawnEntityForTest({ entityId: 'batagor_tahu', x: 80 + i * 50, y: 320 });
+      }
+
+      // Split slices across two swipes separated by 0.10s (inside 0.22s window)
+      const splitAt = Math.ceil(count / 2);
+      engine.sliceSegment(40, 320, 80 + (splitAt - 1) * 50 + 20, 320);
+      advanceTime(engine, 0.1, 0.05);
+      engine.sliceSegment(80 + splitAt * 50 - 20, 320, 500, 320);
+
+      // Flush combo after 220ms window expires
+      advanceTime(engine, COMBO_WINDOW_SEC + 0.02, 0.02);
+
+      expect(engine.score).toBe(count + count); // base 1 each + combo bonusPoints = count
+      expect(engine.runBonusCoins).toBe(count - 1);
+
+      const combos = engine.drainEvents().filter((e) => e.type === 'combo');
+      expect(combos).toHaveLength(1);
+      expect(combos[0]).toMatchObject({
+        type: 'combo',
+        count,
+        tier,
+        bonusPoints: count,
+        bonusCoins: count - 1,
+      });
+    },
+  );
+});
