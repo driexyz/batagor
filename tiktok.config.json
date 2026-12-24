@@ -1,0 +1,15 @@
+{
+  "projectName": "batagor-master",
+  "clientKey": "REPLACE_WITH_TIKTOK_CLIENT_KEY",
+  "rewardedAdUnitId": "REPLACE_WITH_REWARDED_AD_UNIT_ID",
+  "orientation": "portrait",
+  "minSdkVersion": "0.32",
+  "minTikTokVersion": "46.0.0",
+  "revisitReward": {
+    "rewardName": "Koin Kacang",
+    "rewardAmount": "250",
+    "coinsGranted": 250,
+    "iconLocalPath": "assets/icons/revisit-reward-koin-180.png",
+    "iconUrlPlaceholder": "https://cdn.example.com/batagor-master/revisit-reward-koin-180.png"
+  }
+}

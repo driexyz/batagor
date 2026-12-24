@@ -1,0 +1,8 @@
+node_modules/
+dist/web/
+assets/raw/
+.DS_Store
+*.log
+.env
+.env.local
+coverage/

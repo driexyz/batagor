@@ -1,0 +1,27 @@
+{
+  "name": "batagor-master",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Batagor Master — Bandung/Sundanese street-food arcade slicer for TikTok Native Mini Games",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev:web": "vite",
+    "build:web": "vite build",
+    "build:ttmg": "node scripts/build-ttmg.mjs",
+    "audit:ttmg": "node scripts/audit-package.mjs",
+    "assets:process": "python3 scripts/process-assets.py",
+    "audio:generate": "python3 scripts/generate-audio.py",
+    "revisit:configure": "node scripts/configure-revisit-rewards.mjs",
+    "build:all": "npm run typecheck && npm run test && npm run build:ttmg && npm run audit:ttmg && npm run build:web"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.24.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^2.1.9"
+  }
+}

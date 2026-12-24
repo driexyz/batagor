@@ -1,0 +1,234 @@
+export const LOGICAL_WIDTH = 540;
+export const LOGICAL_HEIGHT = 960;
+
+export type GameMode = 'classic' | 'arcade';
+
+export type GameScreen =
+  | 'TITLE'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'REVIVE_PROMPT'
+  | 'GAME_OVER'
+  | 'SHOP';
+
+export type Locale = 'en' | 'id';
+
+export type EntityId =
+  | 'batagor_tahu'
+  | 'siomay_goreng'
+  | 'pangsit_goreng'
+  | 'telur_batagor'
+  | 'kentang_goreng'
+  | 'jeruk_limau'
+  | 'batagor_emas'
+  | 'cabai_bomb'
+  | 'batagor_gosong';
+
+export type SliceableEntityId =
+  | 'batagor_tahu'
+  | 'siomay_goreng'
+  | 'pangsit_goreng'
+  | 'telur_batagor'
+  | 'kentang_goreng'
+  | 'jeruk_limau'
+  | 'batagor_emas';
+
+export type BladeId =
+  | 'pisau_dapur'
+  | 'golok_sunda'
+  | 'sodet_wajan'
+  | 'sumpit_emas';
+
+export type BoardId =
+  | 'gerobak_klasik'
+  | 'braga_night'
+  | 'alunalun_festival';
+
+export type AudioId =
+  | 'swipe_1'
+  | 'swipe_2'
+  | 'slice_crunch'
+  | 'combo_angklung'
+  | 'fever_start'
+  | 'golden_hit'
+  | 'gosong_cough'
+  | 'cabai_boom'
+  | 'miss_drop'
+  | 'ui_tap'
+  | 'ui_unlock'
+  | 'game_over'
+  | 'bgm_gerobak';
+
+export type RevisitRewardScene = 'REVISIT_EDUCATION' | 'ADD_TO_DESKTOP';
+
+export type RevisitClaimState = {
+  REVISIT_EDUCATION?: number; // timestamp (ms) of last granted claim
+  ADD_TO_DESKTOP?: number; // timestamp (ms) of once-ever claim
+};
+
+export interface SaveData {
+  version: number;
+  coins: number;
+  bestClassic: number;
+  bestArcade: number;
+  unlockedBlades: BladeId[];
+  equippedBlade: BladeId;
+  unlockedBoards: BoardId[];
+  equippedBoard: BoardId;
+  locale: Locale;
+  muted: boolean;
+  revisitClaims: RevisitClaimState;
+  totalSliced: number;
+}
+
+export interface RevisitRewardInfo {
+  canReceiveReward: boolean;
+  rewardScene?: RevisitRewardScene;
+  scene?: string;
+}
+
+export type RevisitGrantStatus =
+  | 'GRANTED_NOW'
+  | 'ALREADY_GRANTED'
+  | 'NOT_ELIGIBLE'
+  | 'UNAVAILABLE';
+
+export interface RevisitRewardResult {
+  status: RevisitGrantStatus;
+  rewardScene?: RevisitRewardScene;
+  coinsGranted: number;
+}
+
+export type RewardedAdPlacement =
+  | 'classic_revive'
+  | 'double_coins'
+  | 'shop_free_coins';
+
+export type RewardedAdStatus = 'completed' | 'closed_early' | 'unavailable' | 'error';
+
+export interface RewardedAdResult {
+  status: RewardedAdStatus;
+  placement: RewardedAdPlacement;
+  message?: string;
+}
+
+export interface TouchPoint {
+  id: number;
+  x: number; // logical 0..540
+  y: number; // logical 0..960
+}
+
+export interface SafeArea {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+export interface SystemMetrics {
+  windowWidth: number;
+  windowHeight: number;
+  pixelRatio: number;
+  safeArea: SafeArea; // in logical coordinates (540x960)
+  capsuleClearanceRight: number; // right-side clearance in logical coords for TikTok ... menu
+  capsuleClearanceBottom: number; // bottom of top capsule zone in logical coords
+  localeHint: Locale;
+  platformName: 'tiktok' | 'web';
+}
+
+export interface PlatformImage {
+  src: string;
+  width: number;
+  height: number;
+  onload: (() => void) | null;
+  onerror: ((err?: unknown) => void) | null;
+}
+
+export interface PlatformCanvas {
+  width: number;
+  height: number;
+  getContext(type: '2d'): CanvasRenderingContext2D | null;
+}
+
+export interface SharePayload {
+  title: string;
+  query: string;
+  score: number;
+  mode: GameMode;
+}
+
+export interface ShareResult {
+  ok: boolean;
+  simulated?: boolean;
+  message?: string;
+}
+
+export interface PlatformAdapter {
+  readonly kind: 'tiktok' | 'web';
+  readonly canvas: PlatformCanvas;
+  getSystemMetrics(): SystemMetrics;
+  createImage(): PlatformImage;
+  requestAnimationFrame(cb: (ts: number) => void): number;
+  cancelAnimationFrame(handle: number): void;
+  now(): number;
+
+  // Input listeners (positions already converted to logical 540x960 coordinates)
+  onTouchStart(cb: (pt: TouchPoint) => void): void;
+  onTouchMove(cb: (pt: TouchPoint) => void): void;
+  onTouchEnd(cb: (pt: TouchPoint) => void): void;
+  onTouchCancel(cb: (pt: TouchPoint) => void): void;
+
+  // Lifecycle (register once; adapter guarantees single platform listener)
+  onShow(cb: () => void): void;
+  onHide(cb: () => void): void;
+
+  // Storage
+  getStorage(key: string): string | null;
+  setStorage(key: string, value: string): void;
+
+  // Audio
+  preloadAudio(id: AudioId, src: string, loop?: boolean): void;
+  playAudio(id: AudioId, volume?: number): void;
+  stopAudio(id: AudioId): void;
+  setMuted(muted: boolean): void;
+  pauseAllAudio(): void;
+  resumeBgm(): void;
+
+  // Haptics
+  vibrate(kind: 'light' | 'medium' | 'heavy'): void;
+
+  // TikTok platform features
+  showRewardedAd(placement: RewardedAdPlacement): Promise<RewardedAdResult>;
+  checkRevisitMissionReward(): Promise<RevisitRewardInfo>;
+  reportMissionRewardGranted(): void;
+  shareScore(payload: SharePayload): Promise<ShareResult>;
+  reportReady(): void; // calls reportScene({ sceneId: 9999 }) once
+}
+
+export interface AssetManifest {
+  sprites: Record<EntityId, string>;
+  halves: Record<SliceableEntityId, { left: string; right: string }>;
+  boards: Record<BoardId, string>;
+  icons: {
+    koin: string;
+    revisitReward180: string;
+    logo: string;
+  };
+  audio: Record<AudioId, string>;
+}
+
+export interface TikTokConfig {
+  projectName: string;
+  clientKey: string;
+  rewardedAdUnitId: string;
+  orientation: 'portrait' | 'landscape';
+  minSdkVersion: string;
+  minTikTokVersion: string;
+  revisitReward: {
+    rewardName: string;
+    rewardAmount: string;
+    coinsGranted: number;
+    iconLocalPath: string;
+    iconUrlPlaceholder: string;
+  };
+}
