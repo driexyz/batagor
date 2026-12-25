@@ -32,9 +32,12 @@ Fokus: memperkaya variasi visual, mekanik risiko-hadiah, dan pilihan koleksi pem
 
 - **Jajanan Bandung Baru**
   - *Core/Bonus Snacks*: **Cireng** (kenyal renyah + efek membal), **Gehu Jeletot** (pedas bonus koin), **Odading**, **Surabi**, **Cimol Meletus** (mini-split saat diiris).
-  - *Varian Autentik*: **Batagor Kuah** (mangkuk kaldu hangat sebagai mode bonus / power-up penyembuh).
+  - *Varian Autentik (Power-Up Terkunci)*: **Batagor Kuah** — mangkok kaldu hangat langka (muncul setelah detik ke-15, tiap ~25 dtk, tidak mengurangi nyawa jika terlewat). Saat diiris: callout **`BATAGOR KUAH!`** (*"Haneut pisan!"* / EN: *"Warm & cozy!"*), cipratan kuah kaldu & seledri, plus **Mode Kuah Hangat (`4.5 dtk`)**:
+    - *Classic*: pulihkan **`+1 nyawa`** jika `< 3` (atau bonus **`+10 POIN` & `+5 Koin Kacang`** jika nyawa penuh `3/3`) + *slow-motion* hangat (`0.68×`) + jeda spawn hazard sementara.
+    - *Arcade*: ***pause timer* `4.5 dtk`** + *slow-motion* hangat (`0.72×`) + jeda spawn hazard sementara.
+    - *Plating*: potongan ikut masuk tumpukan `1:1` + uap hangat ekstra di puncak Gunung Batagor.
   - *Hazard Baru*: **Pare Pahit** (pengurang kombo/waktu di mode tertentu).
-- **Pisau Ikonik Baru**: **Gunting Gerobak** (senjata khas penjual batagor gerobak Bandung dengan efek percikan kerak emas).
+- **Pisau Ikonik Baru (Kosmetik Terkunci)**: **Gunting Gerobak** — **murni kosmetik** seperti 4 pisau sebelumnya (kontrol tetap *swipe* standar tanpa *double-tap* input, dan rasio Gunung Batagor tetap `1:1` tanpa potongan ekstra). Menampilkan visual *double-blade trail* logam khas gunting tukang batagor, efek percikan kerak emas, dan aksen kilau gunting.
 - **Landmark & Board Tambahan**
   - **Sudirman / Cibadak Night** (lampion merah-emas & neon street food).
   - **Flyover Pasupati (Mochtar Kusumaatmadja)** (siluet kabel jembatan ikonik malam hari).
