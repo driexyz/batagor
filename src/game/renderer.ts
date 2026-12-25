@@ -54,6 +54,7 @@ export interface RenderOptions {
   pressedId: string | null;
   metrics: SystemMetrics;
   adBusy: boolean;
+  titleOverride?: string;
 }
 
 const FONT_FAMILY = '"Trebuchet MS", "Arial Rounded MT Bold", "Helvetica Neue", sans-serif';
@@ -88,7 +89,7 @@ export class GameRenderer {
   ): HitRegion[] {
     const registry = createHitRegistry();
     const strings = getStrings(engine.save.locale);
-    const { pressedId, metrics } = options;
+    const { pressedId, metrics, titleOverride } = options;
     const t = engine.getAnimClock();
 
     if (engine.screen !== this.lastScreen) {
@@ -99,8 +100,13 @@ export class GameRenderer {
 
     const safeTop = Math.max(12, metrics.safeArea.top);
     const safeBottom = Math.max(12, metrics.safeArea.bottom);
-    const capsuleRight = LOGICAL_WIDTH - Math.max(96, metrics.capsuleClearanceRight);
-    const capsuleBottom = Math.max(58, metrics.capsuleClearanceBottom);
+    const hasCapsule = metrics.capsuleClearanceRight > 0;
+    const capsuleRight = hasCapsule
+      ? LOGICAL_WIDTH - Math.max(96, metrics.capsuleClearanceRight)
+      : LOGICAL_WIDTH - 16;
+    const capsuleBottom = hasCapsule
+      ? Math.max(58, metrics.capsuleClearanceBottom)
+      : safeTop + 56;
 
     const shake = vfx.getShakeOffset();
 
@@ -168,21 +174,21 @@ export class GameRenderer {
     // Screen UI layer
     switch (engine.screen) {
       case 'TITLE':
-        this.drawTitleOverlay(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, capsuleRight, t);
+        this.drawTitleOverlay(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, capsuleRight, t, hasCapsule, titleOverride);
         // Live blade trail & sparks right on top of Title UI for Slice-to-Play feedback!
         this.drawSlashFlashes(ctx, vfx);
         this.drawParticles(ctx, vfx);
         this.drawBladeTrail(ctx, vfx.trail, engine.save.equippedBlade, t);
         break;
       case 'PLAYING':
-        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, pressedId, safeTop, capsuleRight, capsuleBottom, t);
+        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, pressedId, safeTop, capsuleRight, capsuleBottom, t, hasCapsule);
         break;
       case 'PAUSED':
-        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t);
+        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t, hasCapsule);
         this.drawPausedModal(ctx, engine, strings, registry, pressedId, modalScale);
         break;
       case 'REVIVE_PROMPT':
-        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t);
+        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t, hasCapsule);
         this.drawReviveModal(ctx, engine, assets, strings, registry, pressedId, options.adBusy, t, modalScale);
         break;
       case 'GAME_OVER':
@@ -1161,13 +1167,20 @@ export class GameRenderer {
     safeBottom: number,
     capsuleRight: number,
     t: number,
+    hasCapsule = true,
+    titleOverride?: string,
   ): void {
-    // Top-left bar strictly clear of TikTok's top-right ... capsule
+    // Top bar: left-packed clear of TikTok capsule, or balanced left/right on fullscreen native Android
     const topY = safeTop + 8;
-    const coinW = Math.min(138, Math.max(106, capsuleRight - 148));
+    const coinW = hasCapsule ? Math.min(138, Math.max(106, capsuleRight - 148)) : 142;
     this.drawCoinPill(ctx, 16, topY, coinW, 40, engine.save.coins, assets);
 
-    const soundRect = { x: 16 + coinW + 8, y: topY, w: 50, h: 40 };
+    const langRect = hasCapsule
+      ? { x: 16 + coinW + 8 + 50 + 8, y: topY, w: 54, h: 40 }
+      : { x: LOGICAL_WIDTH - 16 - 54, y: topY, w: 54, h: 40 };
+    const soundRect = hasCapsule
+      ? { x: 16 + coinW + 8, y: topY, w: 50, h: 40 }
+      : { x: langRect.x - 8 - 50, y: topY, w: 50, h: 40 };
     drawButton(ctx, soundRect, '', {
       theme: engine.save.muted ? 'slate' : 'cream',
       fontSize: 18,
@@ -1183,7 +1196,6 @@ export class GameRenderer {
     );
     registry.add('toggle_mute', soundRect);
 
-    const langRect = { x: soundRect.x + soundRect.w + 8, y: topY, w: 54, h: 40 };
     drawButton(ctx, langRect, s.toggleLangLabel, {
       theme: 'cream',
       fontSize: 15,
@@ -1242,7 +1254,7 @@ export class GameRenderer {
     titleGrad.addColorStop(0, '#FFF9C4');
     titleGrad.addColorStop(0.55, '#FFD036');
     titleGrad.addColorStop(1, '#F27D16');
-    drawOutlinedText(ctx, s.titleMain, 0, 0, `900 44px ${FONT_FAMILY}`, titleGrad, '#3A1604', 11);
+    drawOutlinedText(ctx, titleOverride ?? s.titleMain, 0, 0, `900 44px ${FONT_FAMILY}`, titleGrad, '#3A1604', 11);
     ctx.restore();
 
     // Subtitle ribbon + playful Slice-to-Play cue
@@ -1371,6 +1383,7 @@ export class GameRenderer {
     capsuleRight: number,
     capsuleBottom: number,
     t: number,
+    hasCapsule = true,
   ): void {
     const topY = safeTop + 8;
 
@@ -1426,14 +1439,19 @@ export class GameRenderer {
       drawOutlinedText(ctx, '2×', 173, topY + 49, `900 12px ${FONT_FAMILY}`, '#FFFDE0', '#4A1E00', 2);
     }
 
-    // Mode status (Lives or 60s Timer), guaranteed strictly clear of TikTok top-right capsule
-    const statusFitsTop = capsuleRight >= 384;
+    // Mode status (Lives or 60s Timer), clear of TikTok capsule or right-aligned on Android
+    const heartW = 36;
+    const livesPillW = CLASSIC_START_LIVES * heartW + 16;
+    const statusFitsTop = !hasCapsule || capsuleRight >= 384;
     const statusY = statusFitsTop ? topY + 2 : Math.max(topY + 58, capsuleBottom + 8);
-    const statusCenterX = statusFitsTop ? 314 : LOGICAL_WIDTH - 76;
+    const statusCenterX = !hasCapsule
+      ? LOGICAL_WIDTH - 16 - (engine.mode === 'classic' ? livesPillW * 0.5 : 57)
+      : statusFitsTop
+        ? 314
+        : LOGICAL_WIDTH - 76;
 
     if (engine.mode === 'classic') {
-      const heartW = 36;
-      const totalW = CLASSIC_START_LIVES * heartW + 16;
+      const totalW = livesPillW;
       const lostShake = vfx.lifeLostTimer > 0 ? Math.sin(t * 58) * 6 * (vfx.lifeLostTimer / 0.45) : 0;
       const pillX = statusCenterX - totalW * 0.5 + lostShake;
       const borderCol = vfx.lifeLostTimer > 0 ? '#FF4D5A' : 'rgba(255, 212, 59, 0.55)';

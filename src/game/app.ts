@@ -27,10 +27,17 @@ import { GameRenderer, type LoadedAssets } from './renderer';
 import { createDefaultSave, loadSave, persistSave } from './saveStore';
 import { VfxSystem } from './vfx';
 
+export interface GameAppOptions {
+  brandName?: string;
+  titleDisplay?: string;
+  disableRevisit?: boolean;
+}
+
 export interface BatagorAppHandle {
   destroy(): void;
   triggerRevisitRewardCheck(): Promise<void>;
   simulateRevisitReward(scene: RevisitRewardScene): Promise<void>;
+  handleBackButton(): boolean;
   resetSave(): void;
   getFps(): number;
 }
@@ -134,6 +141,7 @@ function preloadAssets(
 export function startBatagorGame(
   platform: PlatformAdapter,
   config: TikTokConfig,
+  options?: GameAppOptions,
 ): BatagorAppHandle {
   const initialMetrics = platform.getSystemMetrics();
   const defaultLocale = detectDefaultLocale(initialMetrics.localeHint);
@@ -403,10 +411,13 @@ export function startBatagorGame(
     }
     if (buttonId === 'share_score') {
       const modeName = engine.mode === 'arcade' ? s.modeArcade : s.modeClassic;
-      const title = formatTemplate(s.shareMessageTemplate, {
+      const rawTitle = formatTemplate(s.shareMessageTemplate, {
         score: engine.score,
         mode: modeName,
       });
+      const title = options?.brandName
+        ? rawTitle.replace(/Batagor Master/g, options.brandName)
+        : rawTitle;
       void platform
         .shareScore({
           title,
@@ -813,7 +824,9 @@ export function startBatagorGame(
     if (!engine.save.muted) {
       platform.resumeBgm();
     }
-    void performRevisitCheck();
+    if (!options?.disableRevisit) {
+      void performRevisitCheck();
+    }
   });
 
   // Render helper with uniform centered portrait scaling
@@ -849,6 +862,7 @@ export function startBatagorGame(
       pressedId: pressedButtonId,
       metrics,
       adBusy,
+      titleOverride: options?.titleDisplay,
     });
 
     ctx.restore();
@@ -898,8 +912,10 @@ export function startBatagorGame(
     tryReportReady();
   });
 
-  // Initial revisit mission reward check on launch
-  void performRevisitCheck();
+  // Initial revisit mission reward check on launch (TikTok only)
+  if (!options?.disableRevisit) {
+    void performRevisitCheck();
+  }
 
   // First immediate render + start loop
   renderFrame(initialMetrics);
@@ -926,6 +942,29 @@ export function startBatagorGame(
     },
     simulateRevisitReward(scene: RevisitRewardScene) {
       return performRevisitCheck(scene);
+    },
+    handleBackButton() {
+      if (engine.screen === 'SHOP') {
+        vfx.clearShopTrail();
+        engine.closeShop();
+        return true;
+      }
+      if (engine.screen === 'PLAYING') {
+        engine.pause();
+        activePointerId = null;
+        vfx.clearTrail();
+        return true;
+      }
+      if (engine.screen === 'PAUSED') {
+        engine.resume();
+        return true;
+      }
+      if (engine.screen === 'GAME_OVER' || engine.screen === 'REVIVE_PROMPT') {
+        vfx.clearRound();
+        engine.goHome();
+        return true;
+      }
+      return false;
     },
     resetSave() {
       const fresh = createDefaultSave(engine.save.locale);

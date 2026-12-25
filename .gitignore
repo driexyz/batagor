@@ -8,3 +8,11 @@ assets/raw/
 coverage/
 __pycache__/
 *.pyc
+dist/android-web/
+android/keystore.properties
+*.jks
+*.keystore
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties

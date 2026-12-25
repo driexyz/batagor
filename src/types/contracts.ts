@@ -133,7 +133,7 @@ export interface SystemMetrics {
   capsuleClearanceRight: number; // right-side clearance in logical coords for TikTok ... menu
   capsuleClearanceBottom: number; // bottom of top capsule zone in logical coords
   localeHint: Locale;
-  platformName: 'tiktok' | 'web';
+  platformName: 'tiktok' | 'web' | 'android';
 }
 
 export interface PlatformImage {
@@ -164,7 +164,7 @@ export interface ShareResult {
 }
 
 export interface PlatformAdapter {
-  readonly kind: 'tiktok' | 'web';
+  readonly kind: 'tiktok' | 'web' | 'android';
   readonly canvas: PlatformCanvas;
   getSystemMetrics(): SystemMetrics;
   createImage(): PlatformImage;

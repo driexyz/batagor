@@ -1,6 +1,9 @@
-# Batagor Master
+# Batagor Master (TikTok) & Batagor Slayer (Android)
 
-A portrait-mode (`540×960` logical canvas) Bandung & Sundanese street-food arcade slicer built for **TikTok Native Mini Games** (`TTMinis.game` / `tt`) with a standalone browser preview powered by Vite.
+A portrait-mode (`540×960` logical canvas) Bandung & Sundanese street-food arcade slicer shipping from a single TypeScript + Canvas 2D codebase to **two platforms**:
+
+- **TikTok Native Mini Games (`Batagor Master`)** — `TTMinis.game` / `tt` (`dist/ttmg/`)
+- **Android / Google Play (`Batagor Slayer`, DarDerDor Games)** — Capacitor 8 + Google AdMob 8 (`com.darderdor.batagorslayer`, API 36, `android/`)
 
 Slice flying crispy snacks off the gerobak, chain rapid combos for Sundanese callouts, dodge spicy *cabai* bombs and burnt *batagor*, and spend earned **Koin Kacang** in the **Warung Shop**.
 
@@ -97,12 +100,12 @@ src/
 
 | Folder | Files | Size |
 | --- | :---: | :---: |
-| `(root)` (`game.js`, `game.json`, `project.config.json`) | 3 | `87.1 KB` |
+| `(root)` (`game.js`, `game.json`, `project.config.json`) | 3 | `100.2 KB` |
 | `assets/audio` | 13 | `127.5 KB` |
 | `assets/boards` | 3 | `170.1 KB` |
 | `assets/icons` | 3 | `71.1 KB` |
 | `assets/sprites` | 23 | `149.8 KB` |
-| **TOTAL** | **45** | **`605.5 KB` / `4.00 MB`** |
+| **TOTAL** | **45** | **`618.7 KB` / `4.00 MB`** |
 
 ---
 
@@ -112,27 +115,42 @@ src/
 | --- | --- |
 | `npm run typecheck` | Run strict TypeScript check (`tsc --noEmit`) |
 | `npm test` | Run deterministic Vitest suite (`tests/**/*.test.ts`) |
-| `npm run dev:web` | Start local Vite dev server on port `5173` |
-| `npm run build:web` | Build standalone browser preview to `dist/web/` |
+| `npm run dev:web` | Start TikTok web preview server on port `5173` |
+| `npm run build:web` | Build TikTok browser preview to `dist/web/` |
+| `npm run dev:android-web` | Start Android fullscreen preview server on port `5174` |
+| `npm run build:android-web` | Build offline Android web bundle to `dist/android-web/` |
+| `npm run cap:sync` | Build `dist/android-web/` and sync Capacitor Android project |
+| `npm run build:android:apk` | Build installable debug APK (`android/app/build/outputs/apk/debug/app-debug.apk`) |
+| `npm run build:android:aab` | Build Play Store AAB (`android/app/build/outputs/bundle/release/app-release.aab`) |
+| `npm run build:android` | Build both debug APK and release AAB |
 | `npm run build:ttmg` | Bundle `src/entries/ttmg-entry.ts` and copy assets to `dist/ttmg/` |
 | `npm run audit:ttmg` | Validate `dist/ttmg/` manifests, forbidden APIs, 180×180 RGBA icon, and 4 MB cap |
 | `npm run assets:process` | Run `python3 scripts/process-assets.py` (Nano Banana raw → optimized assets) |
 | `npm run audio:generate` | Run `python3 scripts/generate-audio.py` (procedural MP3 synthesis) |
 | `npm run revisit:configure` | Run `node scripts/configure-revisit-rewards.mjs` (pass `--dry-run`, `--status`, or `--check`) |
-| `npm run build:all` | Run `typecheck`, `test`, `build:ttmg`, `audit:ttmg`, and `build:web` |
+| `npm run build:all` | Run `typecheck`, `test`, `build:ttmg`, `audit:ttmg`, `build:web`, and `build:android-web` |
 
 ---
 
 ## Quick Start
 
-### Local Web Preview
+### Android / Google Play (`Batagor Slayer`)
+
+```bash
+npm install
+npm run build:android
+```
+
+See [docs/PLAY_STORE_LISTING.md](docs/PLAY_STORE_LISTING.md) for ASO copy (EN/ID), AdMob production ID swap (2 lines), keystore signing instructions, and Data Safety/IARC cheat sheet. Privacy Policy HTML lives at [docs/privacy-policy.html](docs/privacy-policy.html).
+
+### Local TikTok Web Preview (`Batagor Master`)
 
 ```bash
 npm install
 npm run dev:web
 ```
 
-Open `http://localhost:5173` (append `?lang=id` or `?lang=en` to force locale). Use the on-screen HUD buttons/mouse drag to slice snacks and test mocked rewarded ads and revisit rewards.
+Open `http://localhost:5173` (append `?lang=id` or `?lang=en` to force locale).
 
 ### TikTok Native Mini Game (`ttmg dev`)
 
@@ -140,7 +158,7 @@ Open `http://localhost:5173` (append `?lang=id` or `?lang=en` to force locale). 
 npm run build:ttmg
 npm run audit:ttmg
 npx @ttmg/cli login
-npx @ttmg/cli dev --client-key <YOUR_TIKTOK_CLIENT_KEY>
+npx @ttmg/cli dev
 ```
 
-Point the CLI to `dist/ttmg/` (after replacing placeholders in `tiktok.config.json`). See [docs/TIKTOK_RELEASE_GUIDE.md](docs/TIKTOK_RELEASE_GUIDE.md) for the complete shipping checklist.
+See [docs/TIKTOK_RELEASE_GUIDE.md](docs/TIKTOK_RELEASE_GUIDE.md) for the TikTok shipping checklist.
