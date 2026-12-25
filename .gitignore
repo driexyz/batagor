@@ -6,3 +6,5 @@ assets/raw/
 .env
 .env.local
 coverage/
+__pycache__/
+*.pyc
