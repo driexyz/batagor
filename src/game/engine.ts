@@ -31,6 +31,35 @@ import {
 
 export type ComboTier = 'mantap' | 'raoseun' | 'lada_pisan' | 'gaskeun';
 export type ShopTab = 'blades' | 'boards';
+export type PortionTier = 'empty' | 'hemat' | 'spesial' | 'juragan';
+
+export interface PlatedPiece {
+  entityId: SliceableEntityId;
+  side: 'left' | 'right';
+  targetX: number; // plate-local offset (px at plateScale=1.0)
+  targetY: number; // plate-local offset (px at plateScale=1.0)
+  rotation: number;
+  scale: number;
+  dropDelay: number;
+  dropDuration: number;
+  startOffsetX: number;
+  layer: 0 | 1 | 2;
+}
+
+export interface PlatingState {
+  pieces: PlatedPiece[];
+  tier: PortionTier;
+  totalSliced: number;
+  hasLime: boolean;
+  hasGolden: boolean;
+  endedByBomb: boolean;
+  seed: number;
+}
+
+export interface StartRunOptions {
+  skipIntro?: boolean;
+  isReplay?: boolean;
+}
 
 export interface ActiveEntity {
   uid: number;
@@ -72,6 +101,8 @@ interface PendingSpawn extends WaveSpawnItem {
 }
 
 export type GameEvent =
+  | { type: 'stage_intro_start'; boardId: BoardId; express: boolean }
+  | { type: 'stage_intro_complete'; boardId: BoardId }
   | {
       type: 'slice';
       entityId: SliceableEntityId;
@@ -104,6 +135,9 @@ export type GameEvent =
   | { type: 'gosong_hit'; x: number; y: number; penalty: number }
   | { type: 'miss'; x: number; y: number; livesLeft: number }
   | { type: 'revive_success' }
+  | { type: 'plating_start'; tier: PortionTier; count: number }
+  | { type: 'plating_drop' }
+  | { type: 'plating_sauce_pour' }
   | {
       type: 'game_over';
       mode: GameMode;
@@ -129,6 +163,54 @@ export const GOLDEN_HOVER_SEC = 2.2;
 export const GOLDEN_HIT_COOLDOWN_SEC = 0.1;
 export const COMBO_WINDOW_SEC = 0.22;
 export const REVIVE_INVULN_SEC = 1.5;
+
+export const STAGE_INTRO_FULL_SEC = 2.15;
+export const STAGE_INTRO_EXPRESS_SEC = 0.50;
+export const PLATING_OUTRO_FULL_SEC = 2.15;
+export const PLATING_OUTRO_EMPTY_SEC = 1.00;
+export const MAX_PLATED_PIECES = 22;
+
+const MAX_RUN_SLICED_BUFFER = 240;
+const PLATING_DROP_CUE_TIMES = [0.22, 0.40, 0.58, 0.76] as const;
+const PLATING_SAUCE_CUE_TIME = 0.90;
+
+interface MoundSlot {
+  x: number;
+  y: number;
+  layer: 0 | 1 | 2;
+  baseRot: number;
+  scale: number;
+}
+
+// Pre-computed 3-tier elliptical mound slots sized for Piring Ayam Jago basin (356x250 at scale 1.0)
+// Ordered center-outward within Layer 0 so even 1-4 slice Hemat runs sit dead-center under the sauce!
+const MOUND_SLOTS: readonly MoundSlot[] = [
+  // Layer 0 (center-outward base ellipse resting on porcelain basin)
+  { x: -18, y: 18, layer: 0, baseRot: -0.18, scale: 1.02 },
+  { x: 20, y: 16, layer: 0, baseRot: 0.16, scale: 1.02 },
+  { x: -42, y: 6, layer: 0, baseRot: -0.34, scale: 0.98 },
+  { x: 42, y: 4, layer: 0, baseRot: 0.30, scale: 0.98 },
+  { x: 0, y: -2, layer: 0, baseRot: 0.08, scale: 0.96 },
+  { x: -24, y: -12, layer: 0, baseRot: 0.22, scale: 0.94 },
+  { x: 22, y: -13, layer: 0, baseRot: -0.24, scale: 0.94 },
+  { x: -68, y: 14, layer: 0, baseRot: -0.45, scale: 0.94 },
+  { x: 68, y: 10, layer: 0, baseRot: 0.46, scale: 0.92 },
+  { x: 0, y: 29, layer: 0, baseRot: -0.10, scale: 0.96 },
+  // Layer 1 (mid tier stacking upward)
+  { x: -50, y: -16, layer: 1, baseRot: -0.28, scale: 0.92 },
+  { x: -22, y: -2, layer: 1, baseRot: 0.24, scale: 0.94 },
+  { x: 8, y: 2, layer: 1, baseRot: -0.16, scale: 0.95 },
+  { x: 38, y: -5, layer: 1, baseRot: 0.36, scale: 0.92 },
+  { x: 26, y: -24, layer: 1, baseRot: -0.3, scale: 0.88 },
+  { x: -24, y: -28, layer: 1, baseRot: 0.32, scale: 0.88 },
+  { x: 2, y: -22, layer: 1, baseRot: 0.08, scale: 0.92 },
+  // Layer 2 (hero crown mound)
+  { x: -26, y: -38, layer: 2, baseRot: -0.22, scale: 0.88 },
+  { x: 20, y: -39, layer: 2, baseRot: 0.26, scale: 0.88 },
+  { x: -4, y: -34, layer: 2, baseRot: -0.06, scale: 0.9 },
+  { x: -10, y: -50, layer: 2, baseRot: 0.18, scale: 0.84 },
+  { x: 8, y: -53, layer: 2, baseRot: -0.14, scale: 0.85 },
+];
 
 export function getComboTier(count: number): ComboTier {
   if (count >= 7) return 'gaskeun';
@@ -159,11 +241,23 @@ export class GameEngine {
   public runBonusCoins = 0;
   public runCoinsEarned = 0;
   public runSlicedCount = 0;
+  public runSlicedItems: SliceableEntityId[] = [];
   public doubleCoinsClaimed = false;
   public isNewBest = false;
   public lastRank: RankId = 'pemula';
   public gameOverReason: 'lives' | 'bomb' | 'time' = 'lives';
   private runFinalized = false;
+
+  public stageIntroTimer = 0;
+  public stageIntroDuration = STAGE_INTRO_FULL_SEC;
+  public stageIntroExpress = false;
+  public lastIntroBoard: BoardId | null = null;
+
+  public platingTimer = 0;
+  public platingDuration = PLATING_OUTRO_FULL_SEC;
+  public plating: PlatingState | null = null;
+  private platingDropCueIdx = 0;
+  private platingSauceCueEmitted = false;
 
   public entities: ActiveEntity[] = [];
   public titleFloaters: TitleFloater[] = [];
@@ -270,9 +364,8 @@ export class GameEngine {
     return mode === 'arcade' ? this.save.bestArcade : this.save.bestClassic;
   }
 
-  public startRun(mode: GameMode): void {
+  public startRun(mode: GameMode, options?: StartRunOptions): void {
     this.mode = mode;
-    this.screen = 'PLAYING';
     this.score = 0;
     this.lives = CLASSIC_START_LIVES;
     this.timeRemaining = ARCADE_DURATION_SEC;
@@ -286,19 +379,64 @@ export class GameEngine {
     this.runBonusCoins = 0;
     this.runCoinsEarned = 0;
     this.runSlicedCount = 0;
+    this.runSlicedItems = [];
     this.doubleCoinsClaimed = false;
     this.isNewBest = false;
     this.lastRank = 'pemula';
     this.gameOverReason = mode === 'arcade' ? 'time' : 'lives';
     this.runFinalized = false;
+    this.platingTimer = 0;
+    this.platingDuration = PLATING_OUTRO_FULL_SEC;
+    this.plating = null;
+    this.platingDropCueIdx = 0;
+    this.platingSauceCueEmitted = false;
     this.entities = [];
     this.pendingSpawns = [];
     this.waveCooldown = 0.25;
     this.frenzyBurstCooldown = 0.55;
     this.events = [];
 
+    if (options?.skipIntro) {
+      this.screen = 'PLAYING';
+      this.lastIntroBoard = this.save.equippedBoard;
+      this.spawnOpeningWave();
+      return;
+    }
+
+    const isExpress = Boolean(
+      options?.isReplay && this.lastIntroBoard === this.save.equippedBoard,
+    );
+    this.stageIntroExpress = isExpress;
+    this.stageIntroDuration = isExpress ? STAGE_INTRO_EXPRESS_SEC : STAGE_INTRO_FULL_SEC;
+    this.stageIntroTimer = 0;
+    this.lastIntroBoard = this.save.equippedBoard;
+    this.screen = 'STAGE_INTRO';
+    this.events.push({
+      type: 'stage_intro_start',
+      boardId: this.save.equippedBoard,
+      express: isExpress,
+    });
+  }
+
+  public skipStageIntro(): void {
+    if (this.screen === 'STAGE_INTRO') {
+      this.beginPlayingFromIntro();
+    }
+  }
+
+  private beginPlayingFromIntro(): void {
+    this.stageIntroTimer = this.stageIntroDuration;
+    this.screen = 'PLAYING';
+    this.spawnOpeningWave();
+    this.events.push({
+      type: 'stage_intro_complete',
+      boardId: this.save.equippedBoard,
+    });
+  }
+
+  private spawnOpeningWave(): void {
     // Immediately launch an inviting opening volley
-    const opener = generateWave(mode, 0, false, this.rng);
+    const opener = generateWave(this.mode, 0, false, this.rng);
     // Keep opening wave friendly (no hazards on very first second)
     const friendly = opener.filter((item) => !getEntityDef(item.entityId).isHazard);
     if (friendly.length === 0) {
@@ -319,7 +457,7 @@ export class GameEngine {
         this.pendingSpawns.push({ ...friendly[i], timer: friendly[i].delay });
       }
     }
-    this.waveCooldown = mode === 'arcade' ? 1.45 : 1.75;
+    this.waveCooldown = this.mode === 'arcade' ? 1.45 : 1.75;
   }
 
   public pause(): void {
@@ -341,12 +479,21 @@ export class GameEngine {
     this.reviveTimer = 0;
     this.comboCount = 0;
     this.comboWindowTimer = 0;
+    this.plating = null;
+    this.platingTimer = 0;
+    this.stageIntroTimer = 0;
     this.screen = 'TITLE';
   }
 
   public openShop(fromScreen?: GameScreen): void {
     this.previousScreenBeforeShop = fromScreen ?? (this.screen === 'SHOP' ? 'TITLE' : this.screen);
-    if (this.previousScreenBeforeShop === 'PLAYING' || this.previousScreenBeforeShop === 'PAUSED' || this.previousScreenBeforeShop === 'REVIVE_PROMPT') {
+    if (
+      this.previousScreenBeforeShop === 'PLAYING' ||
+      this.previousScreenBeforeShop === 'PAUSED' ||
+      this.previousScreenBeforeShop === 'REVIVE_PROMPT' ||
+      this.previousScreenBeforeShop === 'STAGE_INTRO' ||
+      this.previousScreenBeforeShop === 'PLATING_OUTRO'
+    ) {
       this.previousScreenBeforeShop = 'TITLE';
     }
     this.screen = 'SHOP';
@@ -422,6 +569,36 @@ export class GameEngine {
         const f = this.titleFloaters[i];
         f.y = f.baseY + Math.sin(this.animClock * f.speed + f.phase) * f.ampY;
         f.rotation += f.spin * dt;
+      }
+      return;
+    }
+
+    if (this.screen === 'STAGE_INTRO') {
+      this.stageIntroTimer += dt;
+      if (this.stageIntroTimer >= this.stageIntroDuration) {
+        this.beginPlayingFromIntro();
+      }
+      return;
+    }
+
+    if (this.screen === 'PLATING_OUTRO') {
+      this.platingTimer += dt;
+      const tier = this.plating?.tier ?? 'empty';
+      if (tier !== 'empty') {
+        while (
+          this.platingDropCueIdx < PLATING_DROP_CUE_TIMES.length &&
+          this.platingTimer >= PLATING_DROP_CUE_TIMES[this.platingDropCueIdx]
+        ) {
+          this.platingDropCueIdx += 1;
+          this.events.push({ type: 'plating_drop' });
+        }
+        if (!this.platingSauceCueEmitted && this.platingTimer >= PLATING_SAUCE_CUE_TIME) {
+          this.platingSauceCueEmitted = true;
+          this.events.push({ type: 'plating_sauce_pour' });
+        }
+      }
+      if (this.platingTimer >= this.platingDuration) {
+        this.completePlatingOutro();
       }
       return;
     }
@@ -643,6 +820,9 @@ export class GameEngine {
       this.score += pts;
       this.runBonusCoins += coins;
       this.runSlicedCount += 1;
+      if (this.runSlicedItems.length < MAX_RUN_SLICED_BUFFER) {
+        this.runSlicedItems.push(e.entityId);
+      }
 
       if (e.entityId === 'batagor_emas') {
         e.hitCooldown = GOLDEN_HIT_COOLDOWN_SEC;
@@ -846,7 +1026,6 @@ export class GameEngine {
     this.comboCount = 0;
     this.comboWindowTimer = 0;
     this.frenzyTimer = 0;
-    this.screen = 'GAME_OVER';
 
     const prevBest = this.getBestForMode(this.mode);
     if (this.score > prevBest) {
@@ -865,7 +1044,36 @@ export class GameEngine {
     this.save.totalSliced += this.runSlicedCount;
     this.lastRank = getRankForScore(this.score, this.mode);
 
+    // Persist immediately so coins & high scores are never lost if closed mid-outro
     this.events.push({ type: 'save_dirty' });
+
+    // Clear active gameplay entities and stage the Piring Ayam Jago plating outro
+    this.entities = [];
+    this.pendingSpawns = [];
+    this.plating = this.buildPlatingState(reason);
+    this.platingTimer = 0;
+    this.platingDuration =
+      this.plating.tier === 'empty' ? PLATING_OUTRO_EMPTY_SEC : PLATING_OUTRO_FULL_SEC;
+    this.platingDropCueIdx = 0;
+    this.platingSauceCueEmitted = false;
+    this.screen = 'PLATING_OUTRO';
+    this.events.push({
+      type: 'plating_start',
+      tier: this.plating.tier,
+      count: this.plating.totalSliced,
+    });
+  }
+
+  public skipPlatingOutro(): void {
+    if (this.screen === 'PLATING_OUTRO') {
+      this.platingTimer = this.platingDuration;
+      this.completePlatingOutro();
+    }
+  }
+
+  private completePlatingOutro(): void {
+    this.platingTimer = this.platingDuration;
+    this.screen = 'GAME_OVER';
     this.events.push({
       type: 'game_over',
       mode: this.mode,
@@ -875,6 +1083,88 @@ export class GameEngine {
       rank: this.lastRank,
       coinsEarned: this.runCoinsEarned,
     });
+  }
+
+  private buildPlatingState(reason: 'lives' | 'bomb' | 'time'): PlatingState {
+    const totalSliced = this.runSlicedCount;
+    const endedByBomb = reason === 'bomb';
+    const hasLime = this.runSlicedItems.includes('jeruk_limau');
+    const hasGolden = this.runSlicedItems.includes('batagor_emas');
+    const seed = ((this.score * 31 + totalSliced * 17 + Math.floor(this.elapsedSec * 13)) % 997) + 1;
+
+    if (totalSliced <= 0) {
+      return {
+        pieces: [],
+        tier: 'empty',
+        totalSliced: 0,
+        hasLime: false,
+        hasGolden: false,
+        endedByBomb,
+        seed,
+      };
+    }
+
+    let tier: PortionTier = 'hemat';
+    let visualCount = Math.min(8, Math.max(totalSliced, Math.min(4, totalSliced * 2)));
+    if (totalSliced >= 50) {
+      tier = 'juragan';
+      visualCount = MAX_PLATED_PIECES;
+    } else if (totalSliced >= 15) {
+      tier = 'spesial';
+      visualCount = 14;
+    }
+
+    // Back-to-front ordering: lower layer first, then further back (smaller targetY) first
+    const chosenSlots = MOUND_SLOTS.slice(0, Math.min(visualCount, MOUND_SLOTS.length)).sort(
+      (a, b) => a.layer - b.layer || a.y - b.y,
+    );
+
+    const sourceItems =
+      this.runSlicedItems.length > 0 ? this.runSlicedItems : (['batagor_tahu'] as SliceableEntityId[]);
+    const pieces: PlatedPiece[] = [];
+    const spanSec = 0.66; // dropDelays spread across [0.12s .. 0.78s]
+
+    for (let i = 0; i < chosenSlots.length; i += 1) {
+      const slot = chosenSlots[i];
+      const srcIdx =
+        chosenSlots.length === 1
+          ? 0
+          : Math.min(
+              sourceItems.length - 1,
+              Math.floor((i * sourceItems.length) / chosenSlots.length),
+            );
+      const jitterHash = Math.sin(seed * 1.13 + i * 7.31);
+      const jitterX = jitterHash * 4.5;
+      const jitterY = Math.cos(seed * 0.87 + i * 5.19) * 3.0;
+      const rotJitter = Math.sin(seed * 2.1 + i * 4.7) * 0.22;
+      const dropDelay =
+        chosenSlots.length === 1
+          ? 0.12
+          : 0.12 + (i / (chosenSlots.length - 1)) * spanSec;
+
+      pieces.push({
+        entityId: sourceItems[srcIdx],
+        side: i % 2 === 0 ? 'left' : 'right',
+        targetX: slot.x + jitterX,
+        targetY: slot.y + jitterY,
+        rotation: slot.baseRot + rotJitter,
+        scale: slot.scale,
+        dropDelay,
+        dropDuration: 0.24,
+        startOffsetX: Math.sin(seed + i * 2.9) * 28,
+        layer: slot.layer,
+      });
+    }
+
+    return {
+      pieces,
+      tier,
+      totalSliced,
+      hasLime,
+      hasGolden,
+      endedByBomb,
+      seed,
+    };
   }
 
   public claimDoubleCoins(): number {

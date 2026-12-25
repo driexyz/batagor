@@ -5,9 +5,11 @@ export type GameMode = 'classic' | 'arcade';
 
 export type GameScreen =
   | 'TITLE'
+  | 'STAGE_INTRO'
   | 'PLAYING'
   | 'PAUSED'
   | 'REVIVE_PROMPT'
+  | 'PLATING_OUTRO'
   | 'GAME_OVER'
   | 'SHOP';
 
@@ -42,7 +44,8 @@ export type BladeId =
 export type BoardId =
   | 'gerobak_klasik'
   | 'braga_night'
-  | 'alunalun_festival';
+  | 'alunalun_festival'
+  | 'gedung_sate';
 
 export type AudioId =
   | 'swipe_1'
@@ -57,6 +60,9 @@ export type AudioId =
   | 'ui_tap'
   | 'ui_unlock'
   | 'game_over'
+  | 'stage_intro'
+  | 'plate_drop'
+  | 'sauce_pour'
   | 'bgm_gerobak';
 
 export type RevisitRewardScene = 'REVISIT_EDUCATION' | 'ADD_TO_DESKTOP';
@@ -209,6 +215,12 @@ export interface AssetManifest {
   sprites: Record<EntityId, string>;
   halves: Record<SliceableEntityId, { left: string; right: string }>;
   boards: Record<BoardId, string>;
+  landmarks: Record<BoardId, string>;
+  props: {
+    plate: string;
+    sauceBowl: string;
+    limeSlice: string;
+  };
   icons: {
     koin: string;
     revisitReward180: string;

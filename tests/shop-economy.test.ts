@@ -16,7 +16,7 @@ function createMemoryStorage() {
 }
 
 function finishClassicRunWithScore(engine: GameEngine): void {
-  // Drop 3 core snacks to finalize the run
+  // Drop 3 core snacks to finalize the run and advance past plating outro
   for (let i = 0; i < 3; i += 1) {
     engine.spawnEntityForTest({
       entityId: 'batagor_tahu',
@@ -28,13 +28,14 @@ function finishClassicRunWithScore(engine: GameEngine): void {
     });
     engine.step(0.016);
   }
+  engine.skipPlatingOutro();
 }
 
 describe('Koin Kacang earnings and persistence', () => {
   it('calculates runCoinsEarned as floor(score / 4) + bonusCoins and persists across save/load round-trip', () => {
     const storage = createMemoryStorage();
     const engine = new GameEngine(createDefaultSave('en'), () => 0.5);
-    engine.startRun('classic');
+    engine.startRun('classic', { skipIntro: true });
 
     // Put jeruk_limau at index 0 so reverse loop in sliceSegment hits it last (no same-swipe frenzy doubling on the other 3)
     engine.spawnEntityForTest({ entityId: 'jeruk_limau', x: 400, y: 300 }); // 2 pts, 1 coin
@@ -123,7 +124,7 @@ describe('claimDoubleCoins single-claim guard', () => {
     const engine = new GameEngine(createDefaultSave('en'), () => 0.5);
     expect(engine.claimDoubleCoins()).toBe(0); // TITLE
 
-    engine.startRun('classic');
+    engine.startRun('classic', { skipIntro: true });
     engine.score = 20;
     engine.runBonusCoins = 3;
     expect(engine.claimDoubleCoins()).toBe(0); // PLAYING
@@ -146,7 +147,7 @@ describe('claimDoubleCoins single-claim guard', () => {
     expect(engine.drainEvents()).toHaveLength(0);
 
     // Next run resets the guard
-    engine.startRun('classic');
+    engine.startRun('classic', { skipIntro: true });
     expect(engine.doubleCoinsClaimed).toBe(false);
   });
 });
@@ -195,7 +196,7 @@ describe('Warung Shop blades, boards, and free ad coins', () => {
     expect(engine.save.unlockedBlades).toHaveLength(4);
   });
 
-  it('handles buying, insufficient coins, and equipping for all boards', () => {
+  it('handles buying, insufficient coins, and equipping for all 4 boards including Gedung Sate', () => {
     const engine = new GameEngine(createDefaultSave('en'));
     expect(engine.save.unlockedBoards).toEqual(['gerobak_klasik']);
     expect(engine.save.equippedBoard).toBe('gerobak_klasik');
@@ -205,9 +206,12 @@ describe('Warung Shop blades, boards, and free ad coins', () => {
       id: 'braga_night',
     });
 
-    const totalBoardPrice = BOARD_DEFS.braga_night.price + BOARD_DEFS.alunalun_festival.price;
-    expect(totalBoardPrice).toBe(700);
-    engine.grantFreeShopCoins(700);
+    const totalBoardPrice =
+      BOARD_DEFS.braga_night.price +
+      BOARD_DEFS.alunalun_festival.price +
+      BOARD_DEFS.gedung_sate.price;
+    expect(totalBoardPrice).toBe(1300);
+    engine.grantFreeShopCoins(1300);
 
     expect(engine.buyOrEquipBoard('braga_night')).toEqual({
       action: 'unlocked',
@@ -219,6 +223,11 @@ describe('Warung Shop blades, boards, and free ad coins', () => {
       id: 'alunalun_festival',
     });
     expect(engine.save.equippedBoard).toBe('alunalun_festival');
+    expect(engine.buyOrEquipBoard('gedung_sate')).toEqual({
+      action: 'unlocked',
+      id: 'gedung_sate',
+    });
+    expect(engine.save.equippedBoard).toBe('gedung_sate');
     expect(engine.save.coins).toBe(0);
 
     expect(engine.buyOrEquipBoard('gerobak_klasik')).toEqual({
@@ -226,7 +235,7 @@ describe('Warung Shop blades, boards, and free ad coins', () => {
       id: 'gerobak_klasik',
     });
     expect(engine.save.equippedBoard).toBe('gerobak_klasik');
-    expect(engine.save.unlockedBoards).toHaveLength(3);
+    expect(engine.save.unlockedBoards).toHaveLength(4);
   });
 
   it('grants free shop coins (default 100) and ignores zero/negative amounts', () => {

@@ -279,12 +279,22 @@ export const BOARD_LIST: readonly BoardDef[] = [
     fallbackBottom: '#14382A',
     plankLineColor: 'rgba(255, 224, 130, 0.18)',
   },
+  {
+    id: 'gedung_sate',
+    price: 600,
+    overlayColor: 'rgba(32, 20, 8, 0.24)',
+    accentColor: '#FFD15C',
+    fallbackTop: '#5E3A1E',
+    fallbackBottom: '#2B180B',
+    plankLineColor: 'rgba(255, 214, 112, 0.16)',
+  },
 ];
 
 export const BOARD_DEFS: Record<BoardId, BoardDef> = {
   gerobak_klasik: BOARD_LIST[0],
   braga_night: BOARD_LIST[1],
   alunalun_festival: BOARD_LIST[2],
+  gedung_sate: BOARD_LIST[3],
 };
 
 export function isSliceableEntity(id: EntityId): id is SliceableEntityId {

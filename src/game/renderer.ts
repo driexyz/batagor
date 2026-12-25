@@ -34,15 +34,24 @@ import {
   CLASSIC_START_LIVES,
   FRENZY_DURATION_SEC,
   REVIVE_WINDOW_SEC,
+  STAGE_INTRO_EXPRESS_SEC,
+  STAGE_INTRO_FULL_SEC,
   type GameEngine,
+  type PlatingState,
 } from './engine';
-import { getStrings, type TranslationBundle } from './i18n';
+import { formatTemplate, getStrings, type TranslationBundle } from './i18n';
 import type { TrailPoint, VfxSystem } from './vfx';
 
 export interface LoadedAssets {
   sprites: Partial<Record<EntityId, PlatformImage>>;
   halves: Partial<Record<SliceableEntityId, { left?: PlatformImage; right?: PlatformImage }>>;
   boards: Partial<Record<BoardId, PlatformImage>>;
+  landmarks: Partial<Record<BoardId, PlatformImage>>;
+  props: {
+    plate?: PlatformImage;
+    sauceBowl?: PlatformImage;
+    limeSlice?: PlatformImage;
+  };
   icons: {
     koin?: PlatformImage;
     revisitReward180?: PlatformImage;
@@ -120,32 +129,57 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(shake.ox, shake.oy);
 
-    this.drawBoardBackground(ctx, engine.save.equippedBoard, assets, t);
+    const isCleanStage =
+      engine.screen === 'STAGE_INTRO' ||
+      engine.screen === 'PLATING_OUTRO' ||
+      engine.screen === 'GAME_OVER';
 
-    // Directional bumbu kacang / kecap manis / lime / chili splatters stuck to board
-    this.drawSplatters(ctx, vfx);
-
-    if (engine.screen === 'TITLE') {
-      this.drawTitleFloaters(ctx, engine, assets);
+    if (engine.screen === 'STAGE_INTRO') {
+      // Smooth camera dive settle on the underlying cutting board
+      const diveZoom = engine.stageIntroExpress
+        ? 1.08 - 0.08 * Math.min(1, engine.stageIntroTimer / Math.max(0.01, engine.stageIntroDuration))
+        : 1.12 -
+          0.12 *
+            Math.max(
+              0,
+              Math.min(1, (engine.stageIntroTimer - 1.10) / 0.72),
+            );
+      ctx.save();
+      ctx.translate(LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.5);
+      ctx.scale(diveZoom, diveZoom);
+      ctx.translate(-LOGICAL_WIDTH * 0.5, -LOGICAL_HEIGHT * 0.5);
+      this.drawBoardBackground(ctx, engine.save.equippedBoard, assets, t);
+      ctx.restore();
     } else {
-      // Imminent launch anticipation telegraphs along bottom/side margins
-      if (engine.screen === 'PLAYING') {
-        this.drawTelegraphs(ctx, engine, t);
+      this.drawBoardBackground(ctx, engine.save.equippedBoard, assets, t);
+    }
+
+    if (!isCleanStage) {
+      // Directional bumbu kacang / kecap manis / lime / chili splatters stuck to board
+      this.drawSplatters(ctx, vfx);
+
+      if (engine.screen === 'TITLE') {
+        this.drawTitleFloaters(ctx, engine, assets);
+      } else {
+        // Imminent launch anticipation telegraphs along bottom/side margins
+        if (engine.screen === 'PLAYING') {
+          this.drawTelegraphs(ctx, engine, t);
+        }
+        // Shockwave rings
+        this.drawRings(ctx, vfx);
+        // Flying sliced halves behind active whole snacks
+        this.drawFlyingHalves(ctx, vfx, assets);
+        // Active entities in flight
+        this.drawActiveEntities(ctx, engine, assets, strings, t);
+        // Crisp severance flash streaks
+        this.drawSlashFlashes(ctx, vfx);
+        // Sparks, crumbs, smoke
+        this.drawParticles(ctx, vfx);
+        // Tapered crescent blade trail
+        this.drawBladeTrail(ctx, vfx.trail, engine.save.equippedBlade, t);
+        // Floating score popups & Sundanese combo banners
+        this.drawCallouts(ctx, vfx);
       }
-      // Shockwave rings
-      this.drawRings(ctx, vfx);
-      // Flying sliced halves behind active whole snacks
-      this.drawFlyingHalves(ctx, vfx, assets);
-      // Active entities in flight
-      this.drawActiveEntities(ctx, engine, assets, strings, t);
-      // Crisp severance flash streaks
-      this.drawSlashFlashes(ctx, vfx);
-      // Sparks, crumbs, smoke
-      this.drawParticles(ctx, vfx);
-      // Tapered crescent blade trail
-      this.drawBladeTrail(ctx, vfx.trail, engine.save.equippedBlade, t);
-      // Floating score popups & Sundanese combo banners
-      this.drawCallouts(ctx, vfx);
     }
 
     ctx.restore(); // end shake transform
@@ -180,6 +214,9 @@ export class GameRenderer {
         this.drawParticles(ctx, vfx);
         this.drawBladeTrail(ctx, vfx.trail, engine.save.equippedBlade, t);
         break;
+      case 'STAGE_INTRO':
+        this.drawStageIntro(ctx, engine, assets, strings, safeTop, safeBottom, t);
+        break;
       case 'PLAYING':
         this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, pressedId, safeTop, capsuleRight, capsuleBottom, t, hasCapsule);
         break;
@@ -190,6 +227,9 @@ export class GameRenderer {
       case 'REVIVE_PROMPT':
         this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t, hasCapsule);
         this.drawReviveModal(ctx, engine, assets, strings, registry, pressedId, options.adBusy, t, modalScale);
+        break;
+      case 'PLATING_OUTRO':
+        this.drawPlatingOutro(ctx, engine, assets, strings, safeTop, safeBottom, t);
         break;
       case 'GAME_OVER':
         this.drawGameOverModal(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, options.adBusy, t, screenAge, modalScale);
@@ -1768,6 +1808,774 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  private drawWrappedText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    cx: number,
+    startY: number,
+    maxWidth: number,
+    lineHeight: number,
+    font: string,
+    fill: string,
+    stroke: string,
+    strokeWidth: number,
+  ): number {
+    ctx.save();
+    ctx.font = font;
+    const words = text.split(/\s+/);
+    const lines: string[] = [];
+    let current = '';
+    for (let i = 0; i < words.length; i += 1) {
+      const candidate = current ? `${current} ${words[i]}` : words[i];
+      if (ctx.measureText(candidate).width <= maxWidth || !current) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = words[i];
+      }
+    }
+    if (current) lines.push(current);
+    ctx.restore();
+
+    for (let i = 0; i < lines.length; i += 1) {
+      drawOutlinedText(ctx, lines[i], cx, startY + i * lineHeight, font, fill, stroke, strokeWidth);
+    }
+    return lines.length;
+  }
+
+  private drawStageIntro(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    assets: LoadedAssets,
+    s: TranslationBundle,
+    safeTop: number,
+    safeBottom: number,
+    t: number,
+  ): void {
+    const boardId = engine.save.equippedBoard;
+    const elapsed = engine.stageIntroTimer;
+    const dur = Math.max(0.01, engine.stageIntroExpress ? STAGE_INTRO_EXPRESS_SEC : STAGE_INTRO_FULL_SEC);
+
+    if (!engine.stageIntroExpress) {
+      // Phase 1 (0..1.15s): Postcard landmark + Ken Burns pan + vintage Bandung nameplate
+      // Phase 2 (1.15..1.78s): Camera tilt-down dive upward reveal into cutting board
+      const diveT = Math.max(0, Math.min(1, (elapsed - 1.12) / 0.66));
+      const diveEase = diveT * diveT * (3 - 2 * diveT);
+      const postcardAlpha = 1 - Math.max(0, Math.min(1, (diveT - 0.12) / 0.88));
+
+      if (postcardAlpha > 0.01) {
+        const kbFrac = Math.min(1, elapsed / 1.45);
+        const kbScale = 1.04 + kbFrac * 0.09 + diveEase * 0.14;
+        const kbPanX = Math.sin(kbFrac * Math.PI) * -10;
+        const kbPanY = -diveEase * 320;
+
+        ctx.save();
+        ctx.globalAlpha = postcardAlpha;
+        ctx.translate(LOGICAL_WIDTH * 0.5 + kbPanX, LOGICAL_HEIGHT * 0.5 + kbPanY);
+        ctx.scale(kbScale, kbScale);
+        ctx.translate(-LOGICAL_WIDTH * 0.5, -LOGICAL_HEIGHT * 0.5);
+
+        const landmarkImg = assets.landmarks[boardId];
+        if (isImageReady(landmarkImg)) {
+          const sc = Math.max(LOGICAL_WIDTH / landmarkImg.width, LOGICAL_HEIGHT / landmarkImg.height);
+          const dw = landmarkImg.width * sc;
+          const dh = landmarkImg.height * sc;
+          ctx.drawImage(
+            landmarkImg as unknown as CanvasImageSource,
+            (LOGICAL_WIDTH - dw) * 0.5,
+            (LOGICAL_HEIGHT - dh) * 0.5,
+            dw,
+            dh,
+          );
+        } else {
+          const def = getBoardDef(boardId);
+          const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+          grad.addColorStop(0, def.fallbackTop);
+          grad.addColorStop(1, def.fallbackBottom);
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        }
+        ctx.restore();
+
+        // Warm cinematic top/bottom vignette over postcard
+        ctx.save();
+        ctx.globalAlpha = postcardAlpha;
+        const topVig = ctx.createLinearGradient(0, 0, 0, 210);
+        topVig.addColorStop(0, 'rgba(20, 10, 4, 0.65)');
+        topVig.addColorStop(1, 'rgba(20, 10, 4, 0)');
+        ctx.fillStyle = topVig;
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, 210);
+
+        const botVig = ctx.createLinearGradient(0, LOGICAL_HEIGHT - 340, 0, LOGICAL_HEIGHT);
+        botVig.addColorStop(0, 'rgba(20, 10, 4, 0)');
+        botVig.addColorStop(0.55, 'rgba(20, 10, 4, 0.72)');
+        botVig.addColorStop(1, 'rgba(18, 9, 4, 0.90)');
+        ctx.fillStyle = botVig;
+        ctx.fillRect(0, LOGICAL_HEIGHT - 340, LOGICAL_WIDTH, 340);
+
+        // Top Bandung location ribbon
+        const locW = 246;
+        const locX = (LOGICAL_WIDTH - locW) * 0.5;
+        const locY = safeTop + 26 - diveEase * 48;
+        drawRoundedRect(ctx, locX, locY, locW, 32, 16, 'rgba(34, 16, 6, 0.84)', '#F5C451', 2);
+        drawOutlinedText(
+          ctx,
+          `✦  ${s.introLocationBadge}  ✦`,
+          LOGICAL_WIDTH * 0.5,
+          locY + 17,
+          `800 12px ${FONT_FAMILY}`,
+          '#FFE48A',
+          '#1E0B02',
+          2,
+        );
+
+        // Vintage Bandung wooden/gold nameplate sliding up cleanly
+        const plateSlide = Math.min(1, elapsed / 0.34);
+        const plateEase = 1 - Math.pow(1 - plateSlide, 3);
+        const cardW = 456;
+        const cardH = 128;
+        const cardX = (LOGICAL_WIDTH - cardW) * 0.5;
+        const cardY =
+          LOGICAL_HEIGHT - safeBottom - 208 + (1 - plateEase) * 80 + diveEase * 120;
+
+        drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 20, 'rgba(36, 18, 8, 0.92)', '#F6BD45', 3.5);
+        // Inner decorative brass hairline
+        drawRoundedRect(
+          ctx,
+          cardX + 7,
+          cardY + 7,
+          cardW - 14,
+          cardH - 14,
+          14,
+          undefined,
+          'rgba(246, 189, 69, 0.45)',
+          1.5,
+        );
+
+        drawOutlinedText(
+          ctx,
+          s.landmarkTitles[boardId],
+          LOGICAL_WIDTH * 0.5,
+          cardY + 42,
+          `900 28px ${FONT_FAMILY}`,
+          '#FFD65C',
+          '#260E03',
+          5,
+        );
+        this.drawWrappedText(
+          ctx,
+          s.landmarkFacts[boardId],
+          LOGICAL_WIDTH * 0.5,
+          cardY + 76,
+          cardW - 48,
+          20,
+          `700 15px ${FONT_FAMILY}`,
+          '#FFF3DA',
+          '#1E0B02',
+          2,
+        );
+        ctx.restore();
+      }
+
+      // Golden sunlight sweep right across the dive seam
+      if (elapsed >= 1.08 && elapsed <= 1.78) {
+        const sw = Math.sin(((elapsed - 1.08) / 0.70) * Math.PI);
+        ctx.save();
+        ctx.globalAlpha = sw * 0.28;
+        ctx.fillStyle = '#FFE499';
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        ctx.restore();
+      }
+    }
+
+    // Punchy READY? SLICE! / SIAP? GASKEUN! callout
+    const calloutStart = engine.stageIntroExpress ? 0.02 : 1.66;
+    if (elapsed >= calloutStart) {
+      const p = Math.min(1, (elapsed - calloutStart) / Math.max(0.18, dur - calloutStart));
+      const pop =
+        p < 0.35
+          ? 0.55 + (p / 0.35) * 0.60
+          : p < 0.6
+            ? 1.15 - ((p - 0.35) / 0.25) * 0.15
+            : 1.0;
+      const alpha = p > 0.85 ? (1 - p) / 0.15 : 1;
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.translate(LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.48);
+
+      // Soft warm golden radial burst
+      const burstGrad = ctx.createRadialGradient(0, 0, 18, 0, 0, 190 * pop);
+      burstGrad.addColorStop(0, 'rgba(255, 218, 86, 0.52)');
+      burstGrad.addColorStop(1, 'rgba(255, 160, 40, 0)');
+      ctx.fillStyle = burstGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 190 * pop, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.scale(pop, pop);
+      drawOutlinedText(
+        ctx,
+        s.introReadyCallout,
+        0,
+        0,
+        `900 46px ${FONT_FAMILY}`,
+        '#FFE44D',
+        '#3A1603',
+        10,
+      );
+      ctx.restore();
+    }
+
+    // Subtle tap-to-skip hint pill
+    if (!engine.stageIntroExpress && elapsed > 0.25) {
+      const pulse = 0.62 + Math.sin(t * 5) * 0.18;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      drawRoundedRect(ctx, 180, LOGICAL_HEIGHT - safeBottom - 54, 180, 30, 15, 'rgba(20, 10, 4, 0.68)', 'rgba(255, 224, 138, 0.65)', 1.5);
+      drawOutlinedText(
+        ctx,
+        s.tapToSkipHint,
+        LOGICAL_WIDTH * 0.5,
+        LOGICAL_HEIGHT - safeBottom - 38,
+        `800 11px ${FONT_FAMILY}`,
+        '#FFF2CC',
+        '#140802',
+        2,
+      );
+      ctx.restore();
+    }
+  }
+
+  private drawPorcelainPlateFallback(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    w: number,
+    h: number,
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    // Outer porcelain rim
+    ctx.beginPath();
+    ctx.ellipse(0, 4, w * 0.48, h * 0.44, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#E6E0D6';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#3B1E12';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.ellipse(0, 0, w * 0.46, h * 0.41, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#FAF6EF';
+    ctx.fill();
+    ctx.strokeStyle = '#9E2A2B';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Inner basin rim
+    ctx.beginPath();
+    ctx.ellipse(0, 3, w * 0.31, h * 0.25, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#EEEAE2';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(158, 42, 43, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawPlatedBatagor(
+    ctx: CanvasRenderingContext2D,
+    plating: PlatingState,
+    assets: LoadedAssets,
+    progressSec: number,
+    centerX: number,
+    centerY: number,
+    plateScale: number,
+    animClock: number,
+  ): void {
+    const plateW = 356 * plateScale;
+    const plateH = 250 * plateScale;
+    // Offset plate slightly left when non-empty so Plate + Sauce Bowl + Lime balance around centerX
+    const plateX = plating.tier === 'empty' ? centerX : centerX - 24 * plateScale;
+    const plateY = centerY;
+
+    // 1. Soft grounded drop shadow under Piring Ayam Jago
+    ctx.save();
+    ctx.translate(plateX, plateY + 62 * plateScale);
+    const shGrad = ctx.createRadialGradient(0, 0, 12 * plateScale, 0, 0, plateW * 0.48);
+    shGrad.addColorStop(0, 'rgba(18, 8, 2, 0.56)');
+    shGrad.addColorStop(1, 'rgba(18, 8, 2, 0)');
+    ctx.fillStyle = shGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, plateW * 0.48, 38 * plateScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Piring Ayam Jago porcelain plate
+    const plateImg = assets.props.plate;
+    if (isImageReady(plateImg)) {
+      ctx.drawImage(
+        plateImg as unknown as CanvasImageSource,
+        plateX - plateW * 0.5,
+        plateY - plateH * 0.5,
+        plateW,
+        plateH,
+      );
+    } else {
+      this.drawPorcelainPlateFallback(ctx, plateX, plateY, plateW, plateH);
+    }
+
+    // 3. Empty plate comedic puff edge case
+    if (plating.tier === 'empty') {
+      ctx.save();
+      ctx.translate(plateX, plateY - 12 * plateScale);
+      for (let i = 0; i < 3; i += 1) {
+        const phase = (animClock * 0.7 + i * 0.33) % 1;
+        ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.35;
+        ctx.fillStyle = '#EFE9DF';
+        ctx.beginPath();
+        ctx.arc(
+          (i - 1) * 26 * plateScale + Math.sin(animClock * 2 + i) * 8 * plateScale,
+          -phase * 44 * plateScale,
+          (10 + phase * 14) * plateScale,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // 4. Stacked crispy sliced batagor halves resting cleanly unobstructed in the plate basin
+    for (let i = 0; i < plating.pieces.length; i += 1) {
+      const p = plating.pieces[i];
+      const localT = progressSec - p.dropDelay;
+      if (localT <= 0) continue;
+
+      const fallFrac = Math.min(1, localT / Math.max(0.01, p.dropDuration));
+      const easedFall = fallFrac * fallFrac; // crisp gravity acceleration
+      const sinceLand = Math.max(0, localT - p.dropDuration);
+
+      // Gentle landing bounce squash & stretch
+      let squashX = 1;
+      let squashY = 1;
+      if (fallFrac >= 1 && sinceLand < 0.16) {
+        const b = Math.sin((sinceLand / 0.16) * Math.PI);
+        squashX = 1 + b * 0.16;
+        squashY = 1 - b * 0.14;
+      }
+
+      const drawX =
+        plateX + (p.targetX + p.startOffsetX * (1 - easedFall)) * plateScale;
+      const drawY = plateY + (p.targetY - 230 * (1 - easedFall)) * plateScale;
+      const drawSize = 78 * p.scale * plateScale;
+
+      // Soft contact shadow right below settled piece
+      if (fallFrac > 0.55) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(0.32, (fallFrac - 0.55) * 0.72);
+        ctx.fillStyle = '#2A1205';
+        ctx.beginPath();
+        ctx.ellipse(
+          plateX + p.targetX * plateScale,
+          plateY + (p.targetY + 14) * plateScale,
+          drawSize * 0.34,
+          drawSize * 0.12,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const pair = assets.halves[p.entityId];
+      const halfImg = pair ? (p.side === 'left' ? pair.left : pair.right) : undefined;
+      ctx.save();
+      ctx.translate(drawX, drawY);
+      ctx.rotate(p.rotation + (1 - easedFall) * (p.side === 'left' ? -0.9 : 0.9));
+      ctx.scale(squashX, squashY);
+
+      if (isImageReady(halfImg)) {
+        ctx.drawImage(
+          halfImg as unknown as CanvasImageSource,
+          -drawSize * 0.5,
+          -drawSize * 0.5,
+          drawSize,
+          drawSize,
+        );
+      } else {
+        const def = getEntityDef(p.entityId);
+        ctx.fillStyle = def.fallbackFill;
+        ctx.strokeStyle = '#3B1A08';
+        ctx.lineWidth = 3 * plateScale;
+        ctx.beginPath();
+        ctx.arc(0, 0, drawSize * 0.34, p.side === 'left' ? Math.PI * 0.5 : -Math.PI * 0.5, p.side === 'left' ? Math.PI * 1.5 : Math.PI * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 5. Golden shimmer stars when Batagor Emas sliced or Juragan Mountain achieved
+    if ((plating.hasGolden || plating.tier === 'juragan') && progressSec >= 1.25) {
+      ctx.save();
+      for (let i = 0; i < 4; i += 1) {
+        const sx = plateX + (-54 + i * 36) * plateScale;
+        const sy = plateY + (-42 - (i % 2) * 18) * plateScale;
+        const pulse = 0.45 + 0.55 * Math.abs(Math.sin(animClock * 4.2 + i * 1.4));
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        ctx.translate(sx, sy);
+        ctx.rotate(animClock * 0.8 + i);
+        ctx.fillStyle = '#FFE45C';
+        ctx.strokeStyle = '#7A4300';
+        ctx.lineWidth = 1.2 * plateScale;
+        drawStarPath(ctx, 0, 0, 4, 10 * plateScale * pulse, 3.2 * plateScale * pulse);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // 6. Bomb-death garnish: smoking cabai_bomb plops onto top peak
+    if (plating.endedByBomb && progressSec >= 1.52) {
+      const bp = Math.min(1, (progressSec - 1.52) / 0.22);
+      const bx = plateX + 10 * plateScale;
+      const by = plateY + (-48 - (1 - bp * bp) * 170) * plateScale;
+      const cabaiImg = assets.sprites.cabai_bomb;
+      if (bp > 0.78) {
+        ctx.save();
+        ctx.fillStyle = '#DC2626';
+        const spl = [
+          [-24, -28, 6],
+          [34, -24, 5],
+          [4, -12, 5.5],
+          [28, -42, 4],
+        ];
+        for (let i = 0; i < spl.length; i += 1) {
+          ctx.beginPath();
+          ctx.arc(plateX + spl[i][0] * plateScale, plateY + spl[i][1] * plateScale, spl[i][2] * plateScale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(-0.28 + Math.sin(animClock * 7) * 0.05);
+      const cs = 62 * plateScale;
+      if (isImageReady(cabaiImg)) {
+        ctx.drawImage(cabaiImg as unknown as CanvasImageSource, -cs * 0.5, -cs * 0.5, cs, cs);
+      }
+      ctx.restore();
+
+      ctx.save();
+      for (let k = 0; k < 2; k += 1) {
+        const sp = (animClock * 0.9 + k * 0.5) % 1;
+        ctx.globalAlpha = (1 - sp) * 0.45;
+        ctx.fillStyle = '#4B4343';
+        ctx.beginPath();
+        ctx.arc(bx + Math.sin(animClock * 3 + k) * 10 * plateScale, by - 26 * plateScale - sp * 36 * plateScale, (6 + sp * 9) * plateScale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 7. Separate ceramic Mangkok Bumbu Kacang + fresh Jeruk Nipis side presentation!
+    this.drawSideSauceBowlAndLime(ctx, plating, assets, progressSec, centerX, centerY, plateScale, animClock);
+
+    // 8. Warm rising steam curls over crispy batagor mound (continuous)
+    if (progressSec >= 1.1) {
+      const steamFade = Math.min(1, (progressSec - 1.1) / 0.45);
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let sIdx = 0; sIdx < 3; sIdx += 1) {
+        const cycle = (animClock * 0.42 + sIdx * 0.33) % 1;
+        const alpha = steamFade * Math.sin(cycle * Math.PI) * 0.30;
+        const baseX = plateX + (-36 + sIdx * 36) * plateScale;
+        const baseY = plateY - 26 * plateScale - cycle * 58 * plateScale;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = '#FFF8EE';
+        ctx.lineWidth = (4.2 - cycle * 1.4) * plateScale;
+        ctx.beginPath();
+        ctx.moveTo(baseX, baseY);
+        ctx.bezierCurveTo(
+          baseX - 9 * plateScale,
+          baseY - 12 * plateScale,
+          baseX + 9 * plateScale,
+          baseY - 26 * plateScale,
+          baseX + Math.sin(animClock * 2.2 + sIdx) * 7 * plateScale,
+          baseY - 36 * plateScale,
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawSideSauceBowlAndLime(
+    ctx: CanvasRenderingContext2D,
+    plating: PlatingState,
+    assets: LoadedAssets,
+    progressSec: number,
+    centerX: number,
+    centerY: number,
+    plateScale: number,
+    animClock: number,
+  ): void {
+    const easeOutBack = (x: number): number => {
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      const t = Math.max(0, Math.min(1, x));
+      return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    };
+
+    // 1. Mangkok Bumbu Kacang dipping bowl slides in smoothly from right (0.90s..1.35s)
+    if (progressSec >= 0.88) {
+      const bowlP = Math.max(0, Math.min(1, (progressSec - 0.88) / 0.44));
+      const slide = easeOutBack(bowlP);
+      const targetX = centerX + 132 * plateScale;
+      const targetY = centerY + 36 * plateScale;
+      const bowlX = targetX + (1 - slide) * 165 * plateScale;
+      const bowlY = targetY;
+      const bowlSize = 124 * plateScale;
+
+      // Grounded shadow beneath ceramic bowl
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, bowlP * 1.4);
+      ctx.translate(bowlX, bowlY + 46 * plateScale);
+      const shGrad = ctx.createRadialGradient(0, 0, 8 * plateScale, 0, 0, bowlSize * 0.48);
+      shGrad.addColorStop(0, 'rgba(18, 8, 2, 0.56)');
+      shGrad.addColorStop(1, 'rgba(18, 8, 2, 0)');
+      ctx.fillStyle = shGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, bowlSize * 0.48, 20 * plateScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const bowlImg = assets.props.sauceBowl;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, bowlP * 2.2);
+      if (isImageReady(bowlImg)) {
+        ctx.drawImage(
+          bowlImg as unknown as CanvasImageSource,
+          bowlX - bowlSize * 0.5,
+          bowlY - bowlSize * 0.5,
+          bowlSize,
+          bowlSize,
+        );
+      } else {
+        // Clean ceramic dipping bowl fallback
+        ctx.translate(bowlX, bowlY);
+        ctx.fillStyle = '#F7F1E5';
+        ctx.strokeStyle = '#3B1E12';
+        ctx.lineWidth = 3 * plateScale;
+        ctx.beginPath();
+        ctx.ellipse(0, 4 * plateScale, bowlSize * 0.44, bowlSize * 0.36, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#B86420';
+        ctx.beginPath();
+        ctx.ellipse(0, -6 * plateScale, bowlSize * 0.36, bowlSize * 0.23, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Gentle warm steam curl rising above the peanut sauce bowl
+      if (bowlP >= 0.9) {
+        const steamFade = Math.min(1, (progressSec - 1.28) / 0.35);
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let k = 0; k < 2; k += 1) {
+          const cycle = (animClock * 0.48 + k * 0.5) % 1;
+          ctx.globalAlpha = steamFade * Math.sin(cycle * Math.PI) * 0.28;
+          const sx = bowlX + (-14 + k * 28) * plateScale;
+          const sy = bowlY - 22 * plateScale - cycle * 40 * plateScale;
+          ctx.strokeStyle = '#FFF8EE';
+          ctx.lineWidth = (3.4 - cycle * 1.1) * plateScale;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.bezierCurveTo(
+            sx - 7 * plateScale,
+            sy - 10 * plateScale,
+            sx + 7 * plateScale,
+            sy - 20 * plateScale,
+            sx + Math.sin(animClock * 2.6 + k) * 5 * plateScale,
+            sy - 28 * plateScale,
+          );
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 2. Fresh halved Jeruk Nipis drops/pops beside the bowl (1.26s..1.66s)
+    if (progressSec >= 1.26) {
+      const limeP = Math.max(0, Math.min(1, (progressSec - 1.26) / 0.36));
+      const pop = easeOutBack(limeP);
+      const limeX = centerX + 66 * plateScale;
+      const limeY = centerY + 76 * plateScale;
+      const limeSize = 74 * plateScale;
+
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, limeP * 1.8);
+      ctx.translate(limeX, limeY + 24 * plateScale);
+      const lsh = ctx.createRadialGradient(0, 0, 5 * plateScale, 0, 0, limeSize * 0.42);
+      lsh.addColorStop(0, 'rgba(18, 8, 2, 0.52)');
+      lsh.addColorStop(1, 'rgba(18, 8, 2, 0)');
+      ctx.fillStyle = lsh;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, limeSize * 0.42, 13 * plateScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const limeImg = assets.props.limeSlice ?? assets.halves.jeruk_limau?.left ?? assets.sprites.jeruk_limau;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, limeP * 2.2);
+      ctx.translate(limeX, limeY);
+      ctx.scale(pop, pop);
+      ctx.rotate(-0.18 + (1 - limeP) * -0.5);
+      if (isImageReady(limeImg)) {
+        ctx.drawImage(
+          limeImg as unknown as CanvasImageSource,
+          -limeSize * 0.5,
+          -limeSize * 0.5,
+          limeSize,
+          limeSize,
+        );
+      } else {
+        ctx.fillStyle = '#6CCF2D';
+        ctx.strokeStyle = '#2B5B10';
+        ctx.lineWidth = 3 * plateScale;
+        ctx.beginPath();
+        ctx.arc(0, 0, limeSize * 0.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Subtle fresh citrus sparkle burst when landing (extra vibrant if player sliced Jeruk Limau!)
+      const sparkFade = progressSec < 1.85 ? 1 - Math.max(0, (progressSec - 1.48) / 0.37) : plating.hasLime ? 0.55 : 0;
+      if (sparkFade > 0.05) {
+        const count = plating.hasLime ? 5 : 3;
+        ctx.save();
+        ctx.fillStyle = '#BEF264';
+        for (let i = 0; i < count; i += 1) {
+          const ang = -Math.PI * 0.85 + (i / Math.max(1, count - 1)) * Math.PI * 1.1;
+          const dist = (30 + Math.min(1, (progressSec - 1.26) / 0.35) * 14) * plateScale;
+          const px = limeX + Math.cos(ang) * dist;
+          const py = limeY + Math.sin(ang) * dist;
+          const twinkle = 0.5 + 0.5 * Math.sin(animClock * 6 + i * 1.7);
+          ctx.globalAlpha = sparkFade * twinkle;
+          ctx.beginPath();
+          ctx.arc(px, py, (plating.hasLime ? 3.8 : 2.8) * plateScale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  private drawPlatingOutro(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    assets: LoadedAssets,
+    s: TranslationBundle,
+    safeTop: number,
+    safeBottom: number,
+    t: number,
+  ): void {
+    this.drawModalBackdrop(ctx, 'rgba(24, 11, 5, 0.62)');
+
+    const plating = engine.plating;
+    if (!plating) return;
+
+    // Warm golden spotlight over serving area
+    const spotGrad = ctx.createRadialGradient(270, 505, 24, 270, 505, 265);
+    spotGrad.addColorStop(0, 'rgba(255, 214, 110, 0.34)');
+    spotGrad.addColorStop(1, 'rgba(255, 160, 40, 0)');
+    ctx.save();
+    ctx.fillStyle = spotGrad;
+    ctx.fillRect(0, 200, LOGICAL_WIDTH, 580);
+    ctx.restore();
+
+    // Top portion ribbon badge
+    const headerTitle =
+      plating.tier === 'empty'
+        ? s.serveEmptyTitle
+        : plating.tier === 'juragan'
+          ? s.portionJuragan
+          : plating.tier === 'spesial'
+            ? s.portionSpesial
+            : s.portionHemat;
+
+    const topY = safeTop + 68;
+    const ribW = 392;
+    const ribX = (LOGICAL_WIDTH - ribW) * 0.5;
+    drawRoundedRect(ctx, ribX, topY, ribW, 84, 22, 'rgba(42, 20, 8, 0.94)', '#F5C14A', 3.5);
+    drawOutlinedText(
+      ctx,
+      headerTitle.toUpperCase(),
+      270,
+      topY + 34,
+      `900 28px ${FONT_FAMILY}`,
+      plating.tier === 'empty' ? '#FF9E9E' : '#FFE05C',
+      '#240D02',
+      5,
+    );
+    const subText =
+      plating.tier === 'empty'
+        ? s.serveEmptySub
+        : formatTemplate(s.platedCountLabel, { n: plating.totalSliced });
+    drawOutlinedText(
+      ctx,
+      subText,
+      270,
+      topY + 64,
+      `800 15px ${FONT_FAMILY}`,
+      '#FFF3DA',
+      '#240D02',
+      2.5,
+    );
+
+    // Full-scale Piring Ayam Jago + Mangkok Bumbu Kacang + Jeruk Nipis ensemble
+    this.drawPlatedBatagor(ctx, plating, assets, engine.platingTimer, 270, 520, 1.0, t);
+
+    // Ending beat callout once dipping bowl & lime settle
+    if (plating.endedByBomb && engine.platingTimer >= 1.56) {
+      drawStampBadge(ctx, s.serveBombTag, 386, 405, 0.16, '#DC2626', 1.05);
+    } else if (plating.tier !== 'empty' && engine.platingTimer >= 1.62) {
+      const p = Math.min(1, (engine.platingTimer - 1.62) / 0.25);
+      const pop = 0.8 + Math.sin(p * Math.PI * 0.7) * 0.25;
+      ctx.save();
+      ctx.translate(270, 696);
+      ctx.scale(pop, pop);
+      drawOutlinedText(ctx, s.serveSubtitle, 0, 0, `900 28px ${FONT_FAMILY}`, '#FFE87A', '#3A1603', 6);
+      ctx.restore();
+    }
+
+    // Subtle tap-to-skip hint
+    const pulse = 0.60 + Math.sin(t * 5) * 0.18;
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    drawRoundedRect(ctx, 180, LOGICAL_HEIGHT - safeBottom - 54, 180, 30, 15, 'rgba(20, 10, 4, 0.68)', 'rgba(255, 224, 138, 0.65)', 1.5);
+    drawOutlinedText(
+      ctx,
+      s.tapToSkipHint,
+      270,
+      LOGICAL_HEIGHT - safeBottom - 38,
+      `800 11px ${FONT_FAMILY}`,
+      '#FFF2CC',
+      '#140802',
+      2,
+    );
+    ctx.restore();
+  }
+
   private drawGameOverModal(
     ctx: CanvasRenderingContext2D,
     engine: GameEngine,
@@ -1782,55 +2590,158 @@ export class GameRenderer {
     screenAge: number,
     modalScale: number,
   ): void {
-    this.drawModalBackdrop(ctx);
+    this.drawModalBackdrop(ctx, 'rgba(22, 10, 5, 0.72)');
     const hasRunCoins = engine.runCoinsEarned > 0;
-    const pw = 448;
-    const ph = hasRunCoins ? 548 : 614;
+    const plating = engine.plating;
+    const isEmpty = !plating || plating.tier === 'empty';
+
+    const pw = 452;
+    const ph = hasRunCoins ? 386 : 448;
+    const totalContentH = 336 + ph;
+    const availH = LOGICAL_HEIGHT - safeTop - safeBottom;
+    const extraGap = Math.max(0, Math.min(48, (availH - totalContentH) * 0.35));
+    const headTop = safeTop + extraGap;
+
+    // 1. Hero celebratory header framing the finished plate
+    const headline = isEmpty ? s.serveEmptyTitle : s.serveHeadline;
+    const headColor =
+      isEmpty || engine.gameOverReason === 'bomb' ? '#FF9A76' : '#FFD645';
+    drawOutlinedText(
+      ctx,
+      headline,
+      270,
+      headTop + 34,
+      `900 34px ${FONT_FAMILY}`,
+      headColor,
+      '#3A1403',
+      8,
+    );
+
+    const subPillText = isEmpty ? s.serveEmptySub : s.serveSubtitle;
+    const subPillW = Math.min(340, Math.max(204, subPillText.length * 10.5 + 36));
+    drawRoundedRect(
+      ctx,
+      270 - subPillW * 0.5,
+      headTop + 58,
+      subPillW,
+      30,
+      15,
+      '#5B2B11',
+      '#FFD43B',
+      2.2,
+    );
+    drawOutlinedText(
+      ctx,
+      subPillText,
+      270,
+      headTop + 74,
+      `800 14px ${FONT_FAMILY}`,
+      '#FFF5D6',
+      '#240D02',
+      2.5,
+    );
+
+    // 2. Warm golden spotlight + completed Piring Ayam Jago showcase
+    const plateCenterY = headTop + 210;
+    const spotGrad = ctx.createRadialGradient(270, plateCenterY, 18, 270, plateCenterY, 175);
+    spotGrad.addColorStop(0, 'rgba(255, 220, 122, 0.36)');
+    spotGrad.addColorStop(1, 'rgba(255, 168, 52, 0)');
+    ctx.save();
+    ctx.fillStyle = spotGrad;
+    ctx.beginPath();
+    ctx.arc(270, plateCenterY, 175, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    if (plating) {
+      this.drawPlatedBatagor(
+        ctx,
+        plating,
+        assets,
+        engine.platingDuration,
+        270,
+        plateCenterY,
+        0.76,
+        t,
+      );
+      if (plating.endedByBomb) {
+        drawStampBadge(ctx, s.serveBombTag, 392, plateCenterY - 62, 0.16, '#DC2626', 0.92);
+      }
+    }
+
+    // 3. Compact lower wooden result card (zero overlap, screenshot-worthy!)
     const px = (LOGICAL_WIDTH - pw) * 0.5;
-    const py = safeTop + Math.max(18, (LOGICAL_HEIGHT - safeTop - safeBottom - ph) * 0.5);
+    const py = headTop + 328;
 
     ctx.save();
     ctx.translate(px + pw * 0.5, py + ph * 0.5);
     ctx.scale(modalScale, modalScale);
     ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
 
-    this.drawWoodPanel(ctx, px, py, pw, ph);
+    this.drawWoodPanel(ctx, px, py, pw, ph, '#C27428', false);
 
-    // Dynamic contextual headline (ORDER UP! / TOO SPICY! / TIME'S UP!)
-    const headline =
-      engine.gameOverReason === 'bomb'
-        ? s.gameOverBomb
-        : engine.gameOverReason === 'time'
-          ? s.gameOverTime
-          : s.gameOverLives;
-    const headColor = engine.gameOverReason === 'bomb' ? '#FF6B57' : '#FFD036';
-    drawOutlinedText(ctx, headline, 270, py + 62, `900 34px ${FONT_FAMILY}`, headColor, '#3A1804', 7);
-
-    // Compact mode pill
-    const modeLabel = engine.mode === 'arcade' ? s.modeArcade : s.modeClassic;
-    drawRoundedRect(ctx, 198, py + 88, 144, 26, 13, '#5B3117', '#FFD43B', 2);
-    drawOutlinedText(ctx, modeLabel, 270, py + 102, `800 12px ${FONT_FAMILY}`, '#FFF3DA', '#260E03', 2);
-
-    // Score card with smooth roll-up animation (0 -> score over 0.45s)
+    // Score + Rank strip
     const rollFrac = Math.min(1, screenAge / 0.45);
     const easedRoll = 1 - Math.pow(1 - rollFrac, 3);
     const shownScore = Math.round(engine.score * easedRoll);
 
-    drawRoundedRect(ctx, px + 30, py + 128, pw - 60, 146, 20, '#F5E0B5', '#9C6B39', 3);
-    drawOutlinedText(ctx, s.finalScoreLabel, 270, py + 154, `800 14px ${FONT_FAMILY}`, '#754721', '#FFF4DA', 0);
-    drawOutlinedText(ctx, String(shownScore), 270, py + 210, `900 64px ${FONT_FAMILY}`, '#3A1804', '#FFFDF5', 5);
+    drawRoundedRect(ctx, px + 24, py + 20, pw - 48, 118, 18, '#F5E0B5', '#9C6B39', 3);
+
+    drawOutlinedText(
+      ctx,
+      s.finalScoreLabel,
+      px + 136,
+      py + 44,
+      `800 13px ${FONT_FAMILY}`,
+      '#754721',
+      '#FFF4DA',
+      0,
+    );
+    drawOutlinedText(
+      ctx,
+      String(shownScore),
+      px + 136,
+      py + 96,
+      `900 58px ${FONT_FAMILY}`,
+      '#3A1804',
+      '#FFFDF5',
+      4.5,
+    );
 
     if (engine.isNewBest) {
-      const bob = Math.sin(t * 7) * 2.5;
-      drawRoundedRect(ctx, px + 24, py + 118 + bob, 122, 28, 14, '#E63946', '#FFD43B', 2.5);
-      drawOutlinedText(ctx, s.newBestBadge, px + 85, py + 133 + bob, `900 12px ${FONT_FAMILY}`, '#FFF5B0', '#4A070C', 2.5);
+      const bob = Math.sin(t * 7) * 2.2;
+      drawRoundedRect(ctx, px + 18, py + 10 + bob, 118, 26, 13, '#E63946', '#FFD43B', 2.2);
+      drawOutlinedText(
+        ctx,
+        s.newBestBadge,
+        px + 77,
+        py + 24 + bob,
+        `900 11px ${FONT_FAMILY}`,
+        '#FFF5B0',
+        '#4A070C',
+        2.2,
+      );
     }
 
-    // Slammed tilted rubber ink-stamp for Rank (slams in right after score roll-up!)
-    const stampDelay = 0.28;
+    // Mode pill on right side above rank stamp
+    const modeLabel = engine.mode === 'arcade' ? s.modeArcade : s.modeClassic;
+    drawRoundedRect(ctx, px + pw - 196, py + 32, 148, 26, 13, '#5B3117', '#FFD43B', 2);
+    drawOutlinedText(
+      ctx,
+      modeLabel,
+      px + pw - 122,
+      py + 46,
+      `800 11px ${FONT_FAMILY}`,
+      '#FFF3DA',
+      '#260E03',
+      2,
+    );
+
+    // Slammed tilted rubber ink-stamp for Rank
+    const stampDelay = 0.24;
     if (screenAge >= stampDelay) {
       const sp = Math.min(1, (screenAge - stampDelay) / 0.16);
-      const stampScale = 1.65 - sp * 0.65;
+      const stampScale = 1.6 - sp * 0.6;
       const rankColor =
         engine.lastRank === 'master'
           ? '#D97706'
@@ -1840,25 +2751,25 @@ export class GameRenderer {
       drawStampBadge(
         ctx,
         getRankTitle(engine.lastRank, s).toUpperCase(),
-        px + pw - 102,
-        py + 236,
-        -0.13,
+        px + pw - 122,
+        py + 94,
+        -0.11,
         rankColor,
-        stampScale,
+        stampScale * 0.92,
       );
     }
 
-    // Koin Earned bar with inline golden 2x AD button (NO dead grey bar!)
-    const koinY = py + 290;
-    const koinW = pw - 60;
-    drawRoundedRect(ctx, px + 30, koinY, koinW, 60, 18, '#EED3A1', '#8C582B', 2.5);
-    this.drawCoinIcon(ctx, px + 60, koinY + 30, 14, assets);
+    // Koin Earned bar with inline golden 2x AD button
+    const koinY = py + 152;
+    const koinW = pw - 48;
+    drawRoundedRect(ctx, px + 24, koinY, koinW, 56, 16, '#EED3A1', '#8C582B', 2.5);
+    this.drawCoinIcon(ctx, px + 54, koinY + 28, 13, assets);
     drawOutlinedText(
       ctx,
       `+${engine.runCoinsEarned} ${s.coinUnit}`,
-      px + 82,
-      koinY + 31,
-      `900 22px ${FONT_FAMILY}`,
+      px + 76,
+      koinY + 29,
+      `900 21px ${FONT_FAMILY}`,
       '#78350F',
       '#FFF9DC',
       2,
@@ -1867,59 +2778,57 @@ export class GameRenderer {
 
     if (hasRunCoins) {
       if (!engine.doubleCoinsClaimed) {
-        const inlineAdRect = { x: px + pw - 156, y: koinY + 8, w: 114, h: 44 };
+        const inlineAdRect = { x: px + pw - 148, y: koinY + 7, w: 112, h: 42 };
         drawButton(ctx, inlineAdRect, adBusy ? '...' : s.doubleCoinsShort, {
           theme: 'gold',
           fontSize: 15,
-          radius: 14,
+          radius: 13,
           pressed: pressedId === 'double_coins',
           disabled: adBusy,
         });
         registry.add('double_coins', inlineAdRect);
       } else {
-        drawRoundedRect(ctx, px + pw - 148, koinY + 13, 102, 34, 17, '#18A85C', '#0B2F1B', 2);
-        drawOutlinedText(ctx, '✓ 2×', px + pw - 97, koinY + 31, `900 15px ${FONT_FAMILY}`, '#FFFFFF', '#0B2F1B', 2);
+        drawRoundedRect(ctx, px + pw - 142, koinY + 12, 102, 32, 16, '#18A85C', '#0B2F1B', 2);
+        drawOutlinedText(ctx, '✓ 2×', px + pw - 91, koinY + 29, `900 15px ${FONT_FAMILY}`, '#FFFFFF', '#0B2F1B', 2);
       }
     }
 
-    // Heroic PLAY AGAIN primary CTA FIRST
-    const bx = px + 30;
-    const bw = pw - 60;
-    const playY = koinY + 76;
-    const playRect = { x: bx, y: playY, w: bw, h: 72 };
+    // Heroic PLAY AGAIN primary CTA
+    const bx = px + 24;
+    const bw = pw - 48;
+    const playY = koinY + 70;
+    const playRect = { x: bx, y: playY, w: bw, h: 68 };
     drawButton(ctx, playRect, s.playAgainButton, {
       theme: 'emerald',
-      fontSize: 24,
+      fontSize: 23,
       pressed: pressedId === 'restart_game',
     });
     registry.add('restart_game', playRect);
 
-    let footerY = playY + 90;
-
-    // When run earned 0 coins, offer vibrant FREE +100 KOIN (AD) instead of a disabled button
+    let footerY = playY + 84;
     if (!hasRunCoins) {
-      const freeRect = { x: bx, y: playY + 88, w: bw, h: 52 };
+      const freeRect = { x: bx, y: playY + 82, w: bw, h: 50 };
       drawButton(ctx, freeRect, adBusy ? '...' : s.shopFreeCoins, {
         theme: 'gold',
-        fontSize: 17,
-        radius: 16,
+        fontSize: 16,
+        radius: 15,
         pressed: pressedId === 'shop_free_coins',
         disabled: adBusy,
       });
       registry.add('shop_free_coins', freeRect);
-      footerY = playY + 156;
+      footerY = playY + 146;
     }
 
-    // Clean 3-column compact footer row: SHARE | SHOP | HOME
+    // Compact 3-column footer row: SHARE | SHOP | HOME
     const footGap = 10;
     const footW = (bw - footGap * 2) / 3;
-    const footH = 54;
+    const footH = 52;
 
     const shareRect = { x: bx, y: footerY, w: footW, h: footH };
     drawButton(ctx, shareRect, s.shareButton, {
       theme: 'cream',
       fontSize: 14,
-      radius: 15,
+      radius: 14,
       pressed: pressedId === 'share_score',
     });
     registry.add('share_score', shareRect);
@@ -1928,7 +2837,7 @@ export class GameRenderer {
     drawButton(ctx, shopRect, s.shopTitle.split(' ')[0], {
       theme: 'wood',
       fontSize: 14,
-      radius: 15,
+      radius: 14,
       pressed: pressedId === 'open_shop',
     });
     registry.add('open_shop', shopRect);
@@ -1937,7 +2846,7 @@ export class GameRenderer {
     drawButton(ctx, homeRect, s.homeButton, {
       theme: 'wood',
       fontSize: 14,
-      radius: 15,
+      radius: 14,
       pressed: pressedId === 'go_home',
     });
     registry.add('go_home', homeRect);
@@ -2129,15 +3038,19 @@ export class GameRenderer {
         registry.add(`blade_${blade.id}`, actRect);
       }
     } else {
-      // 3-Column Full-Height Vertical Poster Showcase revealing the ENTIRE 9:16 Nano Banana board art!
+      // 2x2 Bandung Landmark Postcard Grid (Gerobak Cibadak, Braga, Alun-Alun, Gedung Sate)
+      const cols = 2;
       const gap = 12;
-      const cardW = (pw - 52 - gap * 2) / 3;
-      const cardH = Math.max(360, contentH);
+      const rows = Math.ceil(BOARD_LIST.length / cols);
+      const cardW = (pw - 52 - gap) / cols;
+      const cardH = Math.max(204, (contentH - gap * (rows - 1)) / rows);
 
       for (let i = 0; i < BOARD_LIST.length; i += 1) {
         const board = BOARD_LIST[i];
-        const cx = px + 26 + i * (cardW + gap);
-        const cy = contentTop;
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const cx = px + 26 + col * (cardW + gap);
+        const cy = contentTop + row * (cardH + gap);
 
         const unlocked = engine.save.unlockedBoards.includes(board.id);
         const equipped = engine.save.equippedBoard === board.id;
@@ -2154,15 +3067,14 @@ export class GameRenderer {
           equipped ? 4 : 2.5,
         );
 
-        // Tall 9:16 miniature poster image — shows lanterns, Braga lights, Alun-Alun golden batik!
         const posterX = cx + 8;
         const posterY = cy + 8;
         const posterW = cardW - 16;
-        const posterH = Math.max(200, cardH - 116);
+        const posterH = Math.max(96, cardH - 102);
         ctx.save();
         roundedRectPath(ctx, posterX, posterY, posterW, posterH, 12);
         ctx.clip();
-        const img = assets.boards[board.id];
+        const img = assets.landmarks[board.id] ?? assets.boards[board.id];
         if (isImageReady(img)) {
           const sc = Math.max(posterW / img.width, posterH / img.height);
           ctx.drawImage(
@@ -2182,12 +3094,12 @@ export class GameRenderer {
         ctx.restore();
         drawRoundedRect(ctx, posterX, posterY, posterW, posterH, 12, undefined, '#3A1804', 2);
 
-        // Crisp title + tagline + button below the poster
+        // Crisp title + tagline + action button below the landmark postcard
         drawOutlinedText(
           ctx,
           s.boardNames[board.id],
           cx + cardW * 0.5,
-          posterY + posterH + 22,
+          posterY + posterH + 18,
           `900 15px ${FONT_FAMILY}`,
           '#3A1804',
           '#FFF',
@@ -2197,22 +3109,22 @@ export class GameRenderer {
           ctx,
           s.boardTaglines[board.id],
           cx + cardW * 0.5,
-          posterY + posterH + 40,
+          posterY + posterH + 34,
           `700 10px ${FONT_FAMILY}`,
           '#754721',
           '#FFF',
           0,
         );
 
-        const actRect = { x: cx + 10, y: cy + cardH - 52, w: cardW - 20, h: 42 };
+        const actRect = { x: cx + 12, y: cy + cardH - 46, w: cardW - 24, h: 38 };
         const btnLabel = equipped
           ? `✓ ${s.shopEquipped}`
           : unlocked
             ? s.shopEquip
-            : `${board.price}`;
+            : `${board.price} ${s.coinUnit}`;
         drawButton(ctx, actRect, btnLabel, {
           theme: equipped ? 'emerald' : unlocked ? 'gold' : engine.save.coins >= board.price ? 'wood' : 'slate',
-          fontSize: equipped ? 11 : 13,
+          fontSize: 12,
           radius: 13,
           pressed: pressedId === `board_${board.id}`,
           disabled: !unlocked && engine.save.coins < board.price,

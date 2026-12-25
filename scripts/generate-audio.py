@@ -1140,6 +1140,169 @@ def measure_decoded_stats(mp3_path: str) -> Tuple[float, float, int]:
     return pk_db, r_db, clipped
 
 
+def gen_stage_intro() -> List[float]:
+    """Rising Sundanese angklung triad (D4-G4-A4-D5) with soft bamboo flute swell."""
+    rng = random.Random(1201)
+    dur = 0.78
+    buf = make_buf(dur)
+
+    # Rising welcoming Sundanese pentatonic angklung arpeggio
+    chord_notes = [
+        ("D4", 0.00, 0.34, 0.56),
+        ("G4", 0.11, 0.36, 0.64),
+        ("A4", 0.22, 0.38, 0.70),
+        ("D5", 0.33, 0.44, 0.78),
+    ]
+    for name, start_s, n_dur, vel in chord_notes:
+        mix_into(buf, synth_angklung(NOTES[name], n_dur, rng, shake_rate=13.5, vel=vel, octave_pair=0.58), start_s, gain=0.65)
+
+    # Breathy bamboo suling swell gliding D5 -> E5 -> D5
+    f_dur = 0.64
+    fn = int(SR * f_dur)
+    flute = [0.0] * fn
+    ph = 0.0
+    breath_svf = SVF(1350.0, 2.2)
+    for i in range(fn):
+        t = i / SR
+        u = t / f_dur
+        freq = NOTES["D5"] * (1.0 + 0.008 * math.sin(TWO_PI * 5.2 * t))
+        if u > 0.22 and u < 0.48:
+            freq *= 1.0 + 0.055 * math.sin(math.pi * (u - 0.22) / 0.26)
+        ph += TWO_PI * freq / SR
+        env = math.sin(math.pi * min(1.0, u / 0.24) * 0.5) * math.exp(-max(0.0, u - 0.45) * 3.8)
+        tone = math.sin(ph) * 0.78 + math.sin(ph * 2.0) * 0.14
+        _, bp, _ = breath_svf.process(rng.uniform(-1.0, 1.0))
+        flute[i] = (tone * 0.24 + bp * 0.08) * env
+    apply_edge_fade(flute, fade_in_ms=10.0, fade_out_ms=35.0)
+    mix_into(buf, flute, 0.08, gain=0.72)
+
+    add_bamboo_room(buf, wet=0.22)
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.4)
+    apply_edge_fade(buf, fade_in_ms=3.0, fade_out_ms=28.0)
+    normalize_peak(buf, -1.8)
+    return buf
+
+
+def gen_plate_drop() -> List[float]:
+    """Crisp ceramic warung plate clink + soft crispy batagor thud."""
+    rng = random.Random(1202)
+    dur = 0.19
+    n = int(SR * dur)
+    buf = [0.0] * n
+
+    ph_thud = 0.0
+    ph_c1 = 0.0
+    ph_c2 = 0.0
+    ph_c3 = 0.0
+    svf = SVF(1800.0, 1.1)
+    for i in range(n):
+        t = i / SR
+        # Warm damped thud (260 -> 105 Hz)
+        f_thud = 105.0 + 155.0 * math.exp(-t / 0.022)
+        ph_thud += TWO_PI * f_thud / SR
+        thud = math.sin(ph_thud) * math.exp(-t / 0.036) * 0.58
+
+        # Delicate porcelain ping (2420 Hz + 4080 Hz + 5630 Hz)
+        ph_c1 += TWO_PI * 2420.0 / SR
+        ph_c2 += TWO_PI * 4080.0 / SR
+        ph_c3 += TWO_PI * 5630.0 / SR
+        clink = (
+            math.sin(ph_c1) * math.exp(-t / 0.048) * 0.28
+            + math.sin(ph_c2) * math.exp(-t / 0.030) * 0.16
+            + math.sin(ph_c3) * math.exp(-t / 0.018) * 0.08
+        )
+
+        # Crisp fried crust brush
+        _, bp, _ = svf.process(rng.uniform(-1.0, 1.0))
+        crust = bp * math.exp(-t / 0.015) * 0.26
+
+        buf[i] = thud + clink + crust
+
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.5)
+    apply_edge_fade(buf, fade_in_ms=1.0, fade_out_ms=16.0)
+    normalize_peak(buf, -2.2)
+    return buf
+
+
+def gen_sauce_pour() -> List[float]:
+    """Warm ceramic dipping bowl placement clink + lime pop + warung serving bell chime."""
+    rng = random.Random(1203)
+    dur = 0.72
+    n = int(SR * dur)
+    buf = [0.0] * n
+
+    # 1) Soft wooden-table set-down + crisp porcelain bowl rim clink (at 0.00s)
+    clink_n = int(SR * 0.16)
+    clink = [0.0] * clink_n
+    ph_t = 0.0
+    ph_r1 = 0.0
+    ph_r2 = 0.0
+    ph_r3 = 0.0
+    svf = SVF(1650.0, 1.3)
+    for i in range(clink_n):
+        t = i / SR
+        f_thud = 115.0 + 145.0 * math.exp(-t / 0.020)
+        ph_t += TWO_PI * f_thud / SR
+        thud = math.sin(ph_t) * math.exp(-t / 0.032) * 0.44
+        ph_r1 += TWO_PI * 2680.0 / SR
+        ph_r2 += TWO_PI * 4420.0 / SR
+        ph_r3 += TWO_PI * 6180.0 / SR
+        ping = (
+            math.sin(ph_r1) * math.exp(-t / 0.056) * 0.34
+            + math.sin(ph_r2) * math.exp(-t / 0.034) * 0.20
+            + math.sin(ph_r3) * math.exp(-t / 0.018) * 0.09
+        )
+        _, bp, _ = svf.process(rng.uniform(-1.0, 1.0))
+        clink[i] = thud + ping + bp * math.exp(-t / 0.012) * 0.14
+    apply_edge_fade(clink, fade_in_ms=1.0, fade_out_ms=12.0)
+    mix_into(buf, clink, 0.0, gain=0.92)
+
+    # 2) Subtle bright double porcelain tap (lime wedge landing beside bowl at 0.22s)
+    tap_n = int(SR * 0.10)
+    tap = [0.0] * tap_n
+    ph_l1 = 0.0
+    ph_l2 = 0.0
+    for i in range(tap_n):
+        t = i / SR
+        ph_l1 += TWO_PI * 3120.0 / SR
+        ph_l2 += TWO_PI * 4980.0 / SR
+        tap[i] = (
+            math.sin(ph_l1) * math.exp(-t / 0.036) * 0.22
+            + math.sin(ph_l2) * math.exp(-t / 0.022) * 0.12
+        )
+    apply_edge_fade(tap, fade_in_ms=1.0, fade_out_ms=10.0)
+    mix_into(buf, tap, 0.22, gain=0.72)
+
+    # 3) Warm warung serving bell chime (A5 + D6) announcing "Wilujeng tuang!"
+    bell_start = 0.30
+    bell_n = int(SR * 0.40)
+    bell = [0.0] * bell_n
+    ph_a = 0.0
+    ph_d = 0.0
+    ph_h = 0.0
+    for i in range(bell_n):
+        t = i / SR
+        ph_a += TWO_PI * NOTES["A5"] / SR
+        ph_d += TWO_PI * NOTES["D6"] / SR
+        ph_h += TWO_PI * (NOTES["D6"] * 2.0) / SR
+        bell[i] = (
+            math.sin(ph_a) * math.exp(-t / 0.22) * 0.34
+            + math.sin(ph_d) * math.exp(-t / 0.25) * 0.40
+            + math.sin(ph_h) * math.exp(-t / 0.10) * 0.12
+        ) * min(1.0, t / 0.004)
+    apply_edge_fade(bell, fade_in_ms=1.5, fade_out_ms=26.0)
+    mix_into(buf, bell, bell_start, gain=0.90)
+
+    add_bamboo_room(buf, wet=0.18)
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.45)
+    apply_edge_fade(buf, fade_in_ms=2.0, fade_out_ms=28.0)
+    normalize_peak(buf, -1.6)
+    return buf
+
+
 GENERATORS: List[Tuple[str, Callable[[], List[float]]]] = [
     ("swipe_1.mp3", gen_swipe_1),
     ("swipe_2.mp3", gen_swipe_2),
@@ -1153,6 +1316,9 @@ GENERATORS: List[Tuple[str, Callable[[], List[float]]]] = [
     ("ui_tap.mp3", gen_ui_tap),
     ("ui_unlock.mp3", gen_ui_unlock),
     ("game_over.mp3", gen_game_over),
+    ("stage_intro.mp3", gen_stage_intro),
+    ("plate_drop.mp3", gen_plate_drop),
+    ("sauce_pour.mp3", gen_sauce_pour),
     ("bgm_gerobak.mp3", gen_bgm_gerobak),
 ]
 

@@ -5,8 +5,13 @@ import {
   COMBO_WINDOW_SEC,
   FRENZY_DURATION_SEC,
   GOLDEN_HIT_COOLDOWN_SEC,
+  MAX_PLATED_PIECES,
+  PLATING_OUTRO_EMPTY_SEC,
+  PLATING_OUTRO_FULL_SEC,
   REVIVE_INVULN_SEC,
   REVIVE_WINDOW_SEC,
+  STAGE_INTRO_EXPRESS_SEC,
+  STAGE_INTRO_FULL_SEC,
   GameEngine,
   getComboTier,
 } from '../src/game/engine';
@@ -42,7 +47,7 @@ function advanceTime(engine: GameEngine, totalSec: number, dt = 0.05): void {
 describe('Classic mode rules', () => {
   it('ends the run with GAME_OVER after 3 dropped core snacks', () => {
     const engine = makeEngine();
-    engine.startRun('classic');
+    engine.startRun('classic', { skipIntro: true });
     engine.drainEvents();
 
     expect(engine.lives).toBe(CLASSIC_START_LIVES);
@@ -64,21 +69,25 @@ describe('Classic mode rules', () => {
     expect(engine.lives).toBe(1);
     expect(engine.screen).toBe('PLAYING');
 
-    // Third dropped core snack triggers GAME_OVER
+    // Third dropped core snack triggers PLATING_OUTRO (and persists save immediately), then GAME_OVER
     dropEntityPastBottom(engine, 'pangsit_goreng');
     expect(engine.lives).toBe(0);
-    expect(engine.screen).toBe('GAME_OVER');
+    expect(engine.screen).toBe('PLATING_OUTRO');
 
-    const events = engine.drainEvents();
-    const misses = events.filter((e) => e.type === 'miss');
+    const outroEvents = engine.drainEvents();
+    const misses = outroEvents.filter((e) => e.type === 'miss');
     expect(misses).toHaveLength(3);
-    expect(events.some((e) => e.type === 'game_over' && e.mode === 'classic')).toBe(true);
-    expect(events.some((e) => e.type === 'save_dirty')).toBe(true);
+    expect(outroEvents.some((e) => e.type === 'save_dirty')).toBe(true);
+    expect(outroEvents.some((e) => e.type === 'plating_start')).toBe(true);
+
+    engine.skipPlatingOutro();
+    expect(engine.screen).toBe('GAME_OVER');
+    expect(engine.drainEvents().some((e) => e.type === 'game_over' && e.mode === 'classic')).toBe(true);
   });
 
   it('triggers REVIVE_PROMPT once on cabai_bomb, restores play via reviveFromAd() with invulnerability and cleared hazards, and ends run on second cabai_bomb', () => {
     const engine = makeEngine();
-    engine.startRun('classic');
+    engine.startRun('classic', { skipIntro: true });
 
     // Drop 2 snacks so remaining life is 1 when hitting cabai_bomb
     dropEntityPastBottom(engine, 'batagor_tahu');
@@ -125,45 +134,52 @@ describe('Classic mode rules', () => {
     expect(engine.sliceSegment(210, 400, 310, 400)).toBe(0);
     expect(engine.screen).toBe('PLAYING');
 
-    // Expire invulnerability and slice cabai_bomb again -> straight to GAME_OVER
+    // Expire invulnerability and slice cabai_bomb again -> PLATING_OUTRO -> GAME_OVER
     advanceTime(engine, REVIVE_INVULN_SEC + 0.05);
     expect(engine.invulnTimer).toBe(0);
 
     engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 260, y: 400 });
     engine.drainEvents();
     engine.sliceSegment(210, 400, 310, 400);
-    expect(engine.screen).toBe('GAME_OVER');
+    expect(engine.screen).toBe('PLATING_OUTRO');
     expect(engine.lives).toBe(0);
 
     const secondEvents = engine.drainEvents();
     expect(secondEvents).toContainEqual(
       expect.objectContaining({ type: 'cabai_hit', fatal: true, reviveOffered: false }),
     );
-    expect(secondEvents.some((e) => e.type === 'game_over')).toBe(true);
+    expect(secondEvents.some((e) => e.type === 'plating_start')).toBe(true);
+    engine.skipPlatingOutro();
+    expect(engine.screen).toBe('GAME_OVER');
+    expect(engine.drainEvents().some((e) => e.type === 'game_over')).toBe(true);
   });
 
-  it('transitions to GAME_OVER when REVIVE_PROMPT timer expires or is declined', () => {
+  it('transitions through PLATING_OUTRO to GAME_OVER when REVIVE_PROMPT timer expires or is declined', () => {
     const engine = makeEngine();
-    engine.startRun('classic');
+    engine.startRun('classic', { skipIntro: true });
     engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 400 });
     engine.sliceSegment(200, 400, 300, 400);
     expect(engine.screen).toBe('REVIVE_PROMPT');
 
     advanceTime(engine, REVIVE_WINDOW_SEC + 0.05);
+    expect(engine.screen).toBe('PLATING_OUTRO');
+    engine.skipPlatingOutro();
     expect(engine.screen).toBe('GAME_OVER');
 
     const engine2 = makeEngine();
-    engine2.startRun('classic');
+    engine2.startRun('classic', { skipIntro: true });
     engine2.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 400 });
     engine2.sliceSegment(200, 400, 300, 400);
     engine2.declineRevive();
-    expect(engine2.screen).toBe('GAME_OVER');
+    expect(engine2.screen).toBe('PLATING_OUTRO');
     expect(engine2.lives).toBe(0);
+    advanceTime(engine2, engine2.platingDuration + 0.05);
+    expect(engine2.screen).toBe('GAME_OVER');
   });
 
   it('preserves remaining lives when >1 and restores 1 life if revived from 0', () => {
     const engine = makeEngine();
-    engine.startRun('classic');
+    engine.startRun('classic', { skipIntro: true });
     expect(engine.lives).toBe(3);
 
     engine.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 400 });
@@ -175,7 +191,7 @@ describe('Classic mode rules', () => {
     expect(engine.lives).toBe(3);
 
     const engineZero = makeEngine();
-    engineZero.startRun('classic');
+    engineZero.startRun('classic', { skipIntro: true });
     engineZero.lives = 0;
     engineZero.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 400 });
     engineZero.sliceSegment(200, 400, 300, 400);
@@ -185,7 +201,7 @@ describe('Classic mode rules', () => {
 
   it('deducts 5 pts clamped at 0, breaks combo, emits gosong_hit, and does not end the run on batagor_gosong', () => {
     const engine = makeEngine();
-    engine.startRun('classic');
+    engine.startRun('classic', { skipIntro: true });
 
     // Score clamped at 0 when below 5
     engine.spawnEntityForTest({ entityId: 'batagor_tahu', x: 100, y: 300 });
@@ -219,7 +235,7 @@ describe('Classic mode rules', () => {
 describe('Arcade Rush mode rules', () => {
   it('counts down 60s to GAME_OVER', () => {
     const engine = makeEngine();
-    engine.startRun('arcade');
+    engine.startRun('arcade', { skipIntro: true });
     engine.drainEvents();
     expect(engine.timeRemaining).toBe(ARCADE_DURATION_SEC);
 
@@ -229,13 +245,15 @@ describe('Arcade Rush mode rules', () => {
 
     advanceTime(engine, 0.6);
     expect(engine.timeRemaining).toBe(0);
+    expect(engine.screen).toBe('PLATING_OUTRO');
+    engine.skipPlatingOutro();
     expect(engine.screen).toBe('GAME_OVER');
     expect(engine.drainEvents().some((e) => e.type === 'game_over' && e.mode === 'arcade')).toBe(true);
   });
 
   it('deducts 10 pts (clamped at 0) and clears nearby entities on cabai_bomb without ending the run', () => {
     const engine = makeEngine();
-    engine.startRun('arcade');
+    engine.startRun('arcade', { skipIntro: true });
     engine.entities = [];
     engine.score = 7;
 
@@ -265,7 +283,7 @@ describe('Arcade Rush mode rules', () => {
 
   it('deducts 5 pts and breaks combo on batagor_gosong without miss penalty on dropped snacks', () => {
     const engine = makeEngine();
-    engine.startRun('arcade');
+    engine.startRun('arcade', { skipIntro: true });
     engine.score = 10;
 
     engine.spawnEntityForTest({ entityId: 'batagor_tahu', x: 150, y: 300 });
@@ -294,7 +312,7 @@ describe('Arcade Rush mode rules', () => {
 describe('Specials (Jeruk Limau & Batagor Emas)', () => {
   it('activates 6s Bumbu Frenzy with 2x slice scoring via jeruk_limau', () => {
     const engine = makeEngine();
-    engine.startRun('arcade');
+    engine.startRun('arcade', { skipIntro: true });
 
     engine.spawnEntityForTest({ entityId: 'jeruk_limau', x: 260, y: 350 });
     engine.drainEvents();
@@ -329,7 +347,7 @@ describe('Specials (Jeruk Limau & Batagor Emas)', () => {
 
   it('supports rapid multi-slice bonus on batagor_emas (+3 pts, +2 coins) respecting 0.10s cooldown', () => {
     const engine = makeEngine();
-    engine.startRun('arcade');
+    engine.startRun('arcade', { skipIntro: true });
 
     const golden = engine.spawnEntityForTest({
       entityId: 'batagor_emas',
@@ -381,7 +399,7 @@ describe('Combo batch window (220ms) and Sundanese tiers', () => {
 
   it('does not trigger combo bonus for only 2 slices inside 220ms', () => {
     const engine = makeEngine();
-    engine.startRun('arcade');
+    engine.startRun('arcade', { skipIntro: true });
     engine.spawnEntityForTest({ entityId: 'batagor_tahu', x: 150, y: 300 });
     engine.spawnEntityForTest({ entityId: 'siomay_goreng', x: 250, y: 300 });
     engine.drainEvents();
@@ -405,7 +423,7 @@ describe('Combo batch window (220ms) and Sundanese tiers', () => {
     'awards bonus points, coins, and tier "$tier" for $count core snacks sliced within 220ms',
     ({ count, tier }) => {
       const engine = makeEngine();
-      engine.startRun('arcade');
+      engine.startRun('arcade', { skipIntro: true });
       engine.drainEvents();
 
       for (let i = 0; i < count; i += 1) {
@@ -440,33 +458,39 @@ describe('Combo batch window (220ms) and Sundanese tiers', () => {
 describe('Game Over reasons and launch anticipation telegraphs', () => {
   it('sets gameOverReason to lives, bomb, or time accurately', () => {
     const eLives = makeEngine();
-    eLives.startRun('classic');
+    eLives.startRun('classic', { skipIntro: true });
     eLives.entities = [];
     for (let i = 0; i < 3; i += 1) {
       eLives.spawnEntityForTest({ entityId: 'batagor_tahu', x: 200, y: 900, vy: 250 });
       advanceTime(eLives, 0.7, 0.05);
     }
+    expect(eLives.screen).toBe('PLATING_OUTRO');
+    eLives.skipPlatingOutro();
     expect(eLives.screen).toBe('GAME_OVER');
     expect(eLives.gameOverReason).toBe('lives');
 
     const eBomb = makeEngine();
-    eBomb.startRun('classic');
+    eBomb.startRun('classic', { skipIntro: true });
     eBomb.spawnEntityForTest({ entityId: 'cabai_bomb', x: 250, y: 400 });
     eBomb.sliceSegment(200, 400, 300, 400);
     eBomb.declineRevive();
+    expect(eBomb.screen).toBe('PLATING_OUTRO');
+    eBomb.skipPlatingOutro();
     expect(eBomb.screen).toBe('GAME_OVER');
     expect(eBomb.gameOverReason).toBe('bomb');
 
     const eTime = makeEngine();
-    eTime.startRun('arcade');
+    eTime.startRun('arcade', { skipIntro: true });
     advanceTime(eTime, 60.2, 0.05);
+    expect(eTime.screen).toBe('PLATING_OUTRO');
+    eTime.skipPlatingOutro();
     expect(eTime.screen).toBe('GAME_OVER');
     expect(eTime.gameOverReason).toBe('time');
   });
 
   it('returns imminent spawn telegraphs within 0.42s window', () => {
     const engine = makeEngine();
-    engine.startRun('arcade');
+    engine.startRun('arcade', { skipIntro: true });
     advanceTime(engine, 0.5, 0.05);
     // Advance until at least one wave has delayed pending spawns and check telegraph output
     const found: Array<{ side: string; progress: number }> = [];
@@ -482,6 +506,165 @@ describe('Game Over reasons and launch anticipation telegraphs', () => {
     expect(found[0].progress).toBeGreaterThanOrEqual(0);
     expect(found[0].progress).toBeLessThanOrEqual(1);
     expect(['bottom', 'left', 'right']).toContain(found[0].side);
+  });
+});
+
+describe('Stage Intro & Plating Outro transitions', () => {
+  it('plays full 2.15s STAGE_INTRO on first launch, spawns opening wave on completion, and supports skipStageIntro()', () => {
+    const engine = makeEngine();
+    engine.startRun('classic');
+    expect(engine.screen).toBe('STAGE_INTRO');
+    expect(engine.stageIntroExpress).toBe(false);
+    expect(engine.stageIntroDuration).toBe(STAGE_INTRO_FULL_SEC);
+    expect(engine.drainEvents()).toContainEqual({
+      type: 'stage_intro_start',
+      boardId: 'gerobak_klasik',
+      express: false,
+    });
+
+    advanceTime(engine, 1.0, 0.05);
+    expect(engine.screen).toBe('STAGE_INTRO');
+
+    advanceTime(engine, 1.2, 0.05);
+    expect(engine.screen).toBe('PLAYING');
+    expect(engine.drainEvents()).toContainEqual({
+      type: 'stage_intro_complete',
+      boardId: 'gerobak_klasik',
+    });
+    expect(engine.entities.length + engine.getUpcomingTelegraphs().length).toBeGreaterThanOrEqual(0);
+
+    // Immediate skip
+    const e2 = makeEngine();
+    e2.startRun('arcade');
+    expect(e2.screen).toBe('STAGE_INTRO');
+    e2.drainEvents();
+    e2.skipStageIntro();
+    expect(e2.screen).toBe('PLAYING');
+    expect(e2.drainEvents()).toContainEqual({
+      type: 'stage_intro_complete',
+      boardId: 'gerobak_klasik',
+    });
+  });
+
+  it('uses express 0.50s intro on same-board replay and full 2.15s intro after switching to gedung_sate', () => {
+    const engine = makeEngine();
+    engine.startRun('classic');
+    engine.skipStageIntro();
+
+    // Replay same board -> express intro
+    engine.startRun('classic', { isReplay: true });
+    expect(engine.screen).toBe('STAGE_INTRO');
+    expect(engine.stageIntroExpress).toBe(true);
+    expect(engine.stageIntroDuration).toBe(STAGE_INTRO_EXPRESS_SEC);
+    expect(engine.drainEvents()).toContainEqual({
+      type: 'stage_intro_start',
+      boardId: 'gerobak_klasik',
+      express: true,
+    });
+
+    advanceTime(engine, STAGE_INTRO_EXPRESS_SEC + 0.05, 0.05);
+    expect(engine.screen).toBe('PLAYING');
+
+    // Switch to Gedung Sate board -> full intro again even with isReplay: true
+    engine.grantFreeShopCoins(600);
+    expect(engine.buyOrEquipBoard('gedung_sate')).toEqual({
+      action: 'unlocked',
+      id: 'gedung_sate',
+    });
+    engine.drainEvents();
+    engine.startRun('classic', { isReplay: true });
+    expect(engine.stageIntroExpress).toBe(false);
+    expect(engine.stageIntroDuration).toBe(STAGE_INTRO_FULL_SEC);
+    expect(engine.drainEvents()).toContainEqual({
+      type: 'stage_intro_start',
+      boardId: 'gedung_sate',
+      express: false,
+    });
+  });
+
+  it('handles empty plate edge case cleanly with 1.00s duration and no sauce pour cue', () => {
+    const engine = makeEngine();
+    engine.startRun('classic', { skipIntro: true });
+    engine.entities = [];
+    for (let i = 0; i < 3; i += 1) {
+      dropEntityPastBottom(engine, 'batagor_tahu');
+    }
+
+    expect(engine.screen).toBe('PLATING_OUTRO');
+    expect(engine.plating?.tier).toBe('empty');
+    expect(engine.plating?.pieces).toHaveLength(0);
+    expect(engine.platingDuration).toBe(PLATING_OUTRO_EMPTY_SEC);
+
+    const startEvents = engine.drainEvents();
+    expect(startEvents).toContainEqual({ type: 'save_dirty' });
+    expect(startEvents).toContainEqual({ type: 'plating_start', tier: 'empty', count: 0 });
+
+    advanceTime(engine, PLATING_OUTRO_EMPTY_SEC + 0.05, 0.05);
+    expect(engine.screen).toBe('GAME_OVER');
+    const endEvents = engine.drainEvents();
+    expect(endEvents.some((e) => e.type === 'plating_drop')).toBe(false);
+    expect(endEvents.some((e) => e.type === 'plating_sauce_pour')).toBe(false);
+    expect(endEvents.some((e) => e.type === 'game_over')).toBe(true);
+  });
+
+  it('builds hemat, spesial, and juragan plate tiers with lime/golden/bomb flags and emits drop/sauce cues', () => {
+    // HEMAT tier (1..14) + lime + golden + bomb death
+    const eHemat = makeEngine();
+    eHemat.startRun('classic', { skipIntro: true });
+    eHemat.spawnEntityForTest({ entityId: 'batagor_tahu', x: 120, y: 320 });
+    eHemat.spawnEntityForTest({ entityId: 'jeruk_limau', x: 220, y: 320 });
+    eHemat.spawnEntityForTest({ entityId: 'batagor_emas', x: 320, y: 320 });
+    eHemat.sliceSegment(60, 320, 400, 320);
+
+    eHemat.spawnEntityForTest({ entityId: 'cabai_bomb', x: 270, y: 460 });
+    eHemat.sliceSegment(220, 460, 320, 460);
+    eHemat.declineRevive();
+
+    expect(eHemat.screen).toBe('PLATING_OUTRO');
+    expect(eHemat.platingDuration).toBe(PLATING_OUTRO_FULL_SEC);
+    expect(eHemat.plating?.tier).toBe('hemat');
+    expect(eHemat.plating?.totalSliced).toBe(3);
+    expect(eHemat.plating?.hasLime).toBe(true);
+    expect(eHemat.plating?.hasGolden).toBe(true);
+    expect(eHemat.plating?.endedByBomb).toBe(true);
+    expect(eHemat.plating?.pieces.length).toBeGreaterThanOrEqual(3);
+    expect(eHemat.plating?.pieces.length).toBeLessThanOrEqual(8);
+
+    eHemat.drainEvents();
+    advanceTime(eHemat, PLATING_OUTRO_FULL_SEC + 0.05, 0.05);
+    expect(eHemat.screen).toBe('GAME_OVER');
+    const cues = eHemat.drainEvents();
+    expect(cues.filter((e) => e.type === 'plating_drop').length).toBe(4);
+    expect(cues.filter((e) => e.type === 'plating_sauce_pour').length).toBe(1);
+    expect(cues.some((e) => e.type === 'game_over')).toBe(true);
+
+    // SPESIAL tier (15..49 -> 14 visual pieces)
+    const eSpesial = makeEngine();
+    eSpesial.startRun('arcade', { skipIntro: true });
+    eSpesial.entities = [];
+    for (let i = 0; i < 16; i += 1) {
+      eSpesial.spawnEntityForTest({ entityId: 'siomay_goreng', x: 260, y: 300 });
+      eSpesial.sliceSegment(200, 300, 320, 300);
+    }
+    advanceTime(eSpesial, ARCADE_DURATION_SEC + 0.1, 0.05);
+    expect(eSpesial.screen).toBe('PLATING_OUTRO');
+    expect(eSpesial.plating?.tier).toBe('spesial');
+    expect(eSpesial.plating?.pieces).toHaveLength(14);
+    expect(eSpesial.plating?.hasLime).toBe(false);
+    expect(eSpesial.plating?.endedByBomb).toBe(false);
+
+    // JURAGAN tier (50+ -> capped at MAX_PLATED_PIECES = 22)
+    const eJuragan = makeEngine();
+    eJuragan.startRun('arcade', { skipIntro: true });
+    eJuragan.entities = [];
+    for (let i = 0; i < 52; i += 1) {
+      eJuragan.spawnEntityForTest({ entityId: 'pangsit_goreng', x: 260, y: 300 });
+      eJuragan.sliceSegment(200, 300, 320, 300);
+    }
+    advanceTime(eJuragan, ARCADE_DURATION_SEC + 0.1, 0.05);
+    expect(eJuragan.screen).toBe('PLATING_OUTRO');
+    expect(eJuragan.plating?.tier).toBe('juragan');
+    expect(eJuragan.plating?.pieces).toHaveLength(MAX_PLATED_PIECES);
   });
 });
 

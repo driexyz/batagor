@@ -41,14 +41,23 @@ describe('i18n EN/ID bundle parity', () => {
     }
   });
 
-  it('includes Sundanese combo callouts in both EN and ID bundles', () => {
+  it('includes Sundanese combo callouts and serving greetings in both EN and ID bundles', () => {
     for (const locale of ['en', 'id'] as const) {
       const strings = getStrings(locale);
       expect(strings.comboMantap).toBe('MANTAP!');
-      expect(strings.comboRaoseun).toBe('RAOSEUN!');
+      expect(strings.comboRaoseun).toBe('RAOS PISAN!');
       expect(strings.comboLadaPisan).toBe('LADA PISAN!');
       expect(strings.comboGaskeun).toBe('GASKEUN!');
+      expect(strings.reviveTitle).toBe('KADÉ LADA!');
+      expect(strings.cabaiTitle).toBe('KADÉ LADA!');
+      expect(strings.boardNames.gedung_sate).toBe('Gedung Sate');
+      expect(strings.landmarkTitles.gedung_sate).toBe('GEDUNG SATE');
     }
+    expect(getStrings('id').gosongTitle).toBe('ADUH TUTUNG!');
+    expect(getStrings('id').serveHeadline).toBe('SELAMAT MAKAN!');
+    expect(getStrings('id').serveSubtitle.toLowerCase()).toContain('wilujeng tuang');
+    expect(getStrings('en').serveHeadline).toBe('BON APPÉTIT!');
+    expect(getStrings('en').serveSubtitle).toBe('Wilujeng Tuang!');
   });
 
   it('auto-detects locale correctly (id/in/ms/su -> id, others -> en)', () => {

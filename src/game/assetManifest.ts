@@ -46,6 +46,18 @@ export const ASSET_MANIFEST: AssetManifest = {
     gerobak_klasik: 'assets/boards/board_gerobak.jpg',
     braga_night: 'assets/boards/board_braga.jpg',
     alunalun_festival: 'assets/boards/board_alunalun.jpg',
+    gedung_sate: 'assets/boards/board_gedung_sate.jpg',
+  },
+  landmarks: {
+    gerobak_klasik: 'assets/landmarks/landmark_gerobak.jpg',
+    braga_night: 'assets/landmarks/landmark_braga.jpg',
+    alunalun_festival: 'assets/landmarks/landmark_alunalun.jpg',
+    gedung_sate: 'assets/landmarks/landmark_gedung_sate.jpg',
+  },
+  props: {
+    plate: 'assets/sprites/piring_ayam_jago.png',
+    sauceBowl: 'assets/sprites/mangkok_bumbu.png',
+    limeSlice: 'assets/sprites/jeruk_nipis.png',
   },
   icons: {
     koin: 'assets/icons/koin.png',
@@ -65,6 +77,9 @@ export const ASSET_MANIFEST: AssetManifest = {
     ui_tap: 'assets/audio/ui_tap.mp3',
     ui_unlock: 'assets/audio/ui_unlock.mp3',
     game_over: 'assets/audio/game_over.mp3',
+    stage_intro: 'assets/audio/stage_intro.mp3',
+    plate_drop: 'assets/audio/plate_drop.mp3',
+    sauce_pour: 'assets/audio/sauce_pour.mp3',
     bgm_gerobak: 'assets/audio/bgm_gerobak.mp3',
   },
 };

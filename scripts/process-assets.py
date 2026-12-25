@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = ROOT / "assets" / "raw"
 SPRITES_DIR = ROOT / "assets" / "sprites"
 BOARDS_DIR = ROOT / "assets" / "boards"
+LANDMARKS_DIR = ROOT / "assets" / "landmarks"
 ICONS_DIR = ROOT / "assets" / "icons"
 
 CONTACT_SHEET_PATH = Path(
@@ -61,6 +62,14 @@ BOARDS = [
     ("board_gerobak", "board_gerobak.jpg"),
     ("board_braga", "board_braga.jpg"),
     ("board_alunalun", "board_alunalun.jpg"),
+    ("board_gedung_sate", "board_gedung_sate.jpg"),
+]
+
+LANDMARKS = [
+    ("landmark_gerobak", "landmark_gerobak.jpg"),
+    ("landmark_braga", "landmark_braga.jpg"),
+    ("landmark_alunalun", "landmark_alunalun.jpg"),
+    ("landmark_gedung_sate", "landmark_gedung_sate.jpg"),
 ]
 
 # Cut ribbon styling: (outer_outline_rgb, crust_rgb, inner_fill_rgb)
@@ -98,7 +107,7 @@ def sample_corner_bg(im: Image.Image, patch: int = 12) -> Tuple[int, int, int]:
     )
 
 
-def remove_magenta_bg(src_im: Image.Image) -> Tuple[Image.Image, dict]:
+def remove_magenta_bg(src_im: Image.Image, clear_interior_holes: bool = True) -> Tuple[Image.Image, dict]:
     """
     Remove flat magenta background cleanly:
     1. Border BFS flood-fill using color distance + magenta-ness metric.
@@ -184,14 +193,15 @@ def remove_magenta_bg(src_im: Image.Image) -> Tuple[Image.Image, dict]:
     # 2. Clear enclosed interior background holes that strongly match magenta
     hole_tol2 = 92 * 92
     holes_cleared = 0
-    for i in range(total):
-        if bg_mask[i]:
-            continue
-        i3 = i * 3
-        m = magenta_score(i3)
-        if m >= 120 or dist2(i3) <= hole_tol2:
-            bg_mask[i] = 1
-            holes_cleared += 1
+    if clear_interior_holes:
+        for i in range(total):
+            if bg_mask[i]:
+                continue
+            i3 = i * 3
+            m = magenta_score(i3)
+            if m >= 120 or dist2(i3) <= hole_tol2:
+                bg_mask[i] = 1
+                holes_cleared += 1
 
     # 3. Compute distance to background up to 4 px for smooth feather + despill
     INF = 99
@@ -668,6 +678,7 @@ def folder_size(path: Path) -> Tuple[int, int]:
 def main() -> None:
     SPRITES_DIR.mkdir(parents=True, exist_ok=True)
     BOARDS_DIR.mkdir(parents=True, exist_ok=True)
+    LANDMARKS_DIR.mkdir(parents=True, exist_ok=True)
     ICONS_DIR.mkdir(parents=True, exist_ok=True)
 
     print("=== Processing 9 Entity Sprites + 7 Sliced Half Pairs ===")
@@ -695,6 +706,30 @@ def main() -> None:
                 f"{pr.name} ({pr.stat().st_size/1024:.1f} KB)"
             )
 
+    print("\n=== Processing Piring Ayam Jago, Mangkok Bumbu & Jeruk Nipis Props (border-only keying) ===")
+    plate_raw = Image.open(RAW_DIR / "piring_ayam_jago.png")
+    plate_keyed, p_stats = remove_magenta_bg(plate_raw, clear_interior_holes=False)
+    plate_out = fit_centered(plate_keyed, 384, 270, inner_pad=8)
+    plate_path = SPRITES_DIR / "piring_ayam_jago.png"
+    save_quantized_png(plate_out, plate_path)
+    print(
+        f"  [prop] piring_ayam_jago bg={p_stats['bg']} holes={p_stats['holes_cleared']:5d} "
+        f"halo={p_stats['halo_cleaned']:5d} specks={p_stats['specks_removed']:2d} "
+        f"size={plate_path.stat().st_size/1024:5.1f} KB"
+    )
+
+    for prop_name, pw, ph in [("mangkok_bumbu", 192, 192), ("jeruk_nipis", 144, 144)]:
+        raw_p = Image.open(RAW_DIR / f"{prop_name}.png")
+        keyed_p, st_p = remove_magenta_bg(raw_p, clear_interior_holes=False)
+        out_im = fit_centered(keyed_p, pw, ph, inner_pad=8)
+        out_p = SPRITES_DIR / f"{prop_name}.png"
+        save_quantized_png(out_im, out_p)
+        print(
+            f"  [prop] {prop_name:16s} bg={st_p['bg']} holes={st_p['holes_cleared']:5d} "
+            f"halo={st_p['halo_cleaned']:5d} specks={st_p['specks_removed']:2d} "
+            f"size={out_p.stat().st_size/1024:5.1f} KB"
+        )
+
     print("\n=== Processing Icons & Logo Emblem ===")
     koin_raw = Image.open(RAW_DIR / "koin_kacang.png")
     koin_keyed, k_stats = remove_magenta_bg(koin_raw)
@@ -717,10 +752,8 @@ def main() -> None:
         f"halo={l_stats['halo_cleaned']:5d} -> logo.png ({(ICONS_DIR / 'logo.png').stat().st_size/1024:.1f} KB)"
     )
 
-    print("\n=== Processing 3 Boards (540x960 progressive JPEG q78) ===")
-    for raw_name, out_name in BOARDS:
+    def save_cover_jpg(raw_name: str, out_path: Path, tag: str) -> None:
         src = Image.open(RAW_DIR / f"{raw_name}.png").convert("RGB")
-        # Cover-fit crop to exact 540x960 aspect ratio (raw is already 756x1344 = 9:16)
         sw, sh = src.size
         target_ratio = 540 / 960
         src_ratio = sw / sh
@@ -733,23 +766,35 @@ def main() -> None:
                 nh = int(sw / target_ratio)
                 top = (sh - nh) // 2
                 src = src.crop((0, top, sw, top + nh))
-        board = src.resize((540, 960), Image.Resampling.LANCZOS)
-        out_path = BOARDS_DIR / out_name
-        board.save(out_path, format="JPEG", quality=78, progressive=True, optimize=True)
-        print(f"  [board] {out_name:20s} 540x960 size={out_path.stat().st_size/1024:5.1f} KB")
+        img = src.resize((540, 960), Image.Resampling.LANCZOS)
+        img.save(out_path, format="JPEG", quality=78, progressive=True, optimize=True)
+        print(f"  [{tag}] {out_path.name:24s} 540x960 size={out_path.stat().st_size/1024:5.1f} KB")
+
+    print(f"\n=== Processing {len(BOARDS)} Boards (540x960 progressive JPEG q78) ===")
+    for raw_name, out_name in BOARDS:
+        save_cover_jpg(raw_name, BOARDS_DIR / out_name, "board")
+
+    print(f"\n=== Processing {len(LANDMARKS)} Bandung Landmarks (540x960 progressive JPEG q78) ===")
+    for raw_name, out_name in LANDMARKS:
+        save_cover_jpg(raw_name, LANDMARKS_DIR / out_name, "landmark")
 
     print("\n=== Size Audit ===")
     total_files = 0
     total_bytes = 0
-    for name, d in [("assets/sprites", SPRITES_DIR), ("assets/boards", BOARDS_DIR), ("assets/icons", ICONS_DIR)]:
+    for name, d in [
+        ("assets/sprites", SPRITES_DIR),
+        ("assets/boards", BOARDS_DIR),
+        ("assets/landmarks", LANDMARKS_DIR),
+        ("assets/icons", ICONS_DIR),
+    ]:
         nf, nb = folder_size(d)
         total_files += nf
         total_bytes += nb
         print(f"  {name:16s}: {nf:2d} files, {nb:8d} bytes ({nb/1024:6.1f} KB)")
     print(f"  TOTAL           : {total_files:2d} files, {total_bytes:8d} bytes ({total_bytes/1024:6.1f} KB / {total_bytes/(1024*1024):.3f} MB)")
-    budget = int(1.5 * 1024 * 1024)
-    assert total_bytes < budget, f"Total asset size {total_bytes} exceeds 1.5 MB budget ({budget})!"
-    print(f"  BUDGET CHECK    : PASS (< 1.5 MB, {((budget - total_bytes)/1024):.1f} KB headroom)")
+    budget = int(1.8 * 1024 * 1024)
+    assert total_bytes < budget, f"Total asset size {total_bytes} exceeds 1.8 MB budget ({budget})!"
+    print(f"  BUDGET CHECK    : PASS (< 1.8 MB, {((budget - total_bytes)/1024):.1f} KB headroom)")
 
     print("\n=== Rendering Visual QA Contact Sheet ===")
     build_contact_sheet()

@@ -8,7 +8,7 @@ const __dirname = path.dirname(__filename);
 const repoRoot = __dirname;
 const assetsRoot = path.resolve(repoRoot, 'assets');
 const webOutDir = path.resolve(repoRoot, 'dist/web');
-const ASSET_FOLDERS = ['sprites', 'boards', 'icons', 'audio'] as const;
+const ASSET_FOLDERS = ['sprites', 'boards', 'landmarks', 'icons', 'audio'] as const;
 
 const MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',

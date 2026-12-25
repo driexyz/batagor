@@ -10,7 +10,7 @@ const outDir = path.join(repoRoot, 'dist', 'ttmg');
 const configPath = path.join(repoRoot, 'tiktok.config.json');
 const entryPath = path.join(repoRoot, 'src', 'entries', 'ttmg-entry.ts');
 
-const ASSET_SUBDIRS = ['sprites', 'boards', 'icons', 'audio'];
+const ASSET_SUBDIRS = ['sprites', 'boards', 'landmarks', 'icons', 'audio'];
 
 function copyDirRecursive(srcDir, destDir) {
   let fileCount = 0;

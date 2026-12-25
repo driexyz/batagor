@@ -110,7 +110,20 @@ function preloadAssets(
     track(ASSET_MANIFEST.boards[board.id], (img) => {
       assets.boards[board.id] = img;
     });
+    track(ASSET_MANIFEST.landmarks[board.id], (img) => {
+      assets.landmarks[board.id] = img;
+    });
   }
+
+  track(ASSET_MANIFEST.props.plate, (img) => {
+    assets.props.plate = img;
+  });
+  track(ASSET_MANIFEST.props.sauceBowl, (img) => {
+    assets.props.sauceBowl = img;
+  });
+  track(ASSET_MANIFEST.props.limeSlice, (img) => {
+    assets.props.limeSlice = img;
+  });
 
   track(ASSET_MANIFEST.icons.koin, (img) => {
     assets.icons.koin = img;
@@ -154,6 +167,8 @@ export function startBatagorGame(
     sprites: {},
     halves: {},
     boards: {},
+    landmarks: {},
+    props: {},
     icons: {},
   };
 
@@ -322,7 +337,7 @@ export function startBatagorGame(
     }
     if (buttonId === 'restart_game') {
       vfx.clearRound();
-      engine.startRun(engine.mode);
+      engine.startRun(engine.mode, { isReplay: true });
       return;
     }
     if (buttonId === 'go_home') {
@@ -622,6 +637,27 @@ export function startBatagorGame(
           platform.vibrate('light');
           break;
         }
+        case 'stage_intro_start': {
+          platform.playAudio('stage_intro', ev.express ? 0.42 : 0.80);
+          break;
+        }
+        case 'stage_intro_complete': {
+          platform.vibrate('light');
+          break;
+        }
+        case 'plating_start': {
+          platform.playAudio('plate_drop', 0.68);
+          break;
+        }
+        case 'plating_drop': {
+          platform.playAudio('plate_drop', 0.50);
+          break;
+        }
+        case 'plating_sauce_pour': {
+          platform.playAudio('sauce_pour', 0.86);
+          platform.vibrate('light');
+          break;
+        }
         case 'revive_success': {
           vfx.triggerFlash('#6BFFB0', 0.3);
           break;
@@ -652,6 +688,22 @@ export function startBatagorGame(
     startBgmIfNeeded();
 
     const hitId = findHitButton(pt.x, pt.y);
+    if (engine.screen === 'STAGE_INTRO') {
+      engine.skipStageIntro();
+      platform.playAudio('ui_tap', 0.45);
+      activePointerId = null;
+      pressedButtonId = null;
+      return;
+    }
+
+    if (engine.screen === 'PLATING_OUTRO') {
+      engine.skipPlatingOutro();
+      platform.playAudio('ui_tap', 0.45);
+      activePointerId = null;
+      pressedButtonId = null;
+      return;
+    }
+
     if (engine.screen === 'PLAYING') {
       if (hitId === 'pause_game') {
         pressedButtonId = hitId;
@@ -947,6 +999,15 @@ export function startBatagorGame(
       if (engine.screen === 'SHOP') {
         vfx.clearShopTrail();
         engine.closeShop();
+        return true;
+      }
+      if (engine.screen === 'STAGE_INTRO') {
+        vfx.clearRound();
+        engine.goHome();
+        return true;
+      }
+      if (engine.screen === 'PLATING_OUTRO') {
+        engine.skipPlatingOutro();
         return true;
       }
       if (engine.screen === 'PLAYING') {

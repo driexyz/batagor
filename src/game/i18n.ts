@@ -87,6 +87,20 @@ export interface TranslationBundle {
   bladeTaglines: Record<BladeId, string>;
   boardNames: Record<BoardId, string>;
   boardTaglines: Record<BoardId, string>;
+  landmarkTitles: Record<BoardId, string>;
+  landmarkFacts: Record<BoardId, string>;
+  serveHeadline: string;
+  serveSubtitle: string;
+  serveEmptyTitle: string;
+  serveEmptySub: string;
+  serveBombTag: string;
+  portionHemat: string;
+  portionSpesial: string;
+  portionJuragan: string;
+  platedCountLabel: string;
+  tapToSkipHint: string;
+  introReadyCallout: string;
+  introLocationBadge: string;
   swipeHint: string;
   watchHazardsHint: string;
   sliceToPlayHint: string;
@@ -116,7 +130,7 @@ const EN_BUNDLE: TranslationBundle = {
   homeButton: 'HOME',
   soundOn: 'SFX ON',
   soundOff: 'MUTED',
-  reviveTitle: 'KADE LADA!',
+  reviveTitle: 'KADÉ LADA!',
   reviveSub: 'Spicy cabai boom! Save your run?',
   reviveWatchAd: 'REVIVE (AD)',
   reviveSkip: 'END RUN',
@@ -150,7 +164,7 @@ const EN_BUNDLE: TranslationBundle = {
   shopUnlockedToast: 'Unlocked {item}!',
   comboMantap: 'MANTAP!',
   comboMantapSub: '3× COMBO',
-  comboRaoseun: 'RAOSEUN!',
+  comboRaoseun: 'RAOS PISAN!',
   comboRaoseunSub: '4× COMBO',
   comboLadaPisan: 'LADA PISAN!',
   comboLadaPisanSub: '{n}× COMBO',
@@ -160,9 +174,9 @@ const EN_BUNDLE: TranslationBundle = {
   frenzySub: '2× SCORE!',
   goldenTitle: 'BATAGOR EMAS!',
   goldenSub: 'SLASH FAST!',
-  gosongTitle: 'ADUH GOSONG!',
+  gosongTitle: 'BURNT TUTUNG!',
   gosongSub: '-5 PTS',
-  cabaiTitle: 'KADE LADA!',
+  cabaiTitle: 'KADÉ LADA!',
   cabaiSub: '-10 PTS',
   missCallout: 'MISS!',
   revisitToastEducation: 'Revisit Bonus: +{coins} Koin Kacang!',
@@ -192,12 +206,38 @@ const EN_BUNDLE: TranslationBundle = {
     gerobak_klasik: 'Gerobak',
     braga_night: 'Braga Night',
     alunalun_festival: 'Alun-Alun',
+    gedung_sate: 'Gedung Sate',
   },
   boardTaglines: {
     gerobak_klasik: 'Warm Wood Cart',
     braga_night: 'Neon Street Lights',
     alunalun_festival: 'Bandung Lantern Fest',
+    gedung_sate: 'Iconic 6-Skewer Spire',
   },
+  landmarkTitles: {
+    gerobak_klasik: 'CIBADAK STREET FOOD',
+    braga_night: 'JALAN BRAGA',
+    alunalun_festival: 'ALUN-ALUN BANDUNG',
+    gedung_sate: 'GEDUNG SATE',
+  },
+  landmarkFacts: {
+    gerobak_klasik: 'Crispy Bandung Batagor heritage since 1968',
+    braga_night: 'Historic Art Deco boulevard of Paris van Java',
+    alunalun_festival: 'City square & Masjid Raya twin minarets',
+    gedung_sate: 'Est. 1920 · 6-skewer spire = 6 million guilders',
+  },
+  serveHeadline: 'BON APPÉTIT!',
+  serveSubtitle: 'Wilujeng Tuang!',
+  serveEmptyTitle: 'EMPTY PLATE!',
+  serveEmptySub: 'Slice some batagor first!',
+  serveBombTag: 'EXTRA SPICY!',
+  portionHemat: 'Snack Portion',
+  portionSpesial: 'Special Portion',
+  portionJuragan: 'Juragan Mountain!',
+  platedCountLabel: '{n} SLICED',
+  tapToSkipHint: 'TAP TO SKIP',
+  introReadyCallout: 'READY? SLICE!',
+  introLocationBadge: 'BANDUNG, WEST JAVA',
   swipeHint: 'Swipe snacks • Combo 3+!',
   watchHazardsHint: 'Avoid Cabai & Gosong!',
   sliceToPlayHint: 'Tap or Slice a Mode!',
@@ -227,7 +267,7 @@ const ID_BUNDLE: TranslationBundle = {
   homeButton: 'BERANDA',
   soundOn: 'SUARA ON',
   soundOff: 'BISU',
-  reviveTitle: 'KADE LADA!',
+  reviveTitle: 'KADÉ LADA!',
   reviveSub: 'Kena bom cabai! Lanjut main?',
   reviveWatchAd: 'BANGKIT (IKLAN)',
   reviveSkip: 'AKHIRI',
@@ -261,7 +301,7 @@ const ID_BUNDLE: TranslationBundle = {
   shopUnlockedToast: '{item} terbuka!',
   comboMantap: 'MANTAP!',
   comboMantapSub: 'KOMBO 3×',
-  comboRaoseun: 'RAOSEUN!',
+  comboRaoseun: 'RAOS PISAN!',
   comboRaoseunSub: 'KOMBO 4×',
   comboLadaPisan: 'LADA PISAN!',
   comboLadaPisanSub: 'KOMBO {n}×',
@@ -271,9 +311,9 @@ const ID_BUNDLE: TranslationBundle = {
   frenzySub: 'SKOR 2×!',
   goldenTitle: 'BATAGOR EMAS!',
   goldenSub: 'IRIS CEPAT!',
-  gosongTitle: 'ADUH GOSONG!',
+  gosongTitle: 'ADUH TUTUNG!',
   gosongSub: '-5 POIN',
-  cabaiTitle: 'KADE LADA!',
+  cabaiTitle: 'KADÉ LADA!',
   cabaiSub: '-10 POIN',
   missCallout: 'LEWAT!',
   revisitToastEducation: 'Bonus Kembali: +{coins} Koin Kacang!',
@@ -303,12 +343,38 @@ const ID_BUNDLE: TranslationBundle = {
     gerobak_klasik: 'Gerobak',
     braga_night: 'Malam Braga',
     alunalun_festival: 'Alun-Alun',
+    gedung_sate: 'Gedung Sate',
   },
   boardTaglines: {
     gerobak_klasik: 'Talenan Kayu Hangat',
     braga_night: 'Nuansa Malam Bandung',
     alunalun_festival: 'Festival Lentera',
+    gedung_sate: 'Ikon 6 Tusuk Sate',
   },
+  landmarkTitles: {
+    gerobak_klasik: 'KULINER CIBADAK',
+    braga_night: 'JALAN BRAGA',
+    alunalun_festival: 'ALUN-ALUN BANDUNG',
+    gedung_sate: 'GEDUNG SATE',
+  },
+  landmarkFacts: {
+    gerobak_klasik: 'Jajanan legendaris Batagor Bandung sejak 1968',
+    braga_night: 'Koridor Art Deco bersejarah Paris van Java',
+    alunalun_festival: 'Jantung kota & menara kembar Masjid Raya',
+    gedung_sate: 'Dibangun 1920 · 6 tusuk sate = 6 juta gulden',
+  },
+  serveHeadline: 'SELAMAT MAKAN!',
+  serveSubtitle: 'Wilujeng tuang, Mang!',
+  serveEmptyTitle: 'PIRING KOSONG!',
+  serveEmptySub: 'Iris batagor dulu, Mang!',
+  serveBombTag: 'KEPEDESAN!',
+  portionHemat: 'Porsi Hemat',
+  portionSpesial: 'Porsi Spesial',
+  portionJuragan: 'Porsi Juragan!',
+  platedCountLabel: '{n} POTONG',
+  tapToSkipHint: 'KETUK UNTUK LEWATI',
+  introReadyCallout: 'SIAP? GASKEUN!',
+  introLocationBadge: 'BANDUNG, JAWA BARAT',
   swipeHint: 'Iris jajanan • Kombo 3+!',
   watchHazardsHint: 'Hindari Cabai & Gosong!',
   sliceToPlayHint: 'Ketuk atau Iris Mode!',

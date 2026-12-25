@@ -177,7 +177,14 @@ describe('Android Batagor Slayer app options & back button', () => {
     expect(app.handleBackButton()).toBe(true);
     expect(app.handleBackButton()).toBe(false);
 
-    // Start Classic (classicRect x=68..472, y=468..554)
+    // Start Classic -> enters STAGE_INTRO
+    tap(270, 510);
+    // Back during STAGE_INTRO returns to TITLE
+    expect(app.handleBackButton()).toBe(true);
+    expect(app.handleBackButton()).toBe(false);
+
+    // Start Classic again -> skip STAGE_INTRO by tapping anywhere -> PLAYING
+    tap(270, 510);
     tap(270, 510);
     // First back pauses PLAYING
     expect(app.handleBackButton()).toBe(true);
