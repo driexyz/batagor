@@ -74,6 +74,7 @@ if (import.meta.env.DEV) {
     plating: (count: number, bomb = false, comedy = 0) =>
       app.previewPlatingForDev(count, bomb, comedy),
     sagaMap: (unlockedUpTo = 8) => app.previewSagaMapForDev(unlockedUpTo),
+    sagaTab: (tabId: 'bdg' | 'jbr' | 'jtg' | 'jtm' | 'nsr') => app.previewSagaTabForDev(tabId),
     dailyMissions: () => app.previewDailyMissionsForDev(),
     sagaStage: (stageId = 8) => app.startSagaStageForDev(stageId),
     sagaVictory: (stageId = 5, stars: 1 | 2 | 3 = 3) =>

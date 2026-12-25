@@ -5,6 +5,9 @@ import { generateWave } from '../src/game/physics';
 import {
   BANDUNG_CHAPTERS,
   BANDUNG_STAGES,
+  SAGA_PAPER_LEFT,
+  SAGA_PAPER_RIGHT,
+  SAGA_PROVINCE_TABS,
   SAGA_REGIONS,
   SAGA_STAR_VAULTS,
   getSagaMapLayout,
@@ -187,5 +190,44 @@ describe('GameEngine Saga Integration', () => {
     expect(engine.claimSagaVault(15)).toBe(150);
     expect(engine.save.coins).toBe(coinsBefore + 150);
     expect(engine.claimSagaVault(15)).toBe(0);
+  });
+
+  it('keeps Pure 4 layout strictly inside open notebook paper and handles province tab switching cleanly', () => {
+    expect(SAGA_PROVINCE_TABS).toHaveLength(5);
+    expect(SAGA_PROVINCE_TABS.filter((t) => t.available).map((t) => t.id)).toEqual(['bdg']);
+    for (const tab of SAGA_PROVINCE_TABS) {
+      if (!tab.available) {
+        expect(tab.teasersId.length).toBeGreaterThan(0);
+        expect(tab.teasersEn.length).toBe(tab.teasersId.length);
+      }
+    }
+
+    const layout = getSagaMapLayout('bandung');
+    for (const node of layout.nodes) {
+      expect(node.x).toBeGreaterThanOrEqual(SAGA_PAPER_LEFT + 36);
+      expect(node.x).toBeLessThanOrEqual(SAGA_PAPER_RIGHT - 36);
+    }
+    for (const pc of layout.postcards) {
+      expect(pc.x).toBeGreaterThanOrEqual(SAGA_PAPER_LEFT + 12);
+      expect(pc.x + pc.w).toBeLessThanOrEqual(SAGA_PAPER_RIGHT - 12);
+    }
+    for (const vault of layout.vaults) {
+      expect(vault.x - 36).toBeGreaterThanOrEqual(SAGA_PAPER_LEFT + 12);
+      expect(vault.x + 36).toBeLessThanOrEqual(SAGA_PAPER_RIGHT - 12);
+    }
+
+    const engine = new GameEngine(createDefaultSave('id'), () => 0.5);
+    engine.openSagaMap();
+    expect(engine.sagaActiveTab).toBe('bdg');
+    engine.selectSagaStage(1);
+    expect(engine.sagaSelectedStageId).toBe(1);
+
+    engine.setSagaProvinceTab('jbr');
+    expect(engine.sagaActiveTab).toBe('jbr');
+    expect(engine.sagaSelectedStageId).toBeNull();
+    expect(engine.save.saga.activeRegion).toBe('bandung');
+
+    engine.openSagaMap();
+    expect(engine.sagaActiveTab).toBe('bdg');
   });
 });

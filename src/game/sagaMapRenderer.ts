@@ -3,6 +3,7 @@ import {
   LOGICAL_WIDTH,
   type PlatformCanvas,
   type PlatformImage,
+  type SagaProvinceTabId,
 } from '../types/contracts';
 import { getBladeDef } from './catalog';
 import { countClaimableDailyRewards } from './dailyMissions';
@@ -23,23 +24,31 @@ import {
 import { formatTemplate, type TranslationBundle } from './i18n';
 import type { LoadedAssets } from './renderer';
 import {
+  SAGA_PAPER_CENTER,
+  SAGA_PAPER_LEFT,
+  SAGA_PAPER_RIGHT,
+  SAGA_PROVINCE_TABS,
   SAGA_REGIONS,
   getChapterStars,
   getNextUnfinishedStageId,
   getSagaChapter,
   getSagaMapLayout,
+  getSagaProvinceTab,
   getSagaStage,
   getTotalSagaStars,
   type SagaChapterDef,
   type SagaMapLayout,
   type SagaNodeLayout,
+  type SagaProvinceTabDef,
   type SagaStageDef,
   type SagaVaultLayout,
 } from './sagaCatalog';
 
 const FONT_FAMILY = '"Trebuchet MS", "Arial Rounded MT Bold", "Helvetica Neue", sans-serif';
+const PAPER_W = SAGA_PAPER_RIGHT - SAGA_PAPER_LEFT; // 464px
 const TILE_HEIGHT = 512;
 const TILE_SLOT_COUNT = 3;
+const LINE_SPACING = 26;
 
 interface MapTileSlot {
   tileIdx: number;
@@ -53,7 +62,6 @@ function isImgReady(img?: PlatformImage): img is PlatformImage {
 }
 
 function sampleRoadPoints(layout: SagaMapLayout): Array<{ x: number; y: number }> {
-  // Nodes go South (index 0) -> North (index 34); return smooth interpolated polyline
   const pts: Array<{ x: number; y: number }> = [];
   for (let i = 0; i < layout.nodes.length; i += 1) {
     const a = layout.nodes[i];
@@ -75,6 +83,234 @@ function sampleRoadPoints(layout: SagaMapLayout): Array<{ x: number; y: number }
   return pts;
 }
 
+/** Organic scalloped perimeter for wax seals and gold-foil boss culinary stamps. */
+function traceScallopedPath(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  baseR: number,
+  amp: number,
+  lobes: number,
+): void {
+  const samples = lobes * 6;
+  ctx.beginPath();
+  for (let i = 0; i <= samples; i += 1) {
+    const ang = (Math.PI * 2 * i) / samples;
+    const r = baseR + Math.sin(ang * lobes) * amp;
+    const px = cx + Math.cos(ang) * r;
+    const py = cy + Math.sin(ang) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+/** Right-side rounded tab path with flat left edge anchored into the notebook page. */
+function traceRightTabPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.arcTo(x + w, y, x + w, y + rad, rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.arcTo(x + w, y + h, x + w - rad, y + h, rad);
+  ctx.lineTo(x, y + h);
+  ctx.closePath();
+}
+
+/** Tiny crisp vector padlock icon (avoids OS emoji/glyph font quirks). */
+function drawMiniPadlock(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale = 1,
+  bodyColor = '#E7AE37',
+  strokeColor = '#3E220D',
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  // Shackle
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, -3.5, 4.6, Math.PI, 0, false);
+  ctx.stroke();
+  // Lock body
+  drawRoundedRect(ctx, -7, -2.5, 14, 11.5, 3, bodyColor, strokeColor, 1.8);
+  // Keyhole
+  ctx.fillStyle = strokeColor;
+  ctx.beginPath();
+  ctx.arc(0, 2.2, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(-1, 2.6, 2, 3.6);
+  ctx.restore();
+}
+
+/** Delicate sepia-ink culinary doodles baked into the lined notebook background. */
+function drawSepiaDoodle(
+  ctx: CanvasRenderingContext2D,
+  kind: number,
+  x: number,
+  y: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = 'rgba(116, 72, 40, 0.30)';
+  ctx.fillStyle = 'rgba(208, 174, 128, 0.14)';
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const variant = ((kind % 3) + 3) % 3;
+  if (variant === 0) {
+    // Crispy batagor triangle + tiny crumb dots
+    ctx.rotate(-0.18);
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.lineTo(17, 10);
+    ctx.lineTo(-15, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-4, -3);
+    ctx.lineTo(6, 4);
+    ctx.moveTo(2, -7);
+    ctx.lineTo(10, 0);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(116, 72, 40, 0.25)';
+    ctx.beginPath();
+    ctx.arc(21, 9, 1.8, 0, Math.PI * 2);
+    ctx.arc(17, 16, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (variant === 1) {
+    // Jeruk limau / lime wedge
+    ctx.rotate(0.24);
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 11.5, 0.12, Math.PI - 0.12);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(-7, 9.5);
+    ctx.moveTo(0, 0); ctx.lineTo(0, 11);
+    ctx.moveTo(0, 0); ctx.lineTo(7, 9.5);
+    ctx.stroke();
+  } else {
+    // Cabai rawit + steam curl
+    ctx.rotate(-0.35);
+    ctx.beginPath();
+    ctx.moveTo(-14, 4);
+    ctx.quadraticCurveTo(-2, -10, 15, -4);
+    ctx.quadraticCurveTo(2, 10, -14, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Stem
+    ctx.beginPath();
+    ctx.moveTo(14, -4);
+    ctx.quadraticCurveTo(19, -9, 21, -6);
+    ctx.stroke();
+    // Tiny steam wave
+    ctx.beginPath();
+    ctx.moveTo(-6, -12);
+    ctx.quadraticCurveTo(-3, -16, -6, -20);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/** Rustic dark gerobak wood plank background behind the open scrapbook. */
+function drawWoodDesk(ctx: CanvasRenderingContext2D): void {
+  const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+  grad.addColorStop(0, '#5B371F');
+  grad.addColorStop(0.5, '#432512');
+  grad.addColorStop(1, '#54311B');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  // Subtle horizontal plank seams
+  const seams = [92, 238, 392, 546, 704, 858];
+  ctx.strokeStyle = 'rgba(22, 10, 3, 0.42)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < seams.length; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(0, seams[i]);
+    ctx.lineTo(LOGICAL_WIDTH, seams[i]);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(176, 122, 76, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, seams[i] + 2);
+    ctx.lineTo(LOGICAL_WIDTH, seams[i] + 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(22, 10, 3, 0.42)';
+    ctx.lineWidth = 2;
+  }
+
+  // Light wood grain streaks
+  ctx.strokeStyle = 'rgba(228, 178, 122, 0.08)';
+  ctx.lineWidth = 1.4;
+  for (let gy = 18; gy < LOGICAL_HEIGHT; gy += 34) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.bezierCurveTo(160, gy + ((gy % 3) - 1) * 4, 380, gy - ((gy % 2) ? 3 : -2), LOGICAL_WIDTH, gy + 1);
+    ctx.stroke();
+  }
+}
+
+/** Decorative crimson double-line menu ornament matching the Sundanese recipe book header. */
+function drawMenuDivider(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  y: number,
+  halfW: number,
+  withFlourish = true,
+): void {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(138, 42, 30, 0.72)';
+  ctx.fillStyle = 'rgba(138, 42, 30, 0.72)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(centerX - halfW, y);
+  ctx.lineTo(centerX + halfW, y);
+  ctx.stroke();
+
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(centerX - halfW + 18, y + 3.5);
+  ctx.lineTo(centerX + halfW - 18, y + 3.5);
+  ctx.stroke();
+
+  if (withFlourish) {
+    ctx.beginPath();
+    ctx.moveTo(centerX, y - 4);
+    ctx.lineTo(centerX + 5, y);
+    ctx.lineTo(centerX, y + 4);
+    ctx.lineTo(centerX - 5, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(centerX - halfW, y, 2.2, 0, Math.PI * 2);
+    ctx.arc(centerX + halfW, y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export class SagaMapRenderer {
   private readonly createOffscreen?: (w: number, h: number) => PlatformCanvas | null;
   private tileSlots: MapTileSlot[] = [];
@@ -92,125 +328,100 @@ export class SagaMapRenderer {
     return this.roadPoints;
   }
 
+  /** Bakes aged ruled notebook paper, crimson margins, sepia doodles & dotted travel ink trail. */
   private drawTerrainBand(
     ctx: CanvasRenderingContext2D,
     layout: SagaMapLayout,
     worldTopY: number,
     height: number,
   ): void {
-    // 1. Continuous world-space parchment gradient (South → North) so 512px tile boundaries are seamless
-    const chapters = SAGA_REGIONS.bandung.chapters;
+    // 1. Continuous warm cream handmade paper gradient (zero tile seams across 512px boundaries!)
     const grad = ctx.createLinearGradient(0, -worldTopY, 0, layout.totalHeight - worldTopY);
-    grad.addColorStop(0, chapters[chapters.length - 1].themeBgTop);
-    for (let i = layout.chapterBounds.length - 1; i >= 0; i -= 1) {
-      const b = layout.chapterBounds[i];
-      const ch = chapters[b.chapterIndex];
-      const stop = Math.max(0.01, Math.min(0.99, b.midY / layout.totalHeight));
-      grad.addColorStop(stop, ch.themeBgTop);
-    }
-    grad.addColorStop(1, chapters[0].themeBgBottom);
+    grad.addColorStop(0, '#F7EED6');
+    grad.addColorStop(0.28, '#FBF2DC');
+    grad.addColorStop(0.55, '#F8ECD1');
+    grad.addColorStop(0.82, '#FBF2DA');
+    grad.addColorStop(1, '#F5E7C9');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, height);
+    ctx.fillRect(0, 0, PAPER_W, height);
 
-    // 2. Vintage map grid ticks & topographic contour arcs
-    ctx.strokeStyle = 'rgba(133, 74, 36, 0.08)';
-    ctx.lineWidth = 1.2;
-    const firstGridY = Math.floor(worldTopY / 128) * 128;
-    for (let gy = firstGridY; gy <= worldTopY + height; gy += 128) {
-      const ly = gy - worldTopY;
+    // Subtle soft aged paper vignette on far right/left edges
+    const edgeShadeL = ctx.createLinearGradient(0, 0, 26, 0);
+    edgeShadeL.addColorStop(0, 'rgba(130, 88, 48, 0.14)');
+    edgeShadeL.addColorStop(1, 'rgba(130, 88, 48, 0)');
+    ctx.fillStyle = edgeShadeL;
+    ctx.fillRect(0, 0, 26, height);
+
+    const edgeShadeR = ctx.createLinearGradient(PAPER_W - 22, 0, PAPER_W, 0);
+    edgeShadeR.addColorStop(0, 'rgba(130, 88, 48, 0)');
+    edgeShadeR.addColorStop(1, 'rgba(130, 88, 48, 0.12)');
+    ctx.fillStyle = edgeShadeR;
+    ctx.fillRect(PAPER_W - 22, 0, 22, height);
+
+    // 2. Vintage ruled notebook horizontal lines
+    ctx.strokeStyle = 'rgba(154, 118, 78, 0.16)';
+    ctx.lineWidth = 1;
+    const firstLineY = Math.floor(worldTopY / LINE_SPACING) * LINE_SPACING;
+    for (let gy = firstLineY; gy <= worldTopY + height; gy += LINE_SPACING) {
+      const ly = gy - worldTopY + 0.5;
       ctx.beginPath();
       ctx.moveTo(0, ly);
-      ctx.lineTo(LOGICAL_WIDTH, ly);
-      ctx.stroke();
-    }
-    for (let gx = 90; gx < LOGICAL_WIDTH; gx += 120) {
-      ctx.beginPath();
-      ctx.moveTo(gx, 0);
-      ctx.lineTo(gx, height);
+      ctx.lineTo(PAPER_W, ly);
       ctx.stroke();
     }
 
-    // Topographic highland hills near Lembang / Pasupati / organic map spots
-    const firstContour = Math.floor(worldTopY / 210) * 210;
-    for (let cy = firstContour; cy <= worldTopY + height + 120; cy += 210) {
-      const seed = Math.round(cy / 210);
-      const cx = seed % 2 === 0 ? 78 : 462;
-      const ly = cy - worldTopY;
-      ctx.strokeStyle =
-        cy < 1200 ? 'rgba(42, 112, 76, 0.14)' : 'rgba(133, 74, 36, 0.09)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.ellipse(cx, ly, 92, 46, 0.15 * (seed % 2 === 0 ? 1 : -1), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(cx, ly, 58, 28, 0.15 * (seed % 2 === 0 ? 1 : -1), 0, Math.PI * 2);
-      ctx.stroke();
+    // Subtle vertical crimson margin line near left spine
+    ctx.strokeStyle = 'rgba(182, 78, 56, 0.18)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(28.5, 0);
+    ctx.lineTo(28.5, height);
+    ctx.moveTo(32.5, 0);
+    ctx.lineTo(32.5, height);
+    ctx.stroke();
 
-      // Subtle Bandung roadside trees / foliage tufts
-      const treeX = seed % 2 === 0 ? 488 : 52;
-      const treeY = ly - 44;
-      ctx.fillStyle = cy < 1300 ? 'rgba(54, 128, 84, 0.28)' : 'rgba(138, 128, 62, 0.22)';
-      ctx.beginPath();
-      ctx.arc(treeX, treeY, 16, 0, Math.PI * 2);
-      ctx.arc(treeX - 11, treeY + 6, 11, 0, Math.PI * 2);
-      ctx.arc(treeX + 12, treeY + 7, 10, 0, Math.PI * 2);
-      ctx.fill();
+    // 3. Hand-drawn sepia-ink margin doodles (batagor, lime wedge, chili)
+    const firstDoodleY = Math.floor(worldTopY / 190) * 190;
+    for (let dy = firstDoodleY; dy <= worldTopY + height + 80; dy += 190) {
+      const seed = Math.round(dy / 190);
+      const onLeft = seed % 2 === 0;
+      const dx = onLeft ? 58 + (seed % 3) * 8 : PAPER_W - 56 - (seed % 3) * 6;
+      const ly = dy - worldTopY;
+      drawSepiaDoodle(ctx, seed, dx, ly);
     }
 
-    // 3. Soft district divider ribbons between chapters
+    // 4. Soft chapter divider dashed lines (sepia ink)
     for (let c = 1; c < layout.chapterBounds.length; c += 1) {
       const dividerY = layout.chapterBounds[c].bottomY - 6;
-      if (dividerY >= worldTopY - 30 && dividerY <= worldTopY + height + 30) {
+      if (dividerY >= worldTopY - 24 && dividerY <= worldTopY + height + 24) {
         const ly = dividerY - worldTopY;
         ctx.save();
-        ctx.strokeStyle = 'rgba(133, 74, 36, 0.30)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([10, 8]);
+        ctx.strokeStyle = 'rgba(138, 42, 30, 0.28)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([8, 8]);
         ctx.beginPath();
-        ctx.moveTo(24, ly);
-        ctx.lineTo(LOGICAL_WIDTH - 24, ly);
+        ctx.moveTo(38, ly);
+        ctx.lineTo(PAPER_W - 20, ly);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
       }
     }
 
-    // 4. Static cobblestone S-curve road base (walnut casing + warm sand bed)
+    // 5. Hand-drawn dotted sepia-ink travel route connecting all 35 nodes
     const pts = this.getRoadPoints(layout);
     ctx.save();
-    ctx.translate(0, -worldTopY);
+    ctx.translate(-SAGA_PAPER_LEFT, -worldTopY);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-
-    // Ground drop shadow
-    ctx.beginPath();
-    for (let i = 0; i < pts.length; i += 1) {
-      if (i === 0) ctx.moveTo(pts[i].x, pts[i].y + 4);
-      else ctx.lineTo(pts[i].x, pts[i].y + 4);
-    }
-    ctx.strokeStyle = 'rgba(56, 26, 8, 0.22)';
-    ctx.lineWidth = 30;
-    ctx.stroke();
-
-    // Outer walnut casing
-    ctx.strokeStyle = '#6E3B1B';
-    ctx.lineWidth = 28;
+    ctx.strokeStyle = 'rgba(116, 75, 42, 0.68)';
+    ctx.lineWidth = 4.2;
+    ctx.setLineDash([9, 9]);
     ctx.beginPath();
     for (let i = 0; i < pts.length; i += 1) {
       if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
       else ctx.lineTo(pts[i].x, pts[i].y);
     }
-    ctx.stroke();
-
-    // Inner sand roadbed
-    ctx.strokeStyle = '#F7E7C4';
-    ctx.lineWidth = 20;
-    ctx.stroke();
-
-    // Subtle cobblestone dashed centerline
-    ctx.strokeStyle = 'rgba(148, 92, 46, 0.42)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([10, 12]);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
@@ -223,18 +434,16 @@ export class SagaMapRenderer {
         return this.tileSlots[i];
       }
     }
-
     if (!this.createOffscreen) return null;
 
     let slot: MapTileSlot | null = null;
     if (this.tileSlots.length < TILE_SLOT_COUNT) {
-      const canvas = this.createOffscreen(LOGICAL_WIDTH, TILE_HEIGHT);
+      const canvas = this.createOffscreen(PAPER_W, TILE_HEIGHT);
       const ctx = canvas?.getContext('2d');
       if (!canvas || !ctx) return null;
       slot = { tileIdx, canvas, ctx, lastUsed: ++this.useCounter };
       this.tileSlots.push(slot);
     } else {
-      // Recycle least-recently-used slot in our 3-tile ring buffer (~3.3 MB RAM total!)
       slot = this.tileSlots[0];
       for (let i = 1; i < this.tileSlots.length; i += 1) {
         if (this.tileSlots[i].lastUsed < slot.lastUsed) {
@@ -246,65 +455,113 @@ export class SagaMapRenderer {
     }
 
     const worldTopY = tileIdx * TILE_HEIGHT;
-    slot.ctx.clearRect(0, 0, LOGICAL_WIDTH, TILE_HEIGHT);
+    slot.ctx.clearRect(0, 0, PAPER_W, TILE_HEIGHT);
     this.drawTerrainBand(slot.ctx, layout, worldTopY, TILE_HEIGHT);
     return slot;
   }
 
-  private drawDistrictFinial(
+  /** Draws one physical die-cut province divider tab protruding from the right edge of the book. */
+  private drawProvinceTab(
     ctx: CanvasRenderingContext2D,
-    cx: number,
-    cy: number,
-    kind: SagaChapterDef['finialKind'],
+    tab: SagaProvinceTabDef,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    isActive: boolean,
+    isPressed: boolean,
   ): void {
+    const pressOffset = isPressed ? 2 : 0;
+    const tx = x + (isActive ? 0 : 2) + pressOffset;
+    const tw = w - (isActive ? 0 : 2);
     ctx.save();
-    ctx.translate(cx, cy);
-    ctx.fillStyle = '#FCD34D';
-    ctx.strokeStyle = '#3B1806';
+
+    // Soft drop shadow on wooden desk
+    traceRightTabPath(ctx, tx + 2, y + 4, tw, h, 10);
+    ctx.fillStyle = 'rgba(20, 8, 2, 0.34)';
+    ctx.fill();
+
+    // Bottom lip bevel
+    traceRightTabPath(ctx, tx, y + 3, tw, h - 1, 10);
+    ctx.fillStyle = tab.lipColor;
+    ctx.fill();
+    ctx.strokeStyle = '#311608';
     ctx.lineWidth = 2;
-    switch (kind) {
-      case 'sate':
-        // Iconic 6-skewer Gedung Sate spire silhouette
-        ctx.beginPath();
-        ctx.moveTo(0, -16);
-        ctx.lineTo(10, 0);
-        ctx.lineTo(-10, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, -18, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-      case 'pine':
-        ctx.fillStyle = '#34D399';
-        ctx.beginPath();
-        ctx.moveTo(0, -17);
-        ctx.lineTo(12, 1);
-        ctx.lineTo(-12, 1);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        break;
-      case 'cable':
-        ctx.beginPath();
-        ctx.moveTo(-12, 0);
-        ctx.lineTo(0, -16);
-        ctx.lineTo(12, 0);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, -16, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-      default:
-        drawStarPath(ctx, 0, -9, 5, 10, 5);
-        ctx.fill();
-        ctx.stroke();
-        break;
+    ctx.stroke();
+
+    // Main tab face
+    traceRightTabPath(ctx, tx, y, tw, h - 3, 10);
+    ctx.fillStyle = tab.color;
+    ctx.fill();
+    ctx.strokeStyle = isActive ? '#FFF1C1' : '#311608';
+    ctx.lineWidth = isActive ? 2.2 : 1.8;
+    ctx.stroke();
+
+    if (!isActive && !tab.available) {
+      // Subtle muted glaze on inactive locked province tabs
+      traceRightTabPath(ctx, tx + 1, y + 1, tw - 2, h - 5, 9);
+      ctx.fillStyle = 'rgba(42, 24, 14, 0.14)';
+      ctx.fill();
     }
+
+    // Subtle stitched inner seam near right edge
+    ctx.strokeStyle = 'rgba(255, 246, 224, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(tx + tw - 8, y + 9);
+    ctx.lineTo(tx + tw - 8, y + h - 11);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const labelCx = tx + tw * 0.5 + 1;
+    const labelCy = y + h * 0.5 - 1;
+
+    if (tab.id === 'bdg') {
+      // Miniature steaming bowl icon above horizontal BDG label
+      ctx.save();
+      ctx.translate(labelCx, labelCy - 12);
+      ctx.fillStyle = '#3A1804';
+      ctx.beginPath();
+      ctx.arc(0, 2, 9.5, 0, Math.PI, false);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(-6, 10, 12, 2.2);
+      // Tiny steam curls
+      ctx.strokeStyle = '#3A1804';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      for (let i = -1; i <= 1; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(i * 4.2, -1);
+        ctx.quadraticCurveTo(i * 4.2 + 2, -5, i * 4.2 - 1, -8);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.font = `900 12px ${FONT_FAMILY}`;
+      ctx.fillStyle = tab.textColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tab.code, labelCx, labelCy + 13);
+    } else {
+      // Rotated bold province code + tiny padlock dot at bottom
+      ctx.save();
+      ctx.translate(labelCx, labelCy - 7);
+      ctx.rotate(Math.PI * 0.5);
+      ctx.font = `900 13px ${FONT_FAMILY}`;
+      ctx.fillStyle = tab.textColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tab.code, 0, 0);
+      ctx.restore();
+      drawMiniPadlock(ctx, labelCx, labelCy + 20, 0.55, '#F8E3B5', '#3A1804');
+    }
+
     ctx.restore();
   }
 
+  /** Vintage landmark postcard taped onto the notebook with batik washi tape & brass paperclip. */
   private drawPostcard(
     ctx: CanvasRenderingContext2D,
     pc: SagaMapLayout['postcards'][number],
@@ -321,17 +578,17 @@ export class SagaMapRenderer {
     ctx.rotate(pc.angleRad);
 
     // Paper drop shadow
-    drawRoundedRect(ctx, -pc.w * 0.5 + 3, -pc.h * 0.5 + 5, pc.w, pc.h, 8, 'rgba(42, 18, 6, 0.24)');
-    // Cream vintage polaroid border
-    drawRoundedRect(ctx, -pc.w * 0.5, -pc.h * 0.5, pc.w, pc.h, 8, '#FFF8E7', '#7A4922', 2.4);
+    drawRoundedRect(ctx, -pc.w * 0.5 + 3, -pc.h * 0.5 + 5, pc.w, pc.h, 6, 'rgba(60, 32, 12, 0.22)');
+    // Warm cream polaroid frame
+    drawRoundedRect(ctx, -pc.w * 0.5, -pc.h * 0.5, pc.w, pc.h, 6, '#FFF9EB', '#8D633B', 2);
 
-    // Landmark photo crop
+    // Photo crop
     const imgX = -pc.w * 0.5 + 7;
     const imgY = -pc.h * 0.5 + 7;
     const imgW = pc.w - 14;
-    const imgH = pc.h - 32;
+    const imgH = pc.h - 30;
     ctx.save();
-    roundedRectPath(ctx, imgX, imgY, imgW, imgH, 5);
+    roundedRectPath(ctx, imgX, imgY, imgW, imgH, 3);
     ctx.clip();
     const img = assets.landmarks[pc.boardId];
     if (isImgReady(img)) {
@@ -350,31 +607,83 @@ export class SagaMapRenderer {
       ctx.fillRect(imgX, imgY, imgW, imgH);
     }
     if (!isUnlocked) {
-      ctx.fillStyle = 'rgba(48, 32, 20, 0.42)';
+      ctx.fillStyle = 'rgba(72, 48, 28, 0.42)';
       ctx.fillRect(imgX, imgY, imgW, imgH);
     }
     ctx.restore();
 
+    // Crisp inner hairline border around photo
+    drawRoundedRect(ctx, imgX, imgY, imgW, imgH, 3, undefined, 'rgba(92, 54, 24, 0.32)', 1);
+
     // Caption strip
     const cap = s.localeCode === 'ID' ? chapter.nameId : chapter.nameEn;
-    ctx.font = `800 11px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#4A250E';
+    ctx.font = `800 10px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#4E2A12';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(cap.toUpperCase(), 0, pc.h * 0.5 - 12);
+    ctx.fillText(cap.toUpperCase(), 0, pc.h * 0.5 - 11.5);
 
-    // Brass thumbtack pin at top center
-    ctx.fillStyle = '#3B1806';
+    // Patterned terracotta batik washi tape across top center
+    ctx.save();
+    ctx.translate(0, -pc.h * 0.5 - 2);
+    ctx.rotate(-0.04);
+    const tapeW = 66;
+    const tapeH = 18;
+    // Slight notched ends
     ctx.beginPath();
-    ctx.arc(0, -pc.h * 0.5 + 2, 6.5, 0, Math.PI * 2);
+    ctx.moveTo(-tapeW * 0.5, -tapeH * 0.5);
+    ctx.lineTo(tapeW * 0.5, -tapeH * 0.5);
+    ctx.lineTo(tapeW * 0.5 - 3, 0);
+    ctx.lineTo(tapeW * 0.5, tapeH * 0.5);
+    ctx.lineTo(-tapeW * 0.5, tapeH * 0.5);
+    ctx.lineTo(-tapeW * 0.5 + 3, 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(200, 92, 58, 0.86)';
     ctx.fill();
-    ctx.fillStyle = '#F6C445';
-    ctx.beginPath();
-    ctx.arc(-0.5, -pc.h * 0.5 + 1.5, 4.5, 0, Math.PI * 2);
-    ctx.fill();
+    // Tiny cream batik diamond pattern
+    ctx.strokeStyle = 'rgba(255, 242, 214, 0.65)';
+    ctx.lineWidth = 1.2;
+    for (let dx = -22; dx <= 22; dx += 11) {
+      ctx.beginPath();
+      ctx.moveTo(dx, -5);
+      ctx.lineTo(dx + 4, 0);
+      ctx.lineTo(dx, 5);
+      ctx.lineTo(dx - 4, 0);
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Metallic brass paperclip on top corner (opposite postcard tilt)
+    const clipRight = pc.angleRad > 0;
+    ctx.save();
+    ctx.translate(clipRight ? pc.w * 0.5 - 20 : -pc.w * 0.5 + 20, -pc.h * 0.5 + 4);
+    ctx.rotate(clipRight ? 0.16 : -0.16);
+    ctx.strokeStyle = '#6E4514';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const traceClip = () => {
+      ctx.beginPath();
+      ctx.moveTo(-4, 18);
+      ctx.lineTo(-4, -8);
+      ctx.arc(0, -8, 4.5, Math.PI, 0, false);
+      ctx.lineTo(4.5, 16);
+      ctx.arc(1.2, 16, 3.3, 0, Math.PI, false);
+      ctx.lineTo(-2.1, -2);
+    };
+    traceClip();
+    ctx.stroke();
+    ctx.strokeStyle = '#F5CF76';
+    ctx.lineWidth = 1.6;
+    traceClip();
+    ctx.stroke();
+    ctx.restore();
+
     ctx.restore();
   }
 
+  /** Draws one passport-stamp / wax-seal / gold-foil stage node. */
   private drawNode(
     ctx: CanvasRenderingContext2D,
     node: SagaNodeLayout,
@@ -386,184 +695,259 @@ export class SagaMapRenderer {
     shakeOffsetX: number,
     t: number,
     s: TranslationBundle,
-    chapter: SagaChapterDef,
+    _chapter: SagaChapterDef,
   ): void {
     const cx = node.x + shakeOffsetX;
     const cy = screenY;
-    const rx = node.isBoss ? 41 : isActive ? 35 : 31;
-    const ry = node.isBoss ? 36 : isActive ? 31 : 28;
+    const baseR = node.isBoss ? 40 : isActive ? 34 : 31;
 
     ctx.save();
-    // Active pulsing rings (zero-gradient alpha rings for locked 60 FPS!)
+
+    // Active pulsing rings (zero-gradient alpha rings for locked 60 FPS)
     if (isActive) {
       const p1 = (t * 0.85) % 1;
       const p2 = (t * 0.85 + 0.5) % 1;
-      ctx.strokeStyle = `rgba(246, 164, 40, ${(1 - p1) * 0.65})`;
+      ctx.strokeStyle = `rgba(245, 158, 11, ${(1 - p1) * 0.65})`;
       ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, rx + 6 + p1 * 20, ry + 5 + p1 * 18, 0, 0, Math.PI * 2);
+      ctx.arc(cx, cy, baseR + 6 + p1 * 18, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.strokeStyle = `rgba(255, 224, 102, ${(1 - p2) * 0.55})`;
-      ctx.lineWidth = 2.8;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, rx + 4 + p2 * 20, ry + 3 + p2 * 18, 0, 0, Math.PI * 2);
+      ctx.arc(cx, cy, baseR + 4 + p2 * 18, 0, Math.PI * 2);
       ctx.stroke();
-    }
-
-    // Drop shadow & 3D ceramic lip
-    ctx.fillStyle = 'rgba(38, 16, 6, 0.34)';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 8, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    let faceFill = '#D7C3A3';
-    let lipFill = '#8B7357';
-    let rimStroke = '#4A3726';
-    let numColor = '#6B5540';
-
-    if (node.isBoss && !isLocked) {
-      faceFill = stars > 0 ? '#E11D48' : '#BE123C';
-      lipFill = '#701025';
-      rimStroke = '#FCD34D';
-      numColor = '#FFF8DC';
-    } else if (isActive) {
-      faceFill = '#F59E0B';
-      lipFill = '#9A3412';
-      rimStroke = '#3C1B06';
-      numColor = '#FFFDF0';
-    } else if (stars >= 3) {
-      faceFill = '#FACC15';
-      lipFill = '#A16207';
-      rimStroke = '#422006';
-      numColor = '#3A1804';
-    } else if (stars > 0) {
-      faceFill = '#16A34A';
-      lipFill = '#14532D';
-      rimStroke = '#0A2E1A';
-      numColor = '#FFFFFF';
     }
 
     if (node.isBoss) {
-      this.drawDistrictFinial(ctx, cx, cy - ry + 2, chapter.finialKind);
-      // Octagonal boss seal
-      const drawOct = (oy: number, fill: string, stroke?: string, lw = 0) => {
-        ctx.beginPath();
-        for (let i = 0; i < 8; i += 1) {
-          const ang = (Math.PI * 2 * i) / 8 + Math.PI / 8;
-          const px = cx + Math.cos(ang) * rx;
-          const py = cy + oy + Math.sin(ang) * ry;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fillStyle = fill;
-        ctx.fill();
-        if (stroke && lw > 0) {
-          ctx.strokeStyle = stroke;
-          ctx.lineWidth = lw;
-          ctx.stroke();
-        }
-      };
-      drawOct(6, lipFill, '#3B110E', 2.5);
-      drawOct(0, faceFill, rimStroke, 3.2);
-    } else {
-      ctx.fillStyle = lipFill;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 5, rx, ry, 0, 0, Math.PI * 2);
+      // === GOLD-FOIL CULINARY BOSS SEAL (16-lobe scalloped medallion) ===
+      ctx.save();
+      traceScallopedPath(ctx, cx, cy + 5, baseR, 4, 16);
+      ctx.fillStyle = 'rgba(58, 28, 8, 0.28)';
       ctx.fill();
-      ctx.strokeStyle = rimStroke;
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
 
-      ctx.fillStyle = faceFill;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      traceScallopedPath(ctx, cx, cy + 2, baseR, 4, 16);
+      ctx.fillStyle = isLocked ? '#9C815C' : '#B57B13';
       ctx.fill();
-      ctx.strokeStyle = rimStroke;
-      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = isLocked ? '#5D472D' : '#573307';
+      ctx.lineWidth = 2;
       ctx.stroke();
-    }
 
-    // Crisp specular cel highlight
-    ctx.fillStyle = isLocked ? 'rgba(255,255,255,0.16)' : 'rgba(255, 252, 232, 0.36)';
-    ctx.beginPath();
-    ctx.ellipse(cx - rx * 0.25, cy - ry * 0.38, rx * 0.38, ry * 0.16, -0.25, 0, Math.PI * 2);
-    ctx.fill();
+      traceScallopedPath(ctx, cx, cy, baseR, 4, 16);
+      ctx.fillStyle = isLocked ? '#CCB083' : stars > 0 ? '#F7CE4E' : '#EAC045';
+      ctx.fill();
+      ctx.strokeStyle = isLocked ? '#745B3A' : '#8A560A';
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
-    // Label or Padlock
-    if (isLocked) {
-      drawRoundedRect(ctx, cx - 8, cy - 2, 16, 13, 3, '#6B5540', '#3E2E20', 2);
-      ctx.strokeStyle = '#3E2E20';
-      ctx.lineWidth = 2.5;
+      // Inner dotted seal ring
       ctx.beginPath();
-      ctx.arc(cx, cy - 4, 5.5, Math.PI, 0, false);
+      ctx.arc(cx, cy, baseR - 9, 0, Math.PI * 2);
+      ctx.strokeStyle = isLocked ? 'rgba(93,71,45,0.45)' : 'rgba(110, 62, 10, 0.62)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 3]);
       ctx.stroke();
-    } else {
+      ctx.setLineDash([]);
+
+      // Small top label ("KULINER" / "CULINARY") + Stage number + bottom "BOSS"
+      const textCol = isLocked ? '#5F492F' : '#4E2506';
+      ctx.font = `900 7.5px ${FONT_FAMILY}`;
+      ctx.fillStyle = textCol;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(s.sagaBossTopLabel, cx, cy - 17);
+
+      ctx.font = `900 22px ${FONT_FAMILY}`;
+      ctx.fillText(String(stage.id), cx, cy + 1);
+
+      ctx.font = `900 8.5px ${FONT_FAMILY}`;
+      ctx.fillText(s.sagaBossBadge, cx, cy + 18);
+
+      if (isLocked) {
+        drawMiniPadlock(ctx, cx + 26, cy + 22, 0.9, '#E6AD36', '#3A210D');
+      }
+      ctx.restore();
+    } else if (isActive) {
+      // === GLOWING AMBER MOLTEN WAX SEAL (12-lobe organic edge) ===
+      traceScallopedPath(ctx, cx, cy + 6, baseR, 3.6, 12);
+      ctx.fillStyle = 'rgba(72, 28, 6, 0.30)';
+      ctx.fill();
+
+      traceScallopedPath(ctx, cx, cy + 2, baseR, 3.6, 12);
+      ctx.fillStyle = '#B8540A';
+      ctx.fill();
+      ctx.strokeStyle = '#6A2A06';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      traceScallopedPath(ctx, cx, cy, baseR, 3.6, 12);
+      ctx.fillStyle = '#F59E0B';
+      ctx.fill();
+      ctx.strokeStyle = '#FFF3C4';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Inner pressed wax rim
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR - 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#E08209';
+      ctx.fill();
+      ctx.strokeStyle = '#FFD97A';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Crisp bright stage numeral
       drawOutlinedText(
         ctx,
         String(stage.id),
         cx,
         cy + 1,
-        `900 ${node.isBoss ? 24 : 21}px ${FONT_FAMILY}`,
-        numColor,
-        stars >= 3 ? '#FFF7C2' : '#261004',
-        stars >= 3 ? 0 : 3.2,
+        `900 22px ${FONT_FAMILY}`,
+        '#FFFDF2',
+        '#6A2A06',
+        3,
       );
-    }
 
-    // BOSS ribbon beneath boss emblem
-    if (node.isBoss) {
-      drawRoundedRect(ctx, cx - 26, cy + ry - 10, 52, 18, 9, '#FCD34D', '#3B1806', 2);
-      ctx.font = `900 10px ${FONT_FAMILY}`;
-      ctx.fillStyle = '#3B1806';
+      // Cute bobbing miniature wooden Batagor Gerobak token above seal
+      const bob = Math.sin(t * 4.2) * 3.5;
+      const cartY = cy - baseR - 20 + bob;
+      ctx.save();
+      ctx.translate(cx, cartY);
+      // Wheels
+      ctx.fillStyle = '#3B1E0B';
+      ctx.beginPath();
+      ctx.arc(-10, 10, 4.5, 0, Math.PI * 2);
+      ctx.arc(10, 10, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      // Wooden cart body
+      drawRoundedRect(ctx, -14, -4, 28, 13, 3, '#A8622D', '#3B1E0B', 1.8);
+      // Glass display window
+      drawRoundedRect(ctx, -9, -11, 18, 7, 1.5, '#FBE9B8', '#3B1E0B', 1.4);
+      // Sloped awning roof
+      drawRoundedRect(ctx, -18, -16, 36, 6, 3, '#C84B31', '#3B1E0B', 1.6);
+      ctx.restore();
+
+      // Tilted crimson paper ribbon tag ("MAIN!" / "PLAY!") beside node
+      const tagOnLeft = cx > SAGA_PAPER_CENTER;
+      const tagX = tagOnLeft ? cx - baseR - 42 : cx + baseR + 42;
+      const tagRot = tagOnLeft ? -0.14 : 0.14;
+      ctx.save();
+      ctx.translate(tagX, cy + 2);
+      ctx.rotate(tagRot);
+      // Paper tag drop shadow
+      drawRoundedRect(ctx, -31, -12, 64, 26, 4, 'rgba(42, 16, 6, 0.25)');
+      // Crimson tag with slight notch
+      drawRoundedRect(ctx, -32, -14, 64, 26, 4, '#BF3426', '#4A120C', 2);
+      // Brass eyelet dot on side pointing to wax seal
+      const eyeletX = tagOnLeft ? 24 : -24;
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.arc(eyeletX, -1, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#6A2A06';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.font = `900 10.5px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#FFF9EE';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(s.sagaBossBadge, cx, cy + ry - 1);
+      ctx.fillText(s.sagaActivePin, tagOnLeft ? -4 : 4, -0.5);
+      ctx.restore();
+    } else if (stars > 0) {
+      // === COMPLETED CRIMSON & GOLD PASSPORT RUBBER STAMP ===
+      ctx.beginPath();
+      ctx.arc(cx, cy + 1, baseR + 2, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(250, 236, 198, 0.92)';
+      ctx.fill();
+
+      // Subtle dashed outer ink ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+      ctx.strokeStyle = stars >= 3 ? '#B83B28' : '#2C7A4B';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      // Inner concentric gold-tinted stamp ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR - 6.5, 0, Math.PI * 2);
+      ctx.strokeStyle = stars >= 3 ? '#D97706' : '#3C9960';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([5, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Tiny stamp dots at sides
+      ctx.fillStyle = stars >= 3 ? '#B83B28' : '#2C7A4B';
+      ctx.beginPath();
+      ctx.arc(cx - baseR + 12, cy, 1.8, 0, Math.PI * 2);
+      ctx.arc(cx + baseR - 12, cy, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Stage number in bold stamp ink
+      ctx.font = `900 21px ${FONT_FAMILY}`;
+      ctx.fillStyle = stars >= 3 ? '#9E2A1E' : '#1F5C38';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(stage.id), cx, cy + 1);
+    } else {
+      // === LOCKED EMBOSSED KRAFT-PAPER WAX SEAL ===
+      traceScallopedPath(ctx, cx, cy + 4, baseR - 1, 3, 10);
+      ctx.fillStyle = 'rgba(78, 52, 28, 0.22)';
+      ctx.fill();
+
+      traceScallopedPath(ctx, cx, cy + 1, baseR - 1, 3, 10);
+      ctx.fillStyle = '#A4845E';
+      ctx.fill();
+      ctx.strokeStyle = '#755736';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      traceScallopedPath(ctx, cx, cy, baseR - 1, 3, 10);
+      ctx.fillStyle = '#CFAF87';
+      ctx.fill();
+      ctx.strokeStyle = '#8F6F49';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Embossed inner ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR - 9.5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(116, 82, 46, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Gently embossed stage numeral
+      ctx.font = `900 19px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#6B4E31';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(stage.id), cx, cy + 1);
+
+      // Cute brass padlock on bottom-right rim
+      drawMiniPadlock(ctx, cx + 22, cy + 20, 0.85, '#E6AD36', '#3A210D');
     }
 
-    // 3 arched stars beneath completed nodes
+    // 3 golden stars under completed nodes (non-locked, stars > 0)
     if (!isLocked && stars > 0) {
-      const syBase = node.isBoss ? cy + ry + 18 : cy + ry + 12;
+      const syBase = node.isBoss ? cy + baseR + 12 : cy + baseR + 10;
       for (let i = 0; i < 3; i += 1) {
-        const sx = cx + (i - 1) * 18;
+        const sx = cx + (i - 1) * 17;
         const sy = syBase + (i === 1 ? 3 : 0);
         const lit = i < stars;
-        drawStarPath(ctx, sx, sy, 5, 8.2, 3.8);
-        ctx.fillStyle = lit ? '#FFD43B' : '#574333';
+        drawStarPath(ctx, sx, sy, 5, 7.8, 3.6);
+        ctx.fillStyle = lit ? '#FFD43B' : '#D5C3A2';
         ctx.fill();
-        ctx.strokeStyle = '#2B1406';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#573307';
+        ctx.lineWidth = 1.5;
         ctx.stroke();
       }
-    }
-
-    // Mini Gerobak Pin floating on Current Active Node!
-    if (isActive) {
-      const bob = Math.sin(t * 4.5) * 4;
-      const pinY = cy - ry - 26 + bob;
-      // Cart roof awning + body
-      drawRoundedRect(ctx, cx - 22, pinY - 12, 44, 18, 5, '#D94136', '#3A1403', 2);
-      drawRoundedRect(ctx, cx - 26, pinY - 17, 52, 9, 4, '#FCD34D', '#3A1403', 2);
-      // Pin tag
-      ctx.font = `900 10px ${FONT_FAMILY}`;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(s.sagaActivePin, cx, pinY - 3);
-      // Pointer triangle
-      ctx.fillStyle = '#3A1403';
-      ctx.beginPath();
-      ctx.moveTo(cx - 6, pinY + 7);
-      ctx.lineTo(cx + 6, pinY + 7);
-      ctx.lineTo(cx, pinY + 14);
-      ctx.closePath();
-      ctx.fill();
     }
 
     ctx.restore();
   }
 
+  /** Hand-inked wooden Star Vault chest connected by dashed sepia arrows. */
   private drawVaultChest(
     ctx: CanvasRenderingContext2D,
     vault: SagaVaultLayout,
@@ -577,50 +961,305 @@ export class SagaMapRenderer {
     const unlocked = totalStars >= vault.starsRequired;
     const ready = unlocked && !claimed;
 
-    // Dotted spur line from road node to chest
+    // Curved dashed sepia ink arrow between boss/anchor node and reward chest
     ctx.save();
-    ctx.strokeStyle = ready ? '#F59E0B' : 'rgba(120, 72, 34, 0.55)';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = ready ? '#C26C0A' : 'rgba(116, 75, 42, 0.62)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([6, 5]);
+    const midX = (vault.anchorX + vault.x) * 0.5;
+    const ctrlY = Math.min(anchorScreenY, screenY) - 18;
     ctx.beginPath();
-    ctx.moveTo(vault.anchorX, anchorScreenY);
-    ctx.lineTo(vault.x, screenY);
+    ctx.moveTo(vault.anchorX + (vault.x > vault.anchorX ? 40 : -40), anchorScreenY - 8);
+    ctx.quadraticCurveTo(midX, ctrlY, vault.x + (vault.x > vault.anchorX ? -28 : 28), screenY - 6);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const wiggle = ready ? Math.sin(t * 9) * 0.12 : 0;
+    const wiggle = ready ? Math.sin(t * 9) * 0.11 : 0;
     ctx.translate(vault.x, screenY);
     ctx.rotate(wiggle);
 
-    // Wooden Rantang / Treasure Chest
-    const bg = claimed ? '#78716C' : ready ? '#F59E0B' : '#92400E';
-    drawRoundedRect(ctx, -26, -20, 52, 40, 10, bg, '#2C1204', 2.6);
-    drawRoundedRect(ctx, -26, -6, 52, 10, 2, claimed ? '#57534E' : '#FCD34D', '#2C1204', 1.8);
-    drawRoundedRect(ctx, -6, -9, 12, 15, 3, '#FEF08A', '#2C1204', 1.6);
+    // Shadow
+    drawRoundedRect(ctx, -26, -18, 52, 40, 8, 'rgba(64, 34, 12, 0.24)');
 
-    // Pill label
+    // Hand-inked wooden chest body + lid
+    const woodBody = claimed ? '#A89F92' : ready ? '#E5A332' : '#C68646';
+    const woodLid = claimed ? '#8D8478' : ready ? '#F5BE42' : '#D99B58';
+    drawRoundedRect(ctx, -25, -4, 50, 24, 5, woodBody, '#4D280E', 2.2);
+    drawRoundedRect(ctx, -27, -20, 54, 19, 8, woodLid, '#4D280E', 2.2);
+    // Plank strap bands
+    ctx.fillStyle = claimed ? '#78716C' : '#F4C95D';
+    ctx.fillRect(-16, -20, 5, 40);
+    ctx.fillRect(11, -20, 5, 40);
+    // Brass keyhole plate
+    drawRoundedRect(ctx, -6, -9, 12, 14, 3, '#FEF08A', '#4D280E', 1.6);
+    ctx.fillStyle = '#4D280E';
+    ctx.beginPath();
+    ctx.arc(0, -3.5, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(-1, -2.5, 2, 4);
+
+    // Pill label beneath chest
     ctx.rotate(-wiggle);
     const label = claimed
-      ? `✓ ${vault.starsRequired}★`
+      ? `${vault.starsRequired}★`
       : ready
         ? formatTemplate(s.sagaVaultReady, { c: vault.coins })
         : `${vault.starsRequired}★`;
     drawRoundedRect(
       ctx,
-      -38,
-      22,
-      76,
+      -35,
+      23,
+      70,
       19,
       9,
-      claimed ? '#44403C' : ready ? '#16A34A' : '#3E1F0B',
-      '#FCD34D',
+      claimed ? '#78716C' : ready ? '#16A34A' : '#4E2A12',
+      '#F8DC81',
       1.6,
     );
     ctx.font = `900 10px ${FONT_FAMILY}`;
     ctx.fillStyle = '#FFF9DC';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, 0, 32);
+    ctx.fillText(label, 0, 33);
+    ctx.restore();
+  }
+
+  /** Blank Coming Soon passport page shown when a locked Nusantara province tab is clicked. */
+  private drawComingSoonPage(
+    ctx: CanvasRenderingContext2D,
+    tab: SagaProvinceTabDef,
+    pageTop: number,
+    pageBottom: number,
+    s: TranslationBundle,
+    registry: ReturnType<typeof createHitRegistry>,
+    pressedId: string | null,
+    t: number,
+  ): void {
+    const cx = SAGA_PAPER_CENTER;
+    const regionName = s.localeCode === 'ID' ? tab.nameId : tab.nameEn;
+    const subtitle = s.localeCode === 'ID' ? tab.subtitleId : tab.subtitleEn;
+    const teasers = s.localeCode === 'ID' ? tab.teasersId : tab.teasersEn;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(SAGA_PAPER_LEFT + 2, pageTop, PAPER_W - 4, pageBottom - pageTop);
+    ctx.clip();
+
+    // Ruled handmade cream page background
+    ctx.fillStyle = '#FBF2DC';
+    ctx.fillRect(SAGA_PAPER_LEFT, pageTop, PAPER_W, pageBottom - pageTop);
+
+    ctx.strokeStyle = 'rgba(154, 118, 78, 0.16)';
+    ctx.lineWidth = 1;
+    for (let gy = pageTop + 18; gy < pageBottom; gy += LINE_SPACING) {
+      ctx.beginPath();
+      ctx.moveTo(SAGA_PAPER_LEFT, gy + 0.5);
+      ctx.lineTo(SAGA_PAPER_RIGHT, gy + 0.5);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(182, 78, 56, 0.18)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(SAGA_PAPER_LEFT + 28.5, pageTop);
+    ctx.lineTo(SAGA_PAPER_LEFT + 28.5, pageBottom);
+    ctx.moveTo(SAGA_PAPER_LEFT + 32.5, pageTop);
+    ctx.lineTo(SAGA_PAPER_LEFT + 32.5, pageBottom);
+    ctx.stroke();
+
+    // Subtle sepia corner doodles
+    drawSepiaDoodle(ctx, 0, SAGA_PAPER_LEFT + 62, pageBottom - 70);
+    drawSepiaDoodle(ctx, 1, SAGA_PAPER_RIGHT - 56, pageBottom - 68);
+    drawSepiaDoodle(ctx, 2, SAGA_PAPER_RIGHT - 58, pageTop + 178);
+
+    // 1. Dashed Empty Postcard Slot + Vector Compass Emblem
+    const frameW = 300;
+    const frameH = 166;
+    const frameX = cx - frameW * 0.5;
+    const frameY = pageTop + 56;
+    ctx.save();
+    drawRoundedRect(ctx, frameX, frameY, frameW, frameH, 10, 'rgba(244, 232, 202, 0.55)');
+    ctx.strokeStyle = 'rgba(116, 75, 42, 0.52)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    roundedRectPath(ctx, frameX, frameY, frameW, frameH, 10);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Corner photo mount ticks
+    ctx.fillStyle = tab.color;
+    const mountR = 14;
+    ctx.beginPath();
+    ctx.moveTo(frameX + 2, frameY + 2);
+    ctx.lineTo(frameX + mountR, frameY + 2);
+    ctx.lineTo(frameX + 2, frameY + mountR);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(frameX + frameW - 2, frameY + 2);
+    ctx.lineTo(frameX + frameW - mountR, frameY + 2);
+    ctx.lineTo(frameX + frameW - 2, frameY + mountR);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp vector compass rose in center of empty slot
+    const compY = frameY + 58;
+    ctx.save();
+    ctx.translate(cx, compY);
+    ctx.rotate(Math.sin(t * 0.8) * 0.08);
+    ctx.strokeStyle = '#8C5B34';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 21, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(140, 91, 52, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // Compass needle (north crimson, south sepia)
+    ctx.fillStyle = '#B83B28';
+    ctx.beginPath();
+    ctx.moveTo(0, -20); ctx.lineTo(6, 0); ctx.lineTo(-6, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#7C5332';
+    ctx.beginPath();
+    ctx.moveTo(0, 20); ctx.lineTo(6, 0); ctx.lineTo(-6, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#FCD34D';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.font = `900 20px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#4E2510';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(regionName.toUpperCase(), cx, frameY + 112);
+
+    ctx.font = `700 13px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#875731';
+    ctx.fillText(subtitle, cx, frameY + 136);
+    ctx.restore();
+
+    // 2. Tilted Crimson Double-Border Rubber Stamp: "SEGERA HADIR!" / "COMING SOON!"
+    ctx.save();
+    ctx.translate(cx + 62, frameY - 4);
+    ctx.rotate(-0.14);
+    drawRoundedRect(ctx, -92, -20, 184, 40, 6, 'rgba(251, 242, 220, 0.88)', '#B83B28', 3);
+    drawRoundedRect(ctx, -86, -14, 172, 28, 4, undefined, '#B83B28', 1.4);
+    ctx.font = `900 16px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#B83B28';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(s.sagaComingSoonStamp, 0, 1);
+    ctx.restore();
+
+    // 3. Upcoming Signature Snacks Card
+    const cardW = 368;
+    const cardX = cx - cardW * 0.5;
+    const cardY = frameY + frameH + 28;
+    const rowH = 34;
+    const cardH = 48 + teasers.length * rowH + 14;
+    drawRoundedRect(ctx, cardX + 2, cardY + 4, cardW, cardH, 12, 'rgba(62, 34, 14, 0.14)');
+    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 12, '#FFF9EB', '#9C6B39', 2);
+
+    ctx.font = `900 12px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#7E2318';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(s.sagaComingSoonMenuLabel, cx, cardY + 24);
+    drawMenuDivider(ctx, cx, cardY + 38, cardW * 0.36, false);
+
+    for (let i = 0; i < teasers.length; i += 1) {
+      const ry = cardY + 58 + i * rowH;
+      // Colored diamond bullet matching tab hue
+      ctx.fillStyle = tab.color;
+      ctx.beginPath();
+      ctx.moveTo(cardX + 26, ry - 5);
+      ctx.lineTo(cardX + 31, ry);
+      ctx.lineTo(cardX + 26, ry + 5);
+      ctx.lineTo(cardX + 21, ry);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#5C3216';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.font = `800 14px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#4A250E';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(teasers[i], cardX + 42, ry);
+
+      if (i < teasers.length - 1) {
+        ctx.strokeStyle = 'rgba(154, 118, 78, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(cardX + 22, ry + 17);
+        ctx.lineTo(cardX + cardW - 22, ry + 17);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    // 4. Encouraging sepia hint line (wrapped safely if wide)
+    const hintY = Math.min(pageBottom - 108, cardY + cardH + 34);
+    ctx.font = `700 12.5px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#754926';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const words = s.sagaComingSoonHint.split(' ');
+    const lines: string[] = [];
+    let current = '';
+    for (let i = 0; i < words.length; i += 1) {
+      const test = current ? `${current} ${words[i]}` : words[i];
+      if (ctx.measureText(test).width <= 360) {
+        current = test;
+      } else {
+        if (current) lines.push(current);
+        current = words[i];
+      }
+    }
+    if (current) lines.push(current);
+    for (let i = 0; i < lines.length; i += 1) {
+      ctx.fillText(lines[i], cx, hintY + i * 18);
+    }
+
+    // 5. Return to Bandung gold CTA button
+    const btnW = 280;
+    const btnH = 54;
+    const btnRect = {
+      x: cx - btnW * 0.5,
+      y: Math.min(pageBottom - 76, hintY + lines.length * 18 + 20),
+      w: btnW,
+      h: btnH,
+    };
+    const btnPressed = pressedId === 'saga_tab_bdg_back';
+    drawButton(ctx, btnRect, s.sagaComingSoonBackBtn, {
+      theme: 'gold',
+      fontSize: 15,
+      radius: 14,
+      pressed: btnPressed,
+    });
+    // Crisp left arrow icon on button
+    ctx.save();
+    ctx.strokeStyle = '#2B1203';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const ax = btnRect.x + 26;
+    const ay = btnRect.y + (btnPressed ? btnH * 0.5 + 1 : btnH * 0.5 - 1);
+    ctx.beginPath();
+    ctx.moveTo(ax + 7, ay); ctx.lineTo(ax - 5, ay);
+    ctx.moveTo(ax, ay - 5); ctx.lineTo(ax - 5, ay); ctx.lineTo(ax, ay + 5);
+    ctx.stroke();
+    ctx.restore();
+    registry.add('saga_tab_bdg_back', btnRect);
+
     ctx.restore();
   }
 
@@ -634,7 +1273,6 @@ export class SagaMapRenderer {
     pressedId: string | null,
     safeBottom: number,
   ): void {
-    // Dim backdrop (clicking above closes sheet cleanly)
     const p = engine.sagaSheetAnim;
     const easeOutBack = 1 + 2.1 * Math.pow(p - 1, 3) + 1.1 * Math.pow(p - 1, 2);
     const slideY = (1 - easeOutBack) * 430;
@@ -649,7 +1287,7 @@ export class SagaMapRenderer {
     registry.add('saga_sheet_backdrop', { x: 0, y: 0, w: LOGICAL_WIDTH, h: Math.max(0, sheetY) });
     registry.add('saga_sheet_panel', { x: sheetX, y: sheetY, w: sheetW, h: sheetH });
 
-    // Wooden card body with warung awning
+    // Cream recipe card body with warung awning
     drawRoundedRect(ctx, sheetX, sheetY + 18, sheetW, sheetH - 18, 22, '#FCF2DA', '#3C1B06', 4);
     drawWarungAwning(ctx, sheetX - 4, sheetY, sheetW + 8, 34);
 
@@ -658,14 +1296,14 @@ export class SagaMapRenderer {
     const chName = s.localeCode === 'ID' ? ch.nameId : ch.nameEn;
     const stageTitle = s.localeCode === 'ID' ? stage.titleId : stage.titleEn;
 
-    drawRoundedRect(ctx, sheetX + 18, sheetY + 46, 210, 24, 12, '#6E3B1B', '#FCD34D', 1.8);
+    drawRoundedRect(ctx, sheetX + 18, sheetY + 46, 220, 24, 12, '#6E3B1B', '#FCD34D', 1.8);
     ctx.font = `800 11px ${FONT_FAMILY}`;
     ctx.fillStyle = '#FFF3D1';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
       `${s.sagaChapterPrefix} ${ch.index + 1} · ${chName.toUpperCase()}`,
-      sheetX + 123,
+      sheetX + 128,
       sheetY + 59,
     );
 
@@ -724,7 +1362,6 @@ export class SagaMapRenderer {
     ctx.textAlign = 'center';
     ctx.fillText(s.sagaArchetypeNames[stage.archetype].toUpperCase(), LOGICAL_WIDTH * 0.5, slipY + 18);
 
-    // Objective summary with real snack sprites!
     const activeOrders =
       stage.archetype === 'order_target'
         ? stage.orderTargets
@@ -788,7 +1425,6 @@ export class SagaMapRenderer {
       );
     }
 
-    // Timer + Hazard Warning Footer inside Order Slip
     const timerTxt = stage.timeLimitSec > 0 ? `⏱ ${stage.timeLimitSec}s` : '∞';
     const hazardTxt =
       stage.allowedHazards.length === 0
@@ -801,7 +1437,6 @@ export class SagaMapRenderer {
     ctx.textAlign = 'center';
     ctx.fillText(`${timerTxt}   •   ${hazardTxt}`, LOGICAL_WIDTH * 0.5, slipY + 102);
 
-    // Equipped blade quick-link row
     const bladeDef = getBladeDef(engine.save.equippedBlade);
     const bladeRowY = slipY + slipH + 10;
     const bladeRect = { x: slipX, y: bladeRowY, w: slipW, h: 36 };
@@ -823,7 +1458,6 @@ export class SagaMapRenderer {
     ctx.fillText(s.sagaSheetChangeBlade, bladeRect.x + bladeRect.w - 12, bladeRect.y + 19);
     registry.add('open_shop', bladeRect);
 
-    // Primary 68px Emerald Start CTA
     const startRect = { x: slipX, y: bladeRowY + 46, w: slipW, h: 66 };
     drawButton(ctx, startRect, `▶ ${s.sagaSheetStart}`, {
       theme: 'emerald',
@@ -852,126 +1486,302 @@ export class SagaMapRenderer {
     const layout = getSagaMapLayout(engine.save.saga.activeRegion);
     const progress = engine.getSagaProgress();
     const totalStars = getTotalSagaStars(progress);
+    const activeTabId: SagaProvinceTabId = engine.sagaActiveTab;
+    const activeTabDef = getSagaProvinceTab(activeTabId);
     const scrollY = engine.sagaScrollY;
+
+    const topY = safeTop + 8;
+    const pageTop = Math.max(topY + 46, hasCapsule ? capsuleBottom + 4 : topY + 46);
+    const dockTop = LOGICAL_HEIGHT - safeBottom - 74;
+    const pageBottom = dockTop - 10;
     const viewportTop = SAGA_VIEWPORT_TOP;
-    const viewportBottom = SAGA_VIEWPORT_BOTTOM;
+    const viewportBottom = Math.min(SAGA_VIEWPORT_BOTTOM, pageBottom);
     const viewportH = viewportBottom - viewportTop;
 
-    // 1. Scrollable Map Viewport (clipped cleanly between header & bottom dock)
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, viewportTop - 16, LOGICAL_WIDTH, viewportH + 32);
-    ctx.clip();
+    // 1. Rustic Gerobak Wood Plank Desk behind the open scrapbook
+    drawWoodDesk(ctx);
 
-    const firstTile = Math.max(0, Math.floor(scrollY / TILE_HEIGHT));
-    const lastTile = Math.min(
-      Math.ceil(layout.totalHeight / TILE_HEIGHT),
-      Math.floor((scrollY + viewportH) / TILE_HEIGHT),
-    );
-    for (let tileIdx = firstTile; tileIdx <= lastTile; tileIdx += 1) {
-      const worldTopY = tileIdx * TILE_HEIGHT;
-      const drawY = Math.round(viewportTop + (worldTopY - scrollY));
-      const slot = this.getOrBakeTile(layout, tileIdx);
-      if (slot) {
-        ctx.drawImage(slot.canvas as unknown as CanvasImageSource, 0, drawY);
-      } else {
-        ctx.save();
-        ctx.translate(0, drawY);
-        this.drawTerrainBand(ctx, layout, worldTopY, TILE_HEIGHT);
-        ctx.restore();
-      }
+    // 2. Inactive Right-Edge Province Divider Tabs (tucked behind paper right edge)
+    const tabW = 50;
+    const tabH = 72;
+    const tabGap = 8;
+    const tabStartY = Math.max(pageTop + 28, hasCapsule ? capsuleBottom + 20 : pageTop + 28);
+    const tabX = SAGA_PAPER_RIGHT - 4;
+    for (let i = 0; i < SAGA_PROVINCE_TABS.length; i += 1) {
+      const tab = SAGA_PROVINCE_TABS[i];
+      if (tab.id === activeTabId) continue;
+      const ty = tabStartY + i * (tabH + tabGap);
+      this.drawProvinceTab(ctx, tab, tabX, ty, tabW, tabH, false, pressedId === `saga_tab_${tab.id}`);
     }
 
-    // 2. Golden completed road overlay up to highest unlocked node
-    const unlockedCount = Math.min(layout.nodes.length, progress.highestUnlocked);
-    if (unlockedCount > 1) {
+    // 3. Leather Book Cover Rim + Stacked Cream Page Edges (bled off-canvas on left)
+    drawRoundedRect(ctx, -16, pageTop - 6, SAGA_PAPER_RIGHT + 26, pageBottom - pageTop + 14, 18, '#3B1E0D', '#211005', 2);
+    // Subtle stacked lower/right page leaves
+    drawRoundedRect(ctx, -16, pageTop + 2, SAGA_PAPER_RIGHT + 21, pageBottom - pageTop + 4, 15, '#D7C29E', '#8E6A45', 1.2);
+    drawRoundedRect(ctx, -16, pageTop + 1, SAGA_PAPER_RIGHT + 18, pageBottom - pageTop + 2, 14, '#EDE0C2', '#A67C52', 1.2);
+    // Main open cream notebook sheet
+    drawRoundedRect(ctx, -16, pageTop, SAGA_PAPER_RIGHT + 16, pageBottom - pageTop, 14, '#FBF2DC', '#9C7248', 1.8);
+
+    // 4. Interior Content: Bandung Scrollable Scrapbook OR Coming Soon Province Page
+    if (activeTabId === 'bdg') {
+      const headerFloorY = Math.max(viewportTop, pageTop + 66);
       ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 10;
       ctx.beginPath();
-      for (let i = 0; i < unlockedCount; i += 1) {
-        const a = layout.nodes[i];
-        const ay = viewportTop + (a.worldY - scrollY);
-        if (i === 0) ctx.moveTo(a.x, ay);
-        else {
-          const prev = layout.nodes[i - 1];
-          const py = viewportTop + (prev.worldY - scrollY);
-          const midY = (py + ay) * 0.5;
-          ctx.bezierCurveTo(prev.x, midY, a.x, midY, a.x, ay);
+      ctx.rect(SAGA_PAPER_LEFT + 2, headerFloorY - 2, PAPER_W - 4, pageBottom - headerFloorY - 2);
+      ctx.clip();
+
+      // Cached aged ruled paper tiles (464 × 512 ring buffer)
+      const firstTile = Math.max(0, Math.floor(scrollY / TILE_HEIGHT));
+      const lastTile = Math.min(
+        Math.ceil(layout.totalHeight / TILE_HEIGHT),
+        Math.floor((scrollY + viewportH) / TILE_HEIGHT),
+      );
+      for (let tileIdx = firstTile; tileIdx <= lastTile; tileIdx += 1) {
+        const worldTopY = tileIdx * TILE_HEIGHT;
+        const drawY = Math.round(viewportTop + (worldTopY - scrollY));
+        const slot = this.getOrBakeTile(layout, tileIdx);
+        if (slot) {
+          ctx.drawImage(slot.canvas as unknown as CanvasImageSource, SAGA_PAPER_LEFT, drawY);
+        } else {
+          ctx.save();
+          ctx.translate(SAGA_PAPER_LEFT, drawY);
+          this.drawTerrainBand(ctx, layout, worldTopY, TILE_HEIGHT);
+          ctx.restore();
         }
       }
-      ctx.stroke();
+
+      // Warm golden-amber ink highlight along unlocked route segments
+      const unlockedCount = Math.min(layout.nodes.length, progress.highestUnlocked);
+      if (unlockedCount > 1) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(217, 119, 6, 0.34)';
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        for (let i = 0; i < unlockedCount; i += 1) {
+          const a = layout.nodes[i];
+          const ay = viewportTop + (a.worldY - scrollY);
+          if (i === 0) ctx.moveTo(a.x, ay);
+          else {
+            const prev = layout.nodes[i - 1];
+            const py = viewportTop + (prev.worldY - scrollY);
+            const midY = (py + ay) * 0.5;
+            ctx.bezierCurveTo(prev.x, midY, a.x, midY, a.x, ay);
+          }
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = '#C86D12';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([8, 8]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Taped Vintage Landmark Postcards (batik washi tape + brass paperclip)
+      for (let c = 0; c < layout.postcards.length; c += 1) {
+        const pc = layout.postcards[c];
+        const screenY = viewportTop + (pc.worldY - scrollY);
+        if (screenY > viewportBottom + 44 || screenY + pc.h < headerFloorY - 44) continue;
+        const chapter = SAGA_REGIONS.bandung.chapters[pc.chapterIndex];
+        const unlocked = progress.highestUnlocked >= chapter.stageIds[0];
+        this.drawPostcard(ctx, pc, chapter, assets, screenY, unlocked, s);
+      }
+
+      // Hand-inked Wooden Star Vault Chests
+      for (let v = 0; v < layout.vaults.length; v += 1) {
+        const vault = layout.vaults[v];
+        const screenY = viewportTop + (vault.worldY - scrollY);
+        if (screenY > viewportBottom + 60 || screenY < headerFloorY - 60) continue;
+        const anchorY = viewportTop + (vault.anchorY - scrollY);
+        const claimed = progress.claimedVaults.includes(vault.starsRequired);
+        this.drawVaultChest(ctx, vault, screenY, anchorY, totalStars, claimed, t, s);
+        if (engine.sagaSelectedStageId === null) {
+          registry.add(`saga_vault_${vault.starsRequired}`, {
+            x: vault.x - 36,
+            y: screenY - 32,
+            w: 72,
+            h: 72,
+          });
+        }
+      }
+
+      // 35 Wax-Seal & Passport-Stamp Nodes
+      const activeId = getNextUnfinishedStageId(progress);
+      for (let i = 0; i < layout.nodes.length; i += 1) {
+        const node = layout.nodes[i];
+        const screenY = viewportTop + (node.worldY - scrollY);
+        if (screenY > viewportBottom + 90 || screenY < headerFloorY - 90) continue;
+        const stage = getSagaStage(node.stageId, engine.save.saga.activeRegion);
+        const chapter = getSagaChapter(stage.chapterIndex, stage.regionId);
+        const stars = progress.stars[String(node.stageId)] ?? 0;
+        const isLocked = node.stageId > progress.highestUnlocked;
+        const isActive = node.stageId === activeId;
+        const shakeX =
+          engine.sagaLockedShakeStageId === node.stageId && engine.sagaLockedShakeTimer > 0
+            ? Math.sin(engine.sagaLockedShakeTimer * 48) * 7
+            : 0;
+
+        this.drawNode(ctx, node, screenY, stage, stars, isActive, isLocked, shakeX, t, s, chapter);
+
+        if (engine.sagaSelectedStageId === null) {
+          const hitHalf = node.isBoss ? 46 : 36;
+          registry.add(`saga_node_${node.stageId}`, {
+            x: node.x - hitHalf,
+            y: screenY - hitHalf,
+            w: hitHalf * 2,
+            h: hitHalf * 2,
+          });
+        }
+      }
+
       ctx.restore();
+    } else {
+      const contentTop = Math.max(viewportTop, pageTop + 66);
+      this.drawComingSoonPage(ctx, activeTabDef, contentTop - 2, pageBottom - 2, s, registry, pressedId, t);
     }
 
-    // 3. Vintage Landmark Postcards pinned beside each district
-    for (let c = 0; c < layout.postcards.length; c += 1) {
-      const pc = layout.postcards[c];
-      const screenY = viewportTop + (pc.worldY - scrollY);
-      if (screenY > viewportBottom + 40 || screenY + pc.h < viewportTop - 40) continue;
-      const chapter = SAGA_REGIONS.bandung.chapters[pc.chapterIndex];
-      const unlocked = progress.highestUnlocked >= chapter.stageIds[0];
-      this.drawPostcard(ctx, pc, chapter, assets, screenY, unlocked, s);
+    // 5. Left Book Spine Binding Gutter Shadow & Stitched Binding Knots
+    ctx.save();
+    // Facing left page strip
+    ctx.fillStyle = '#F2E5C6';
+    ctx.fillRect(0, pageTop + 1, SAGA_PAPER_LEFT, pageBottom - pageTop - 2);
+    // Faint ruled lines on narrow left facing page
+    ctx.strokeStyle = 'rgba(154, 118, 78, 0.18)';
+    ctx.lineWidth = 1;
+    for (let gy = pageTop + 26; gy < pageBottom; gy += LINE_SPACING) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy + 0.5);
+      ctx.lineTo(SAGA_PAPER_LEFT - 2, gy + 0.5);
+      ctx.stroke();
     }
+    // Book gutter crease shadow
+    const gutter = ctx.createLinearGradient(SAGA_PAPER_LEFT - 8, 0, SAGA_PAPER_LEFT + 14, 0);
+    gutter.addColorStop(0, 'rgba(62, 30, 12, 0.28)');
+    gutter.addColorStop(0.38, 'rgba(62, 30, 12, 0.16)');
+    gutter.addColorStop(1, 'rgba(62, 30, 12, 0)');
+    ctx.fillStyle = gutter;
+    ctx.fillRect(SAGA_PAPER_LEFT - 8, pageTop + 1, 22, pageBottom - pageTop - 2);
 
-    // 4. Star Vault chests on dotted side spurs
-    for (let v = 0; v < layout.vaults.length; v += 1) {
-      const vault = layout.vaults[v];
-      const screenY = viewportTop + (vault.worldY - scrollY);
-      if (screenY > viewportBottom + 60 || screenY < viewportTop - 60) continue;
-      const anchorY = viewportTop + (vault.anchorY - scrollY);
-      const claimed = progress.claimedVaults.includes(vault.starsRequired);
-      this.drawVaultChest(ctx, vault, screenY, anchorY, totalStars, claimed, t, s);
-      if (engine.sagaSelectedStageId === null) {
-        registry.add(`saga_vault_${vault.starsRequired}`, {
-          x: vault.x - 36,
-          y: screenY - 32,
-          w: 72,
-          h: 72,
-        });
-      }
+    // Dark brown vertical stitch seam line + 4 twine knots
+    ctx.strokeStyle = '#6E4223';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(SAGA_PAPER_LEFT - 1, pageTop + 12);
+    ctx.lineTo(SAGA_PAPER_LEFT - 1, pageBottom - 12);
+    ctx.stroke();
+
+    const knotCount = 4;
+    for (let k = 0; k < knotCount; k += 1) {
+      const ky = pageTop + 88 + ((pageBottom - pageTop - 176) * k) / Math.max(1, knotCount - 1);
+      ctx.fillStyle = '#3B1D0A';
+      ctx.beginPath();
+      ctx.ellipse(SAGA_PAPER_LEFT - 1, ky, 4.5, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#C69F6E';
+      ctx.beginPath();
+      ctx.ellipse(SAGA_PAPER_LEFT - 1, ky - 0.5, 3, 1.3, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
-
-    // 5. All 35 stage nodes (touch targets >= 68-94px!)
-    const activeId = getNextUnfinishedStageId(progress);
-    for (let i = 0; i < layout.nodes.length; i += 1) {
-      const node = layout.nodes[i];
-      const screenY = viewportTop + (node.worldY - scrollY);
-      if (screenY > viewportBottom + 90 || screenY < viewportTop - 90) continue;
-      const stage = getSagaStage(node.stageId, engine.save.saga.activeRegion);
-      const chapter = getSagaChapter(stage.chapterIndex, stage.regionId);
-      const stars = progress.stars[String(node.stageId)] ?? 0;
-      const isLocked = node.stageId > progress.highestUnlocked;
-      const isActive = node.stageId === activeId;
-      const shakeX =
-        engine.sagaLockedShakeStageId === node.stageId && engine.sagaLockedShakeTimer > 0
-          ? Math.sin(engine.sagaLockedShakeTimer * 48) * 7
-          : 0;
-
-      this.drawNode(ctx, node, screenY, stage, stars, isActive, isLocked, shakeX, t, s, chapter);
-
-      if (engine.sagaSelectedStageId === null) {
-        const hitHalf = node.isBoss ? 47 : 36;
-        registry.add(`saga_node_${node.stageId}`, {
-          x: node.x - hitHalf,
-          y: screenY - hitHalf,
-          w: hitHalf * 2,
-          h: hitHalf * 2,
-        });
-      }
-    }
-
     ctx.restore();
 
-    // 6. Top Safe Header Row (strictly clear of TikTok capsule on right!)
-    const topY = safeTop + 8;
-    const headerBgH = Math.max(topY + 102, capsuleBottom + 54);
-    drawRoundedRect(ctx, 0, 0, LOGICAL_WIDTH, headerBgH, 0, 'rgba(54, 28, 12, 0.94)');
-    ctx.fillStyle = '#F2C14E';
-    ctx.fillRect(0, headerBgH - 3, LOGICAL_WIDTH, 3);
+    // 6. Active Right-Edge Province Tab (drawn OVER paper edge for physical divider overlap!)
+    const activeTabIdx = SAGA_PROVINCE_TABS.findIndex((tb) => tb.id === activeTabId);
+    if (activeTabIdx >= 0) {
+      const ty = tabStartY + activeTabIdx * (tabH + tabGap);
+      this.drawProvinceTab(ctx, activeTabDef, tabX, ty, tabW, tabH, true, pressedId === `saga_tab_${activeTabId}`);
+    }
+    // Register hit targets for all 5 right-edge province tabs
+    if (engine.sagaSelectedStageId === null) {
+      for (let i = 0; i < SAGA_PROVINCE_TABS.length; i += 1) {
+        const tab = SAGA_PROVINCE_TABS[i];
+        const ty = tabStartY + i * (tabH + tabGap);
+        registry.add(`saga_tab_${tab.id}`, { x: tabX, y: ty, w: tabW + 8, h: tabH });
+      }
+    }
 
+    // 7. In-Book Sundanese Restaurant Menu Chapter Header
+    const headerFloorY = Math.max(viewportTop, pageTop + 66);
+    const headerH = headerFloorY - pageTop - 1;
+    // Soft solid cream paper strip over top margin so scrolling nodes tuck underneath cleanly
+    ctx.save();
+    roundedRectPath(ctx, SAGA_PAPER_LEFT + 1, pageTop + 1, PAPER_W - 2, headerH, 12);
+    ctx.fillStyle = '#FBF2DC';
+    ctx.fill();
+    // Decorative top & bottom crimson double menu dividers
+    const chIdx = engine.getCurrentSagaChapterIndex();
+    const curCh = getSagaChapter(chIdx, engine.save.saga.activeRegion);
+    const chStars = getChapterStars(progress, chIdx, engine.save.saga.activeRegion);
+
+    drawMenuDivider(ctx, SAGA_PAPER_CENTER, pageTop + 8, 162, true);
+    drawMenuDivider(ctx, SAGA_PAPER_CENTER, pageTop + headerH - 6, 174, true);
+
+    if (activeTabId === 'bdg') {
+      const prevRect = { x: SAGA_PAPER_LEFT + 12, y: pageTop + 17, w: 32, h: 30 };
+      const prevDisabled = chIdx <= 0;
+      const prevPressed = pressedId === 'saga_prev_chapter';
+      drawButton(ctx, prevRect, '', {
+        theme: 'wood',
+        fontSize: 18,
+        radius: 9,
+        pressed: prevPressed,
+        disabled: prevDisabled,
+      });
+      ctx.strokeStyle = prevDisabled ? 'rgba(230,236,245,0.55)' : '#FFF3DA';
+      ctx.lineWidth = 2.8;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(prevRect.x + 19, prevRect.y + (prevPressed ? 10 : 9));
+      ctx.lineTo(prevRect.x + 12, prevRect.y + (prevPressed ? 16 : 14.5));
+      ctx.lineTo(prevRect.x + 19, prevRect.y + (prevPressed ? 21 : 20));
+      ctx.stroke();
+      if (!prevDisabled) registry.add('saga_prev_chapter', prevRect);
+
+      const nextRect = { x: SAGA_PAPER_RIGHT - 44, y: pageTop + 17, w: 32, h: 30 };
+      const nextDisabled = chIdx >= SAGA_REGIONS.bandung.chapters.length - 1;
+      const nextPressed = pressedId === 'saga_next_chapter';
+      drawButton(ctx, nextRect, '', {
+        theme: 'wood',
+        fontSize: 18,
+        radius: 9,
+        pressed: nextPressed,
+        disabled: nextDisabled,
+      });
+      ctx.strokeStyle = nextDisabled ? 'rgba(230,236,245,0.55)' : '#FFF3DA';
+      ctx.beginPath();
+      ctx.moveTo(nextRect.x + 13, nextRect.y + (nextPressed ? 10 : 9));
+      ctx.lineTo(nextRect.x + 20, nextRect.y + (nextPressed ? 16 : 14.5));
+      ctx.lineTo(nextRect.x + 13, nextRect.y + (nextPressed ? 21 : 20));
+      ctx.stroke();
+      if (!nextDisabled) registry.add('saga_next_chapter', nextRect);
+
+      const chTitle = s.localeCode === 'ID' ? curCh.nameId : curCh.nameEn;
+      ctx.font = `900 16px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#7E2318';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        `${s.sagaChapterPrefix} ${chIdx + 1} · ${chTitle.toUpperCase()}`,
+        SAGA_PAPER_CENTER,
+        pageTop + 26,
+      );
+      ctx.font = `800 10.5px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#9C5E22';
+      ctx.fillText(`★ ${chStars}/15   •   ${s.localeCode === 'ID' ? curCh.subtitleId : curCh.subtitleEn}`, SAGA_PAPER_CENTER, pageTop + 43);
+    } else {
+      const regionName = s.localeCode === 'ID' ? activeTabDef.nameId : activeTabDef.nameEn;
+      ctx.font = `900 16.5px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#7E2318';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${s.sagaPassportTitle} · ${regionName.toUpperCase()}`, SAGA_PAPER_CENTER, pageTop + 34);
+    }
+    ctx.restore();
+
+    // 8. Rustic Wooden Top HUD Bar (strictly clear of TikTok capsule on right!)
     const backRect = { x: 14, y: topY, w: 46, h: 40 };
     const backPressed = pressedId === 'saga_close';
     drawButton(ctx, backRect, '', {
@@ -980,7 +1790,6 @@ export class SagaMapRenderer {
       radius: 12,
       pressed: backPressed,
     });
-    // Crisp vector left arrow
     ctx.save();
     ctx.strokeStyle = '#FFF3DA';
     ctx.lineWidth = 3.2;
@@ -1001,165 +1810,138 @@ export class SagaMapRenderer {
     const maxHeaderX = hasCapsule ? capsuleRight - 8 : LOGICAL_WIDTH - 14;
     const starPillX = 68;
     const starPillW = Math.min(118, Math.max(92, maxHeaderX - starPillX - 150));
-    drawRoundedRect(ctx, starPillX, topY, starPillW, 40, 14, '#3A1D0D', '#FCD34D', 2);
-    drawStarPath(ctx, starPillX + 18, topY + 20, 5, 9, 4.2);
+    drawRoundedRect(ctx, starPillX, topY + 2, starPillW, 38, 12, 'rgba(30, 14, 5, 0.35)');
+    drawRoundedRect(ctx, starPillX, topY, starPillW, 38, 12, '#734121', '#2B1306', 2.2);
+    drawRoundedRect(ctx, starPillX + 2, topY + 2, starPillW - 4, 15, 9, 'rgba(255, 224, 178, 0.14)');
+    drawStarPath(ctx, starPillX + 19, topY + 19, 5, 9, 4.2);
     ctx.fillStyle = '#FCD34D';
     ctx.fill();
     drawOutlinedText(
       ctx,
       `${totalStars}/${SAGA_REGIONS.bandung.maxStars}`,
-      starPillX + 34,
-      topY + 21,
+      starPillX + 35,
+      topY + 20,
       `900 14px ${FONT_FAMILY}`,
       '#FFF5C0',
       '#1C0B02',
-      2.5,
+      2.4,
       'left',
     );
 
     const coinX = starPillX + starPillW + 6;
-    const jumpW = 42;
-    const coinW = Math.max(82, maxHeaderX - coinX - jumpW - 6);
-    drawRoundedRect(ctx, coinX, topY, coinW, 40, 14, '#3A1D0D', '#F2C14E', 2);
+    const jumpW = activeTabId === 'bdg' ? 40 : 0;
+    const coinW = Math.max(82, maxHeaderX - coinX - (jumpW > 0 ? jumpW + 6 : 0));
+    drawRoundedRect(ctx, coinX, topY + 2, coinW, 38, 12, 'rgba(30, 14, 5, 0.35)');
+    drawRoundedRect(ctx, coinX, topY, coinW, 38, 12, '#734121', '#2B1306', 2.2);
+    drawRoundedRect(ctx, coinX + 2, topY + 2, coinW - 4, 15, 9, 'rgba(255, 224, 178, 0.14)');
     if (isImgReady(assets.icons.koin)) {
-      ctx.drawImage(assets.icons.koin as unknown as CanvasImageSource, coinX + 8, topY + 9, 22, 22);
+      ctx.drawImage(assets.icons.koin as unknown as CanvasImageSource, coinX + 8, topY + 8, 22, 22);
     }
     drawOutlinedText(
       ctx,
       String(engine.save.coins),
       coinX + 35,
-      topY + 21,
+      topY + 20,
       `900 14px ${FONT_FAMILY}`,
       '#FFE98A',
       '#1C0B02',
-      2.5,
+      2.4,
       'left',
     );
 
-    const jumpRect = { x: coinX + coinW + 6, y: topY, w: jumpW, h: 40 };
-    const jumpPressed = pressedId === 'saga_jump_active';
-    drawButton(ctx, jumpRect, '', {
-      theme: 'gold',
-      fontSize: 18,
-      radius: 12,
-      pressed: jumpPressed,
-    });
-    // Crisp vector crosshair / jump-to-active icon
-    ctx.save();
-    const jx = jumpRect.x + jumpRect.w * 0.5;
-    const jy = jumpRect.y + (jumpPressed ? 20 : 18);
-    ctx.strokeStyle = '#3A1804';
-    ctx.fillStyle = '#3A1804';
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(jx, jy, 6.5, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(jx, jy, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(jx, jy - 11); ctx.lineTo(jx, jy - 7.5);
-    ctx.moveTo(jx, jy + 7.5); ctx.lineTo(jx, jy + 11);
-    ctx.moveTo(jx - 11, jy); ctx.lineTo(jx - 7.5, jy);
-    ctx.moveTo(jx + 7.5, jy); ctx.lineTo(jx + 11, jy);
-    ctx.stroke();
-    ctx.restore();
-    registry.add('saga_jump_active', jumpRect);
-
-    // 7. Sticky Chapter Banner Row
-    const chIdx = engine.getCurrentSagaChapterIndex();
-    const curCh = getSagaChapter(chIdx, engine.save.saga.activeRegion);
-    const chStars = getChapterStars(progress, chIdx, engine.save.saga.activeRegion);
-    const bannerY = Math.max(topY + 48, capsuleBottom + 4);
-    drawRoundedRect(ctx, 16, bannerY, LOGICAL_WIDTH - 32, 42, 14, '#FCF2DA', '#6E3B1B', 2.4);
-
-    const prevRect = { x: 20, y: bannerY + 4, w: 36, h: 34 };
-    const prevDisabled = chIdx <= 0;
-    const prevPressed = pressedId === 'saga_prev_chapter';
-    drawButton(ctx, prevRect, '', {
-      theme: 'wood',
-      fontSize: 20,
-      radius: 10,
-      pressed: prevPressed,
-      disabled: prevDisabled,
-    });
-    ctx.save();
-    ctx.strokeStyle = prevDisabled ? 'rgba(230, 236, 245, 0.55)' : '#FFF3DA';
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const pxC = prevRect.x + prevRect.w * 0.5;
-    const pyC = prevRect.y + (prevPressed ? 17 : 15);
-    ctx.beginPath();
-    ctx.moveTo(pxC + 4, pyC - 6);
-    ctx.lineTo(pxC - 4, pyC);
-    ctx.lineTo(pxC + 4, pyC + 6);
-    ctx.stroke();
-    ctx.restore();
-    if (!prevDisabled) registry.add('saga_prev_chapter', prevRect);
-
-    const nextRect = { x: LOGICAL_WIDTH - 56, y: bannerY + 4, w: 36, h: 34 };
-    const nextDisabled = chIdx >= SAGA_REGIONS.bandung.chapters.length - 1;
-    const nextPressed = pressedId === 'saga_next_chapter';
-    drawButton(ctx, nextRect, '', {
-      theme: 'wood',
-      fontSize: 20,
-      radius: 10,
-      pressed: nextPressed,
-      disabled: nextDisabled,
-    });
-    ctx.save();
-    ctx.strokeStyle = nextDisabled ? 'rgba(230, 236, 245, 0.55)' : '#FFF3DA';
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const nxC = nextRect.x + nextRect.w * 0.5;
-    const nyC = nextRect.y + (nextPressed ? 17 : 15);
-    ctx.beginPath();
-    ctx.moveTo(nxC - 4, nyC - 6);
-    ctx.lineTo(nxC + 4, nyC);
-    ctx.lineTo(nxC - 4, nyC + 6);
-    ctx.stroke();
-    ctx.restore();
-    if (!nextDisabled) {
-      registry.add('saga_next_chapter', nextRect);
+    if (activeTabId === 'bdg') {
+      const jumpRect = { x: coinX + coinW + 6, y: topY, w: jumpW, h: 38 };
+      const jumpPressed = pressedId === 'saga_jump_active';
+      drawButton(ctx, jumpRect, '', {
+        theme: 'gold',
+        fontSize: 18,
+        radius: 12,
+        pressed: jumpPressed,
+      });
+      ctx.save();
+      const jx = jumpRect.x + jumpRect.w * 0.5;
+      const jy = jumpRect.y + (jumpPressed ? 19 : 17);
+      ctx.strokeStyle = '#3A1804';
+      ctx.fillStyle = '#3A1804';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(jx, jy, 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(jx, jy, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(jx, jy - 10); ctx.lineTo(jx, jy - 7);
+      ctx.moveTo(jx, jy + 7); ctx.lineTo(jx, jy + 10);
+      ctx.moveTo(jx - 10, jy); ctx.lineTo(jx - 7, jy);
+      ctx.moveTo(jx + 7, jy); ctx.lineTo(jx + 10, jy);
+      ctx.stroke();
+      ctx.restore();
+      registry.add('saga_jump_active', jumpRect);
     }
 
-    const chTitle = s.localeCode === 'ID' ? curCh.nameId : curCh.nameEn;
-    ctx.font = `900 14px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#3A1804';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(
-      `${s.sagaChapterPrefix} ${chIdx + 1} · ${chTitle.toUpperCase()}   ★ ${chStars}/15`,
-      LOGICAL_WIDTH * 0.5,
-      bannerY + 22,
-    );
+    // 9. Rustic Bottom Wooden Dock (TOKO, MISI, LANJUT STAGE N)
+    const activeId = getNextUnfinishedStageId(progress);
+    ctx.fillStyle = 'rgba(28, 12, 4, 0.88)';
+    ctx.fillRect(0, dockTop - 6, LOGICAL_WIDTH, LOGICAL_HEIGHT - dockTop + 6);
+    ctx.fillStyle = '#8F5B32';
+    ctx.fillRect(0, dockTop - 6, LOGICAL_WIDTH, 2.5);
 
-    // 8. Floating Bottom Dock (1-tap Resume Stage + Shop + Daily Missions dot!)
-    const dockTop = LOGICAL_HEIGHT - safeBottom - 74;
-    drawRoundedRect(ctx, 0, dockTop - 8, LOGICAL_WIDTH, LOGICAL_HEIGHT - dockTop + 8, 0, 'rgba(42, 20, 8, 0.94)');
-    ctx.fillStyle = '#F2C14E';
-    ctx.fillRect(0, dockTop - 8, LOGICAL_WIDTH, 3);
-
-    const shopRect = { x: 16, y: dockTop + 2, w: 94, h: 58 };
-    drawButton(ctx, shopRect, s.shopTitle.split(' ')[0], {
+    const shopRect = { x: 16, y: dockTop + 4, w: 98, h: 54 };
+    const shopPressed = pressedId === 'open_shop';
+    drawButton(ctx, shopRect, '', {
       theme: 'wood',
       fontSize: 13,
-      radius: 14,
-      pressed: pressedId === 'open_shop',
+      radius: 13,
+      pressed: shopPressed,
     });
+    // Crisp vector warung icon + label
+    ctx.save();
+    const syOff = shopPressed ? 2 : 0;
+    ctx.fillStyle = '#FCD34D';
+    ctx.fillRect(shopRect.x + 12, shopRect.y + 17 + syOff, 18, 6);
+    ctx.fillStyle = '#FFF3DA';
+    ctx.fillRect(shopRect.x + 14, shopRect.y + 23 + syOff, 14, 11);
+    ctx.fillStyle = '#6E3B1B';
+    ctx.fillRect(shopRect.x + 18, shopRect.y + 26 + syOff, 6, 8);
+    ctx.font = `900 13px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#FFF3DA';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(s.shopTitle.split(' ')[0], shopRect.x + 36, shopRect.y + 26 + syOff);
+    ctx.restore();
     registry.add('open_shop', shopRect);
 
-    const dailyRect = { x: 118, y: dockTop + 2, w: 94, h: 58 };
-    drawButton(ctx, dailyRect, s.dailyMissionsButton.split(' ')[0], {
+    const dailyRect = { x: 122, y: dockTop + 4, w: 96, h: 54 };
+    const dailyPressed = pressedId === 'open_daily_missions';
+    drawButton(ctx, dailyRect, '', {
       theme: 'cream',
       fontSize: 13,
-      radius: 14,
-      pressed: pressedId === 'open_daily_missions',
+      radius: 13,
+      pressed: dailyPressed,
     });
+    // Crisp vector checklist icon + label
+    ctx.save();
+    const dyOff = dailyPressed ? 2 : 0;
+    drawRoundedRect(ctx, dailyRect.x + 12, dailyRect.y + 16 + dyOff, 16, 20, 3, '#FFF8E7', '#5C3216', 1.8);
+    ctx.strokeStyle = '#9C5E22';
+    ctx.lineWidth = 1.6;
+    for (let li = 0; li < 3; li += 1) {
+      const ly = dailyRect.y + 21 + li * 5 + dyOff;
+      ctx.beginPath();
+      ctx.moveTo(dailyRect.x + 15, ly);
+      ctx.lineTo(dailyRect.x + 25, ly);
+      ctx.stroke();
+    }
+    ctx.font = `900 13px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#3A1E0A';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(s.dailyMissionsButton.split(' ')[0], dailyRect.x + 34, dailyRect.y + 26 + dyOff);
+    ctx.restore();
     registry.add('open_daily_missions', dailyRect);
+
     const claimableDaily = countClaimableDailyRewards(engine.save.dailyMissions);
     if (claimableDaily > 0) {
       ctx.save();
@@ -1178,21 +1960,21 @@ export class SagaMapRenderer {
       ctx.restore();
     }
 
-    const playRect = { x: 222, y: dockTop + 2, w: LOGICAL_WIDTH - 238, h: 58 };
+    const playRect = { x: 226, y: dockTop + 4, w: LOGICAL_WIDTH - 242, h: 54 };
     drawButton(
       ctx,
       playRect,
-      `▶ ${formatTemplate(s.sagaContinueStage, { n: activeId })}`,
+      `${formatTemplate(s.sagaContinueStage, { n: activeId })} ▶`,
       {
         theme: 'emerald',
-        fontSize: 17,
-        radius: 16,
+        fontSize: 16,
+        radius: 14,
         pressed: pressedId === 'saga_quick_play',
       },
     );
     registry.add('saga_quick_play', playRect);
 
-    // 9. Pre-Level Bottom Sheet ("Kertas Pesanan") when a stage node is selected
+    // 10. Pre-Level Bottom Sheet ("Kertas Pesanan") when a stage node is selected
     if (engine.sagaSelectedStageId !== null) {
       const stage = getSagaStage(engine.sagaSelectedStageId, engine.save.saga.activeRegion);
       this.drawOrderSheet(ctx, engine, assets, s, stage, registry, pressedId, safeBottom);

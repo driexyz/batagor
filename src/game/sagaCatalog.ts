@@ -2,6 +2,7 @@ import type {
   BoardId,
   ComedyEntityId,
   RegionId,
+  SagaProvinceTabId,
   SagaRegionProgress,
   SliceableEntityId,
 } from '../types/contracts';
@@ -770,6 +771,133 @@ export function getNextUnfinishedStageId(progress: SagaRegionProgress): number {
   return Math.max(1, Math.min(BANDUNG_STAGES.length, progress.highestUnlocked));
 }
 
+// === Pure 4 Culinary Passport Paper Bounds & Province Tabs ===
+export const SAGA_PAPER_LEFT = 24;
+export const SAGA_PAPER_RIGHT = 488;
+export const SAGA_PAPER_CENTER = (SAGA_PAPER_LEFT + SAGA_PAPER_RIGHT) * 0.5; // 256
+
+export interface SagaProvinceTabDef {
+  id: SagaProvinceTabId;
+  code: string;
+  available: boolean;
+  color: string;
+  lipColor: string;
+  textColor: string;
+  nameId: string;
+  nameEn: string;
+  subtitleId: string;
+  subtitleEn: string;
+  teasersId: readonly string[];
+  teasersEn: readonly string[];
+}
+
+export const SAGA_PROVINCE_TABS: readonly SagaProvinceTabDef[] = [
+  {
+    id: 'bdg',
+    code: 'BDG',
+    available: true,
+    color: '#F4A926',
+    lipColor: '#B4690E',
+    textColor: '#3A1804',
+    nameId: 'Bandung',
+    nameEn: 'Bandung',
+    subtitleId: '7 Landmark · 35 Stage',
+    subtitleEn: '7 Landmarks · 35 Stages',
+    teasersId: [],
+    teasersEn: [],
+  },
+  {
+    id: 'jbr',
+    code: 'JBR',
+    available: false,
+    color: '#C96D50',
+    lipColor: '#8F432B',
+    textColor: '#FFF8EE',
+    nameId: 'Jawa Barat',
+    nameEn: 'West Java',
+    subtitleId: 'Tur Priangan & Pantura',
+    subtitleEn: 'Priangan & North Coast Tour',
+    teasersId: [
+      'Subang · Nanas Madu',
+      'Cirebon · Udang Pesisir',
+      'Garut · Kerupuk Seblak Rafael',
+      'Tasikmalaya · Kupat Tahu',
+    ],
+    teasersEn: [
+      'Subang · Honey Pineapple',
+      'Cirebon · Crispy Coastal Shrimp',
+      'Garut · Rafael Seblak Crackers',
+      'Tasikmalaya · Kupat Tahu',
+    ],
+  },
+  {
+    id: 'jtg',
+    code: 'JTG',
+    available: false,
+    color: '#4F929F',
+    lipColor: '#2F6470',
+    textColor: '#FFF8EE',
+    nameId: 'Jateng & DIY',
+    nameEn: 'Central Java & DIY',
+    subtitleId: 'Tur Mataram & Pesisir Utara',
+    subtitleEn: 'Mataram & Semarang Tour',
+    teasersId: [
+      'Semarang · Lumpia & Perkedel',
+      'Yogyakarta · Tengkleng Jogja',
+    ],
+    teasersEn: [
+      'Semarang · Lumpia & Perkedel',
+      'Yogyakarta · Spiced Tengkleng',
+    ],
+  },
+  {
+    id: 'jtm',
+    code: 'JTM',
+    available: false,
+    color: '#6C9B60',
+    lipColor: '#466C3C',
+    textColor: '#FFF8EE',
+    nameId: 'Jawa Timur',
+    nameEn: 'East Java',
+    subtitleId: 'Tur Brantas & Suroboyo',
+    subtitleEn: 'Madiun & Surabaya Tour',
+    teasersId: [
+      'Madiun · Pecel Madiun',
+      'Surabaya · Ote-Ote Suroboyo',
+    ],
+    teasersEn: [
+      'Madiun · Peanut Pecel',
+      'Surabaya · Crispy Ote-Ote',
+    ],
+  },
+  {
+    id: 'nsr',
+    code: 'NSR',
+    available: false,
+    color: '#C8AC54',
+    lipColor: '#8D762D',
+    textColor: '#3A1804',
+    nameId: 'Nusantara',
+    nameEn: 'Archipelago',
+    subtitleId: 'Tur Lintas Pulau Indonesia',
+    subtitleEn: 'Cross-Island Culinary Tour',
+    teasersId: [
+      'Palembang · Pempek & Cuko',
+      'Makassar · Jalangkote Renyah',
+      'Manado · Panada Pedas',
+    ],
+    teasersEn: [
+      'Palembang · Pempek & Cuko',
+      'Makassar · Crispy Jalangkote',
+      'Manado · Spicy Panada',
+    ],
+  },
+];
+
+export function getSagaProvinceTab(tabId: SagaProvinceTabId): SagaProvinceTabDef {
+  return SAGA_PROVINCE_TABS.find((t) => t.id === tabId) ?? SAGA_PROVINCE_TABS[0];
+}
+
 // === Deterministic Vertical S-Curve Map Layout (South → North Climb) ===
 export const SAGA_NODE_SPACING_Y = 122;
 export const SAGA_CHAPTER_EXTRA_GAP = 64;
@@ -844,9 +972,9 @@ export function getSagaMapLayout(regionId: RegionId = 'bandung'): SagaMapLayout 
         cursorY -= SAGA_CHAPTER_EXTRA_GAP;
       }
     }
-    // Gentle organic S-curve swinging between x=138 and x=402
+    // Gentle organic S-curve inside notebook paper (x=152..360)
     const wave = Math.sin(i * 0.88 + 0.35);
-    const x = Math.round(270 + wave * 124);
+    const x = Math.round(SAGA_PAPER_CENTER + wave * 104);
     nodes.push({
       stageId: stage.id,
       chapterIndex: stage.chapterIndex,
@@ -870,15 +998,15 @@ export function getSagaMapLayout(regionId: RegionId = 'bandung'): SagaMapLayout 
     };
   });
 
-  // Landmark Postcards nestled on the opposite side of the chapter's middle road pocket
+  // Landmark Postcards nestled on the opposite side of the chapter's middle road pocket (x=44..468)
   const postcards: SagaPostcardLayout[] = region.chapters.map((ch) => {
     const midNode = nodes[ch.index * 5 + 2];
-    const placeRight = midNode.x < 270;
-    const w = 186;
-    const h = 132;
-    const x = placeRight ? 330 : 24;
+    const placeRight = midNode.x < SAGA_PAPER_CENTER;
+    const w = 164;
+    const h = 120;
+    const x = placeRight ? 304 : 44;
     const worldY = midNode.worldY - h * 0.5 - 12;
-    const angleRad = placeRight ? 0.058 : -0.058;
+    const angleRad = placeRight ? 0.055 : -0.055;
     return {
       chapterIndex: ch.index,
       boardId: ch.boardId,
@@ -890,12 +1018,12 @@ export function getSagaMapLayout(regionId: RegionId = 'bandung'): SagaMapLayout 
     };
   });
 
-  // Star Vault chests perched on dotted side spurs near each milestone band
+  // Star Vault chests perched on dotted side spurs strictly inside notebook paper (x=46..466)
   const vaultAnchorStages = [5, 12, 20, 29, 35];
   const vaults: SagaVaultLayout[] = region.starVaults.map((v, idx) => {
     const anchor = nodes[Math.min(nodes.length - 1, vaultAnchorStages[idx] - 1)];
-    const placeRight = anchor.x < 270;
-    const vx = placeRight ? Math.min(466, anchor.x + 150) : Math.max(74, anchor.x - 150);
+    const placeRight = anchor.x < SAGA_PAPER_CENTER;
+    const vx = placeRight ? Math.min(430, anchor.x + 132) : Math.max(82, anchor.x - 132);
     return {
       starsRequired: v.starsRequired,
       coins: v.coins,

@@ -1,10 +1,53 @@
 # Roadmap — Batagor Master (TikTok) & Batagor Slayer (Android)
 
-Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — paket saat ini `~1.88 MB / 4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.4.0` / `versionCode 6`).
+Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — paket saat ini `~1.96 MB / 4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.5.1` / `versionCode 8`).
 
 ---
 
 ## Rilis Saat Ini
+
+### v1.5.1 — Redesign Saga Map *Buku Menu & Paspor Kuliner* (Pure Opsi 4)
+
+Fokus: menyulap tampilan Saga Map **Tur Kuliner Bandung** menjadi buku resep & paspor perjalanan kuliner taktil (Pure Opsi 4) yang ringan (`+0 KB` gambar baru, tetap 60 FPS) dengan tab provinsi **Tur Kuliner Nusantara** terkunci (*Coming Soon*) sejak hari pertama.
+
+- **Estetika Buku Paspor Kuliner & Papan Kayu Gerobak**
+  - Latar papan kayu gerobak gelap, penjilidan jahitan benang di tepi kiri, kertas krem bergaris dengan margin tinta merah ganda & coretan tinta sepia (batagor, jeruk nipis, cabai).
+  - **Kartu Pos Landmark** bertape *batik washi* terakota & klip kertas kuningan memakai ulang 7 `assets/landmarks/landmark_*.jpg`.
+  - **Node Segel Lilin & Stempel Paspor**: stempel karet merah-emas (selesai), segel lilin amber berpendar + token gerobak mini + tag `MAIN!` (aktif), segel kertas kraft berembos + gembok kuningan (terkunci), dan segel foil emas 16-lekuk `KULINER / BOSS`.
+- **Tab Indeks Provinsi Kanan (`BDG`, `JBR`, `JTG`, `JTM`, `NSR`)**
+  - Tab **BDG** aktif dan menampilkan rute 35 stage Bandung.
+  - Tab **JBR**, **JTG**, **JTM**, dan **NSR** menampilkan **toast notifikasi** dan **halaman kertas kosong *"SEGERA HADIR!"*** berisi daftar jajanan khas tiap daerah (Subang, Cirebon, Garut, Tasikmalaya, Semarang, Yogyakarta, Madiun, Surabaya, Palembang, Makassar, Manado) plus tombol `KEMBALI KE BANDUNG`.
+- **Layout Aman Kapsul TikTok & Kertas Buku (`x=24..488`)**: seluruh node, kartu pos, peti bintang, dan tab kanan bebas tabrakan dengan kapsul kanan atas `··· | ✕`.
+
+### v1.5.0 — Tur Kuliner Bandung (Saga Map) & Retensi Harian (Dirilis)
+
+Fokus: mengangkat retensi jangka panjang (D1–D7+) melalui mode progresi peta level yang ringan (`+0–45 KB` aset visual, 60 FPS terkunci) dan dirancang *region-ready* (`regionId: "bandung"`) sebagai fondasi ekspansi *Tur Kuliner Nusantara*.
+
+- **Mode Hero Baru — `TUR BANDUNG` (Berdampingan dengan Klasik & Serbu Waktu)**
+  - Tombol Hero #1 di Layar Judul dengan badge progres dinamis (mis. `BAB 2 · 2-3 BRAGA ★ 18/105`); mode **Klasik** & **Serbu Waktu** tetap tersedia penuh.
+  - **35 Stage (7 Landmark Bandung × 5 Node = 105★)** dengan *Progressive Mechanic Drip* per bab:
+    - Bab 1 **Gerobak Cibadak** (`gerobak_klasik`): 5 snack inti, `jeruk_limau`, `batagor_gosong`.
+    - Bab 2 **Jalan Braga** (`braga_night`): `cireng`, `cabai_bomb`.
+    - Bab 3 **Alun-Alun Bandung** (`alunalun_festival`): `odading`, `bala_bala`, `batagor_emas`, item komedi awal.
+    - Bab 4 **Gedung Sate** (`gedung_sate`): `gehu_jeletot`, `pare_pahit`, `batagor_kuah`.
+    - Bab 5 **Sudirman & Cibadak** (`sudirman_cibadak`): `cimol_meletus`, 6 item komedi lengkap.
+    - Bab 6 **Flyover Pasupati** (`pasupati`): side-cannon volley, kecepatan `1.12×`.
+    - Bab 7 **Lembang** (`lembang`): Grand Master Mix seluruh 10 snack, 3 spesial, dan 3 hazard.
+- **Peta Wisata Kuliner Bandung**
+  - Jalur S-curve vertikal Selatan → Utara (Cibadak ke Lembang), **Kartu Pos Landmark miring (`±3°`)** yang memakai 7 `assets/landmarks/landmark_*.jpg` eksisting, 6 state node, Sticky Chapter Banner, Floating Dock `LANJUT STAGE`, dan **Bottom Sheet "Kertas Pesanan"**.
+  - Optimasi 60 FPS: **3-tile offscreen ring buffer** via `PlatformAdapter.createOffscreenCanvas()`, scroll inersia vertikal penuh, dan tata letak aman dari kapsul TikTok (`x=422..540`).
+- **8 Archetype Objektif (100% Mekanik `v1.4.0`, 0 KB Gambar Baru)**
+  - `order_target` (*Pesanan Pelanggan*), `score_rush` (*Kejar Omzet*), `zero_hazard` (*Anti-Tutung*), `combo_feast` (*Pesta Kombo*), `plate_mountain` (*Porsi Juragan*), `golden_harvest` (*Hujan Emas* — 0 hazard *relief valve*), `clean_plate` (*Gerobak Bersih* — hindari item komedi), dan `tour_boss` (*Rombongan Wisatawan* — 3 fase di Node 5 tiap bab).
+- **Retensi & Ekonomi Sehat (Tanpa Energy / 5-Heart Timer)**
+  - **Unlimited Free Retry** + intro kilat `0.50 dtk` saat mengulang stage.
+  - Opt-in Rewarded Ad **`saga_continue`** hanya saat *near-miss* (progres `≥ 65%`: `+15 dtk` atau `+1 nyawa`, maks 1×/percobaan).
+  - **Try-Before-You-Buy**: bermain di Bab baru langsung menampilkan papan & intro landmark tersebut; pembelian di Toko Warung membukanya permanen untuk Klasik/Serbu Waktu.
+  - **5 Peti Bintang (*Star Vaults*)** di `15★`, `35★`, `60★`, `85★`, dan `105★` tanpa *hard star gate* antar-bab (cukup `1★` di Boss untuk lanjut).
+- **Misi Harian Warung (Daily Missions) & Share Card Canvas Snapshot**
+  - 3 misi harian ringan (reset lokal `YYYY-MM-DD`) berhadiah Koin Kacang.
+  - Tombol ekspor *Share Card* langsung dari canvas Result Screen / *Pamer Piring* memuat Gunung Batagor + skor/stempel.
+- **Arsitektur Modular**
+  - `src/game/sagaCatalog.ts` (berbasis `regionId`), `src/game/sagaDirector.ts`, `src/game/sagaMapRenderer.ts`, parameter opsional `profile?: WaveSpawnProfile` pada `generateWave()` di `src/game/physics.ts`, dan migrasi `SAVE_VERSION = 2` pada `SaveData` (`src/game/saveStore.ts`, `src/types/contracts.ts`).
 
 ### v1.4.0 — Ekspansi Kuliner & Landmark Bandung
 
@@ -39,36 +82,6 @@ Fokus: memperkaya variasi visual, mekanik risiko-hadiah, pengalaman opening para
 ---
 
 ## Rencana Pengembangan (Upcoming)
-
-### v1.5.0 (Terencana) — Tur Kuliner Bandung (Saga Map) & Retensi Harian
-
-Fokus: mengangkat retensi jangka panjang (D1–D7+) melalui mode progresi peta level yang ringan (`+0–45 KB` aset visual, 60 FPS terkunci) dan dirancang *region-ready* (`regionId: "bandung"`) sebagai fondasi ekspansi *Tur Kuliner Nusantara*.
-
-- **Mode Hero Baru — `TUR BANDUNG` (Berdampingan dengan Klasik & Serbu Waktu)**
-  - Tombol Hero #1 di Layar Judul dengan badge progres dinamis (mis. `BAB 2 · 2-3 BRAGA ★ 18/105`); mode **Klasik** & **Serbu Waktu** tetap tersedia penuh.
-  - **35 Stage (7 Landmark Bandung × 5 Node = 105★)** dengan *Progressive Mechanic Drip* per bab:
-    - Bab 1 **Gerobak Cibadak** (`gerobak_klasik`): 5 snack inti, `jeruk_limau`, `batagor_gosong`.
-    - Bab 2 **Jalan Braga** (`braga_night`): `cireng`, `cabai_bomb`.
-    - Bab 3 **Alun-Alun Bandung** (`alunalun_festival`): `odading`, `bala_bala`, `batagor_emas`, item komedi awal.
-    - Bab 4 **Gedung Sate** (`gedung_sate`): `gehu_jeletot`, `pare_pahit`, `batagor_kuah`.
-    - Bab 5 **Sudirman & Cibadak** (`sudirman_cibadak`): `cimol_meletus`, 6 item komedi lengkap.
-    - Bab 6 **Flyover Pasupati** (`pasupati`): side-cannon volley, kecepatan `1.12×`.
-    - Bab 7 **Lembang** (`lembang`): Grand Master Mix seluruh 10 snack, 3 spesial, dan 3 hazard.
-- **Peta Wisata Kuliner Bandung (Opsi B — Hybrid Procedural Vintage Map)**
-  - Jalur S-curve vertikal Selatan → Utara (Cibadak ke Lembang) dengan kontras >7:1, **Kartu Pos Landmark miring (`±3.5°`)** yang memakai 7 `assets/landmarks/landmark_*.jpg` eksisting, 6 state node (`Completed`, `Mastered 3★`, `Active + Pin Mini Gerobak`, `Locked`, `Boss Oktagonal`, `Peti Koin Rantang`), Sticky Chapter Banner, Floating Dock `LANJUT STAGE`, dan **Bottom Sheet "Kertas Pesanan"**.
-  - Optimasi 60 FPS: **3-tile offscreen ring buffer (`540×512`)** via `PlatformAdapter.createOffscreenCanvas()`, scroll inersia vertikal penuh, dan tata letak aman dari kapsul TikTok (`x=422..540`).
-- **8 Archetype Objektif (100% Mekanik `v1.4.0`, 0 KB Gambar Baru)**
-  - `order_target` (*Pesanan Pelanggan*), `score_rush` (*Kejar Omzet*), `zero_hazard` (*Anti-Tutung*), `combo_feast` (*Pesta Kombo*), `plate_mountain` (*Porsi Juragan*), `golden_harvest` (*Hujan Emas* — 0 hazard *relief valve*), `clean_plate` (*Gerobak Bersih* — hindari item komedi), dan `tour_boss` (*Rombongan Wisatawan* — 3 fase di Node 5 tiap bab).
-- **Retensi & Ekonomi Sehat (Tanpa Energy / 5-Heart Timer)**
-  - **Unlimited Free Retry** + intro kilat `0.50 dtk` saat mengulang stage.
-  - Opt-in Rewarded Ad **`saga_continue`** hanya saat *near-miss* (progres `≥ 65%`: `+15 dtk` atau `+1 nyawa`, maks 1×/percobaan).
-  - **Try-Before-You-Buy**: bermain di Bab baru langsung menampilkan papan & intro landmark tersebut; pembelian di Toko Warung membukanya permanen untuk Klasik/Serbu Waktu.
-  - **5 Peti Bintang (*Star Vaults*)** di `15★`, `35★`, `60★`, `85★`, dan `105★` tanpa *hard star gate* antar-bab (cukup `1★` di Boss untuk lanjut).
-- **Misi Harian Warung (Daily Missions) & Share Card Canvas Snapshot**
-  - 3 misi harian ringan (reset lokal `YYYY-MM-DD`) berhadiah Koin Kacang.
-  - Tombol ekspor *Share Card* langsung dari canvas Result Screen / *Pamer Piring* memuat Gunung Batagor + skor/stempel.
-- **Arsitektur Modular**
-  - `src/game/sagaCatalog.ts` (berbasis `regionId`), `src/game/sagaDirector.ts`, `src/game/sagaMapRenderer.ts`, parameter opsional `profile?: WaveSpawnProfile` pada `generateWave()` di `src/game/physics.ts`, dan migrasi `SAVE_VERSION = 2` pada `SaveData` (`src/game/saveStore.ts`, `src/types/contracts.ts`).
 
 ### v1.6.0 (Terencana) — Voice SFX Sunda, Liga Juragan (GPGS) & Mode Pedas
 

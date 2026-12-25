@@ -182,6 +182,13 @@ export interface TranslationBundle {
   sagaNearMissSubStrike: string;
   sagaNearMissBtn: string;
   sagaShareTemplate: string;
+  sagaBossTopLabel: string;
+  sagaPassportTitle: string;
+  sagaComingSoonStamp: string;
+  sagaComingSoonToast: string;
+  sagaComingSoonHint: string;
+  sagaComingSoonBackBtn: string;
+  sagaComingSoonMenuLabel: string;
   // v1.5.0 Daily Missions
   dailyTitle: string;
   dailySubtitle: string;
@@ -452,6 +459,13 @@ const EN_BUNDLE: TranslationBundle = {
   sagaNearMissSubStrike: '{pct}% done! +1 extra chance?',
   sagaNearMissBtn: 'CONTINUE (AD)',
   sagaShareTemplate: 'I cleared Stage {stage} ({stars}★) in Batagor Master!',
+  sagaBossTopLabel: 'CULINARY',
+  sagaPassportTitle: 'CULINARY PASSPORT',
+  sagaComingSoonStamp: 'COMING SOON!',
+  sagaComingSoonToast: '{region} · Coming soon in Nusantara Tour!',
+  sagaComingSoonHint: 'Keep slicing through Bandung while we prep this cart!',
+  sagaComingSoonBackBtn: 'BACK TO BANDUNG',
+  sagaComingSoonMenuLabel: 'UPCOMING SIGNATURE SNACKS',
   dailyTitle: 'DAILY MISSIONS',
   dailySubtitle: 'Refreshes every day',
   dailyClaim: 'CLAIM',
@@ -730,6 +744,13 @@ const ID_BUNDLE: TranslationBundle = {
   sagaNearMissSubStrike: 'Progres {pct}%! +1 Kesempatan lagi?',
   sagaNearMissBtn: 'LANJUTKAN (IKLAN)',
   sagaShareTemplate: 'Aku lulus Stage {stage} ({stars}★) di Batagor Master!',
+  sagaBossTopLabel: 'KULINER',
+  sagaPassportTitle: 'PASPOR KULINER',
+  sagaComingSoonStamp: 'SEGERA HADIR!',
+  sagaComingSoonToast: '{region} · Segera hadir di Tur Kuliner Nusantara!',
+  sagaComingSoonHint: 'Selesaikan Tur Bandung dulu selagi gerobak berikutnya disiapkan!',
+  sagaComingSoonBackBtn: 'KEMBALI KE BANDUNG',
+  sagaComingSoonMenuLabel: 'JAJANAN KHAS BERIKUTNYA',
   dailyTitle: 'MISI HARIAN',
   dailySubtitle: 'Berubah setiap hari',
   dailyClaim: 'KLAIM',

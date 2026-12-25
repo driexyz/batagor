@@ -8,6 +8,7 @@ import {
   type RevisitRewardResult,
   type RevisitRewardScene,
   type RewardedAdPlacement,
+  type SagaProvinceTabId,
   type SharePayload,
   type SystemMetrics,
   type TikTokConfig,
@@ -29,6 +30,7 @@ import { GameRenderer, type LoadedAssets } from './renderer';
 import {
   SAGA_REGIONS,
   getNextUnfinishedStageId,
+  getSagaProvinceTab,
   getTotalSagaStars,
 } from './sagaCatalog';
 import { createDefaultSave, loadSave, persistSave } from './saveStore';
@@ -52,6 +54,7 @@ export interface BatagorAppHandle {
   previewComedyLiveForDev(): void;
   previewV140LiveForDev(): void;
   previewSagaMapForDev(unlockedUpTo?: number): void;
+  previewSagaTabForDev(tabId: SagaProvinceTabId): void;
   previewDailyMissionsForDev(): void;
   previewSagaVictoryForDev(stageId?: number, stars?: 1 | 2 | 3): void;
   startSagaStageForDev(stageId: number): void;
@@ -431,7 +434,26 @@ export function startBatagorGame(
       return;
     }
     if (buttonId === 'saga_quick_play') {
+      engine.setSagaProvinceTab('bdg');
       engine.selectSagaStage(getNextUnfinishedStageId(engine.getSagaProgress()));
+      return;
+    }
+    if (buttonId === 'saga_tab_bdg_back') {
+      engine.setSagaProvinceTab('bdg');
+      return;
+    }
+    if (buttonId.startsWith('saga_tab_')) {
+      const tabId = buttonId.slice('saga_tab_'.length) as SagaProvinceTabId;
+      const tabDef = getSagaProvinceTab(tabId);
+      engine.setSagaProvinceTab(tabId);
+      if (!tabDef.available) {
+        const regionName = s.localeCode === 'ID' ? tabDef.nameId : tabDef.nameEn;
+        vfx.showToast(
+          formatTemplate(s.sagaComingSoonToast, { region: regionName }),
+          '#FFE082',
+          2.5,
+        );
+      }
       return;
     }
     if (buttonId === 'saga_sheet_close' || buttonId === 'saga_sheet_backdrop') {
@@ -1011,6 +1033,12 @@ export function startBatagorGame(
     'open_shop',
     'open_daily_missions',
     'saga_quick_play',
+    'saga_tab_bdg',
+    'saga_tab_jbr',
+    'saga_tab_jtg',
+    'saga_tab_jtm',
+    'saga_tab_nsr',
+    'saga_tab_bdg_back',
   ]);
 
   // Pointer listeners (adapter delivers coords already in logical 540×960)
@@ -1051,6 +1079,7 @@ export function startBatagorGame(
     if (engine.screen === 'SAGA_MAP') {
       if (
         engine.sagaSelectedStageId !== null ||
+        engine.sagaActiveTab !== 'bdg' ||
         (hitId !== null && SAGA_STATIC_BUTTONS.has(hitId))
       ) {
         activePointerId = pt.id;
@@ -1484,6 +1513,10 @@ export function startBatagorGame(
           engine.closeSagaSheet();
           return true;
         }
+        if (engine.sagaActiveTab !== 'bdg') {
+          engine.setSagaProvinceTab('bdg');
+          return true;
+        }
         engine.goHome();
         return true;
       }
@@ -1547,6 +1580,23 @@ export function startBatagorGame(
     previewSagaMapForDev(unlockedUpTo = 8) {
       vfx.clearRound();
       engine.previewSagaMapForDev(unlockedUpTo);
+    },
+    previewSagaTabForDev(tabId: SagaProvinceTabId) {
+      if (engine.screen !== 'SAGA_MAP') {
+        vfx.clearRound();
+        engine.openSagaMap();
+      }
+      engine.setSagaProvinceTab(tabId);
+      const tabDef = getSagaProvinceTab(tabId);
+      if (!tabDef.available) {
+        const s = getStrings(engine.save.locale);
+        const regionName = s.localeCode === 'ID' ? tabDef.nameId : tabDef.nameEn;
+        vfx.showToast(
+          formatTemplate(s.sagaComingSoonToast, { region: regionName }),
+          '#FFE082',
+          2.5,
+        );
+      }
     },
     previewDailyMissionsForDev() {
       vfx.clearRound();

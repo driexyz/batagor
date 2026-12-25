@@ -10,6 +10,7 @@ import {
   type HalvedEntityId,
   type Locale,
   type RevisitRewardResult,
+  type SagaProvinceTabId,
   type SaveData,
   type SlapstickAnimalId,
   type SliceableEntityId,
@@ -347,6 +348,7 @@ export class GameEngine {
   public sagaSheetAnim = 0;
   public sagaLockedShakeStageId: number | null = null;
   public sagaLockedShakeTimer = 0;
+  public sagaActiveTab: SagaProvinceTabId = 'bdg';
   private previousScreenBeforeDaily: GameScreen = 'TITLE';
 
   public stageIntroTimer = 0;
@@ -651,10 +653,20 @@ export class GameEngine {
     this.sagaSheetAnim = 0;
     this.sagaScrollVelocity = 0;
     this.sagaScrollTargetY = null;
+    this.sagaActiveTab = 'bdg';
     const progress = this.getSagaProgress();
     const targetId = focusStageId ?? getNextUnfinishedStageId(progress);
     this.sagaScrollY = this.getDefaultSagaScrollY(targetId);
     this.screen = 'SAGA_MAP';
+  }
+
+  public setSagaProvinceTab(tabId: SagaProvinceTabId): void {
+    this.sagaActiveTab = tabId;
+    this.sagaScrollVelocity = 0;
+    this.sagaScrollTargetY = null;
+    if (tabId !== 'bdg') {
+      this.closeSagaSheet();
+    }
   }
 
   public selectSagaStage(stageId: number): boolean {

@@ -19,6 +19,8 @@ export type Locale = 'en' | 'id';
 
 export type RegionId = 'bandung';
 
+export type SagaProvinceTabId = 'bdg' | 'jbr' | 'jtg' | 'jtm' | 'nsr';
+
 export type SlapstickAnimalId = 'cicak' | 'kecoa';
 
 export type SlicedComedyEntityId =
