@@ -31,6 +31,13 @@ import {
   roundedRectPath,
   type HitRegion,
 } from './drawUtils';
+import { ACHIEVEMENT_LIST } from './achievements';
+import {
+  STREAK_CHEST_3_COINS,
+  STREAK_CHEST_7_COINS,
+  canClaimStreakChest,
+  getDailyChallengeStage,
+} from './dailyChallenge';
 import {
   areAllDailyMissionsComplete,
   countClaimableDailyRewards,
@@ -56,6 +63,7 @@ import {
   getSagaChapter,
   getSagaStage,
   getTotalSagaStars,
+  isPedasUnlocked,
 } from './sagaCatalog';
 import { SagaMapRenderer } from './sagaMapRenderer';
 import type { QualityTier, TrailPoint, VfxSystem } from './vfx';
@@ -244,7 +252,7 @@ export class GameRenderer {
         hasCapsule,
       );
       if (vfx.toast) {
-        this.drawToast(ctx, vfx.toast, Math.max(safeTop + 110, capsuleBottom + 56));
+        this.drawToast(ctx, vfx.toast, Math.max(safeTop + 162, capsuleBottom + 106));
       }
       ctx.restore();
       return registry.regions;
@@ -258,7 +266,9 @@ export class GameRenderer {
       engine.screen === 'STAGE_INTRO' ||
       engine.screen === 'PLATING_OUTRO' ||
       engine.screen === 'GAME_OVER' ||
-      engine.screen === 'DAILY_MISSIONS';
+      engine.screen === 'DAILY_MISSIONS' ||
+      engine.screen === 'DAILY_CHALLENGE' ||
+      engine.screen === 'LIGA_JURAGAN';
 
     const activeBoardId = engine.getActiveBoardId();
     if (engine.screen === 'STAGE_INTRO') {
@@ -348,6 +358,12 @@ export class GameRenderer {
         break;
       case 'DAILY_MISSIONS':
         this.drawDailyMissionsModal(ctx, engine, assets, strings, registry, pressedId, modalScale);
+        break;
+      case 'DAILY_CHALLENGE':
+        this.drawDailyChallengeModal(ctx, engine, assets, strings, registry, pressedId, modalScale);
+        break;
+      case 'LIGA_JURAGAN':
+        this.drawLigaJuraganModal(ctx, engine, assets, strings, registry, pressedId, modalScale, options.metrics);
         break;
       case 'STAGE_INTRO':
         this.drawStageIntro(ctx, engine, assets, strings, safeTop, safeBottom, t);
@@ -1930,17 +1946,21 @@ export class GameRenderer {
     const btnW = 404;
 
     const sagaProgress = engine.getSagaProgress();
-    const activeStageId = getNextUnfinishedStageId(sagaProgress);
+    const pedasOpen = isPedasUnlocked(sagaProgress);
+    const activeDifficulty =
+      pedasOpen && sagaProgress.highestUnlocked >= 36 ? 'pedas' : 'normal';
+    const activeStageId = getNextUnfinishedStageId(sagaProgress, activeDifficulty);
     const activeStage = getSagaStage(activeStageId, engine.save.saga.activeRegion);
     const activeChapter = getSagaChapter(activeStage.chapterIndex, activeStage.regionId);
     const chLabel = s.localeCode === 'ID' ? activeChapter.nameId : activeChapter.nameEn;
     const totalStars = getTotalSagaStars(sagaProgress);
+    const heroMaxStars = pedasOpen ? SAGA_REGIONS.bandung.maxStars : 105;
 
     const sagaRect = { x: btnX, y: 462, w: btnW, h: 90 };
     drawButton(ctx, sagaRect, s.modeSaga, {
       theme: 'gold',
       subLabel: `${s.sagaChapterPrefix} ${activeChapter.index + 1} · ${activeStage.code} ${chLabel}`,
-      badgeText: `★ ${totalStars}/${SAGA_REGIONS.bandung.maxStars}`,
+      badgeText: `★ ${totalStars}/${heroMaxStars}`,
       fontSize: 25,
       pressed: pressedId === 'open_saga_map',
     });
@@ -2013,6 +2033,16 @@ export class GameRenderer {
       ctx.fillText(String(claimableDaily), 0, 1);
       ctx.restore();
     }
+
+    const ligaRect = { x: 120, y: 730, w: 300, h: 48 };
+    drawButton(ctx, ligaRect, s.ligaButton, {
+      theme: 'gold',
+      badgeText: `${engine.save.unlockedAchievements.length}/${ACHIEVEMENT_LIST.length}`,
+      fontSize: 15,
+      radius: 16,
+      pressed: pressedId === 'open_liga_juragan',
+    });
+    registry.add('open_liga_juragan', ligaRect);
 
     // Bottom-left Equipped Gear Bar (leaves bottom-right peanut-sauce bowl & lime garnish unobstructed!)
     const blade = getBladeDef(engine.save.equippedBlade);
@@ -2253,7 +2283,10 @@ export class GameRenderer {
         );
       }
 
-      let objLabel = `${formatTemplate(s.sagaStageLabel, { code: stage.code })} • `;
+      const stageHudTag = engine.isDailyChallengeRun
+        ? s.dailyChallengeButton
+        : formatTemplate(s.sagaStageLabel, { code: stage.code });
+      let objLabel = `${stageHudTag} • `;
       if (stage.archetype === 'order_target' && stage.orderTargets) {
         objLabel += stage.orderTargets
           .map((o) => `${s.snackNames[o.entityId]} ${Math.min(o.count, dir.orderCounts[o.entityId] ?? 0)}/${o.count}`)
@@ -2472,13 +2505,22 @@ export class GameRenderer {
     });
     registry.add('restart_game', restartRect);
 
-    const soundRect = { x: bx, y: py + 290, w: bw, h: 56 };
+    const halfW = (bw - 10) * 0.5;
+    const soundRect = { x: bx, y: py + 290, w: halfW, h: 56 };
     drawButton(ctx, soundRect, engine.save.muted ? s.soundOff : s.soundOn, {
       theme: engine.save.muted ? 'slate' : 'cream',
-      fontSize: 18,
+      fontSize: 15,
       pressed: pressedId === 'toggle_mute',
     });
     registry.add('toggle_mute', soundRect);
+
+    const voiceRect = { x: bx + halfW + 10, y: py + 290, w: halfW, h: 56 };
+    drawButton(ctx, voiceRect, engine.save.voiceEnabled ? s.voiceOn : s.voiceOff, {
+      theme: !engine.save.voiceEnabled || engine.save.muted ? 'slate' : 'gold',
+      fontSize: 14,
+      pressed: pressedId === 'toggle_voice',
+    });
+    registry.add('toggle_voice', voiceRect);
 
     const homeRect = { x: bx, y: py + 360, w: bw, h: 56 };
     drawButton(ctx, homeRect, s.homeButton, {
@@ -4127,13 +4169,19 @@ export class GameRenderer {
 
     // 1. Hero celebratory header framing the finished plate
     const sagaRes = engine.mode === 'saga' ? engine.sagaResult : null;
-    const headline = sagaRes
-      ? sagaRes.won
-        ? s.sagaVictoryTitle
+    const isDaily = engine.isDailyChallengeRun;
+    const dailyRes = isDaily ? engine.lastDailyChallengeResult : null;
+    const headline = isDaily
+      ? sagaRes?.won
+        ? s.dailyChallengeTitle
         : s.sagaFailTitle
-      : isEmpty
-        ? s.serveEmptyTitle
-        : s.serveHeadline;
+      : sagaRes
+        ? sagaRes.won
+          ? s.sagaVictoryTitle
+          : s.sagaFailTitle
+        : isEmpty
+          ? s.serveEmptyTitle
+          : s.serveHeadline;
     const headColor =
       (sagaRes && !sagaRes.won) || isEmpty || engine.gameOverReason === 'bomb'
         ? '#FF9A76'
@@ -4149,13 +4197,17 @@ export class GameRenderer {
       8,
     );
 
-    const subPillText = sagaRes && engine.activeSagaStage
-      ? `${formatTemplate(s.sagaStageLabel, { code: engine.activeSagaStage.code })} · ${
-          s.localeCode === 'ID' ? engine.activeSagaStage.titleId : engine.activeSagaStage.titleEn
-        }`
-      : isEmpty
-        ? s.serveEmptySub
-        : s.serveSubtitle;
+    const subPillText = isDaily
+      ? dailyRes?.won
+        ? `${s.dailyChallengeClearedTag} · ${formatTemplate(s.dailyChallengeStreakLabel, { n: dailyRes.streak })}`
+        : `${s.dailyChallengeButton} · ${engine.save.dailyChallenge.todayDateKey}`
+      : sagaRes && engine.activeSagaStage
+        ? `${formatTemplate(s.sagaStageLabel, { code: engine.activeSagaStage.code })} · ${
+            s.localeCode === 'ID' ? engine.activeSagaStage.titleId : engine.activeSagaStage.titleEn
+          }`
+        : isEmpty
+          ? s.serveEmptySub
+          : s.serveSubtitle;
     const subPillW = Math.min(390, Math.max(204, subPillText.length * 9.8 + 36));
     drawRoundedRect(
       ctx,
@@ -4305,11 +4357,13 @@ export class GameRenderer {
     }
 
     // Mode pill on right side above rank stamp (or Saga 3-star trophy display!)
-    const modeLabel = sagaRes
-      ? s.modeSaga
-      : engine.mode === 'arcade'
-        ? s.modeArcade
-        : s.modeClassic;
+    const modeLabel = isDaily
+      ? s.dailyChallengeButton
+      : sagaRes
+        ? s.modeSaga
+        : engine.mode === 'arcade'
+          ? s.modeArcade
+          : s.modeClassic;
     drawRoundedRect(ctx, px + pw - 196, py + 32, 148, 26, 13, '#5B3117', '#FFD43B', 2);
     drawOutlinedText(
       ctx,
@@ -4420,18 +4474,25 @@ export class GameRenderer {
     const bw = pw - 48;
     const playY = koinY + 70;
     const hasNextStage = Boolean(
-      sagaRes && sagaRes.won && sagaRes.stageId < SAGA_REGIONS.bandung.stages.length,
+      !isDaily &&
+        sagaRes &&
+        sagaRes.won &&
+        sagaRes.stageId < SAGA_REGIONS.bandung.stages.length,
     );
-    const primaryId = sagaRes
-      ? hasNextStage
-        ? 'saga_next_stage'
-        : 'restart_game'
-      : 'restart_game';
-    const primaryLabel = sagaRes
-      ? hasNextStage
-        ? s.sagaStageNext
-        : s.sagaStageRetry
-      : s.playAgainButton;
+    const primaryId = isDaily
+      ? 'restart_game'
+      : sagaRes
+        ? hasNextStage
+          ? 'saga_next_stage'
+          : 'restart_game'
+        : 'restart_game';
+    const primaryLabel = isDaily
+      ? s.dailyChallengeReplay
+      : sagaRes
+        ? hasNextStage
+          ? s.sagaStageNext
+          : s.sagaStageRetry
+        : s.playAgainButton;
     const playRect = { x: bx, y: playY, w: bw, h: 68 };
     drawButton(ctx, playRect, primaryLabel, {
       theme: 'emerald',
@@ -4468,7 +4529,25 @@ export class GameRenderer {
     });
     registry.add('share_score', shareRect);
 
-    if (sagaRes) {
+    if (isDaily) {
+      const dailyModalRect = { x: bx + footW + footGap, y: footerY, w: footW, h: footH };
+      drawButton(ctx, dailyModalRect, s.dailyChallengeButton, {
+        theme: 'gold',
+        fontSize: 11,
+        radius: 14,
+        pressed: pressedId === 'open_daily_challenge',
+      });
+      registry.add('open_daily_challenge', dailyModalRect);
+
+      const mapRect = { x: bx + (footW + footGap) * 2, y: footerY, w: footW, h: footH };
+      drawButton(ctx, mapRect, s.sagaMapButton, {
+        theme: 'wood',
+        fontSize: 12,
+        radius: 14,
+        pressed: pressedId === 'open_saga_map',
+      });
+      registry.add('open_saga_map', mapRect);
+    } else if (sagaRes) {
       const mapRect = { x: bx + footW + footGap, y: footerY, w: footW, h: footH };
       drawButton(ctx, mapRect, s.sagaMapButton, {
         theme: 'gold',
@@ -5089,6 +5168,685 @@ export class GameRenderer {
       pressed: pressedId === 'close_daily_missions',
     });
     registry.add('close_daily_missions', backRect);
+
+    ctx.restore();
+  }
+
+  private drawDailyChallengeModal(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    assets: LoadedAssets,
+    s: TranslationBundle,
+    registry: ReturnType<typeof createHitRegistry>,
+    pressedId: string | null,
+    modalScale: number,
+  ): void {
+    this.drawModalBackdrop(ctx, 'rgba(20, 10, 4, 0.74)');
+    const px = 38;
+    const py = 104;
+    const pw = 464;
+    const ph = 744;
+
+    const dc = engine.save.dailyChallenge;
+    const stage = getDailyChallengeStage(dc.todayDateKey);
+    const chapter = getSagaChapter(stage.chapterIndex, stage.regionId);
+    const chLabel = s.localeCode === 'ID' ? chapter.nameId : chapter.nameEn;
+
+    ctx.save();
+    ctx.translate(px + pw * 0.5, py + ph * 0.5);
+    ctx.scale(modalScale, modalScale);
+    ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
+
+    this.drawWoodPanel(ctx, px, py, pw, ph, '#DC2626');
+
+    // Close X
+    const closeRect = { x: px + pw - 56, y: py + 44, w: 38, h: 36 };
+    drawButton(ctx, closeRect, '✕', {
+      theme: 'crimson',
+      fontSize: 16,
+      radius: 10,
+      pressed: pressedId === 'close_daily_challenge',
+    });
+    registry.add('close_daily_challenge', closeRect);
+
+    drawOutlinedText(
+      ctx,
+      s.dailyChallengeTitle,
+      px + pw * 0.5,
+      py + 66,
+      `900 28px ${FONT_FAMILY}`,
+      '#3A1804',
+      '#FFFDF2',
+      0,
+    );
+    drawOutlinedText(
+      ctx,
+      `${s.dailyChallengeSub} • ${dc.todayDateKey}`,
+      px + pw * 0.5,
+      py + 96,
+      `700 12px ${FONT_FAMILY}`,
+      '#754721',
+      '#FFFDF2',
+      0,
+    );
+
+    const cardX = px + 22;
+    const cardW = pw - 44;
+
+    // Landmark postcard preview frame
+    const imgY = py + 118;
+    const imgH = 148;
+    drawRoundedRect(ctx, cardX, imgY, cardW, imgH, 16, '#3E220D', '#8C582B', 3);
+    const landmarkImg = assets.landmarks[stage.boardId];
+    if (isImageReady(landmarkImg)) {
+      ctx.save();
+      roundedRectPath(ctx, cardX + 3, imgY + 3, cardW - 6, imgH - 6, 13);
+      ctx.clip();
+      const sc = Math.max((cardW - 6) / landmarkImg.width, (imgH - 6) / landmarkImg.height);
+      const dw = landmarkImg.width * sc;
+      const dh = landmarkImg.height * sc;
+      ctx.drawImage(
+        landmarkImg as unknown as CanvasImageSource,
+        cardX + cardW * 0.5 - dw * 0.5,
+        imgY + imgH * 0.5 - dh * 0.5,
+        dw,
+        dh,
+      );
+      ctx.fillStyle = 'rgba(26, 12, 4, 0.34)';
+      ctx.fillRect(cardX, imgY + imgH - 46, cardW, 46);
+      ctx.restore();
+    } else {
+      ctx.save();
+      const grad = ctx.createLinearGradient(cardX, imgY, cardX, imgY + imgH);
+      grad.addColorStop(0, '#F59E0B');
+      grad.addColorStop(1, '#92400E');
+      roundedRectPath(ctx, cardX + 3, imgY + 3, cardW - 6, imgH - 6, 13);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    drawOutlinedText(
+      ctx,
+      chLabel.toUpperCase(),
+      cardX + 16,
+      imgY + imgH - 22,
+      `900 18px ${FONT_FAMILY}`,
+      '#FFF5C0',
+      '#2B1002',
+      3.5,
+      'left',
+    );
+    if (dc.todayCleared) {
+      drawRoundedRect(ctx, cardX + cardW - 144, imgY + 12, 132, 26, 13, '#16A34A', '#FFF8E0', 2);
+      drawOutlinedText(
+        ctx,
+        `✓ ${s.dailyChallengeClearedTag}`,
+        cardX + cardW - 78,
+        imgY + 26,
+        `900 10px ${FONT_FAMILY}`,
+        '#FFFFFF',
+        '#0B2F1B',
+        1.5,
+      );
+    }
+
+    // Order summary card
+    const orderY = imgY + imgH + 14;
+    const orderH = 104;
+    drawRoundedRect(ctx, cardX, orderY, cardW, orderH, 16, '#FFF7E4', '#9C6B39', 2.5);
+    drawOutlinedText(
+      ctx,
+      s.dailyChallengeGoalHeader,
+      cardX + 16,
+      orderY + 24,
+      `900 12px ${FONT_FAMILY}`,
+      '#92400E',
+      '#FFFDF2',
+      0,
+      'left',
+    );
+    drawOutlinedText(
+      ctx,
+      `${s.sagaArchetypeNames[stage.archetype]} · ${stage.timeLimitSec}s`,
+      cardX + cardW - 16,
+      orderY + 24,
+      `800 12px ${FONT_FAMILY}`,
+      '#78350F',
+      '#FFFDF2',
+      0,
+      'right',
+    );
+
+    let goalText = formatTemplate(s.sagaGoalScore, { n: stage.scoreTarget ?? 50 });
+    if (stage.archetype === 'order_target' && stage.orderTargets && stage.orderTargets.length > 0) {
+      goalText = stage.orderTargets
+        .map((ot) => `${ot.count}× ${s.snackNames[ot.entityId]}`)
+        .join('  +  ');
+    } else if (stage.archetype === 'combo_feast') {
+      goalText = formatTemplate(s.sagaGoalCombos, { n: stage.comboTarget ?? 5 });
+    } else if (stage.archetype === 'plate_mountain') {
+      goalText = formatTemplate(s.sagaGoalPlate, { n: stage.plateTarget ?? 35 });
+    } else if (stage.archetype === 'clean_plate') {
+      goalText = formatTemplate(s.sagaGoalClean, {
+        n: stage.scoreTarget ?? 45,
+        c: stage.maxComedyAllowed ?? 1,
+      });
+    }
+    drawOutlinedText(
+      ctx,
+      goalText,
+      cardX + cardW * 0.5,
+      orderY + 60,
+      `900 17px ${FONT_FAMILY}`,
+      '#3A1804',
+      '#FFFDF2',
+      0,
+    );
+    drawOutlinedText(
+      ctx,
+      dc.todayBestScore > 0
+        ? `${s.bestLabel}: ${dc.todayBestScore}  ·  ★ ${dc.todayStars}/3`
+        : `+${stage.firstClearCoins} ${s.coinUnit}`,
+      cardX + cardW * 0.5,
+      orderY + 86,
+      `800 12px ${FONT_FAMILY}`,
+      '#15803D',
+      '#FFFDF2',
+      0,
+    );
+
+    // Streak banner
+    const streakY = orderY + orderH + 14;
+    drawRoundedRect(ctx, cardX, streakY, cardW, 56, 16, '#FEF3C7', '#D97706', 2.5);
+    // Vector flame badge
+    ctx.save();
+    ctx.translate(cardX + 34, streakY + 28);
+    ctx.fillStyle = dc.streak > 0 ? '#EA580C' : '#A8A29E';
+    ctx.beginPath();
+    ctx.moveTo(0, -15);
+    ctx.quadraticCurveTo(13, -2, 8, 12);
+    ctx.quadraticCurveTo(0, 18, -8, 12);
+    ctx.quadraticCurveTo(-13, -2, 0, -15);
+    ctx.fill();
+    ctx.fillStyle = dc.streak > 0 ? '#FDE047' : '#D6D3D1';
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.quadraticCurveTo(6, 2, 3, 10);
+    ctx.quadraticCurveTo(0, 13, -3, 10);
+    ctx.quadraticCurveTo(-6, 2, 0, -6);
+    ctx.fill();
+    ctx.restore();
+
+    drawOutlinedText(
+      ctx,
+      formatTemplate(s.dailyChallengeStreakLabel, { n: dc.streak }),
+      cardX + 60,
+      streakY + 29,
+      `900 19px ${FONT_FAMILY}`,
+      '#9A3412',
+      '#FFFDF2',
+      0,
+      'left',
+    );
+    drawOutlinedText(
+      ctx,
+      formatTemplate(s.dailyChallengeBestStreak, { n: dc.bestStreak }),
+      cardX + cardW - 16,
+      streakY + 29,
+      `800 12px ${FONT_FAMILY}`,
+      '#78350F',
+      '#FFFDF2',
+      0,
+      'right',
+    );
+
+    // 3-Day & 7-Day Streak Chests
+    const chestY = streakY + 70;
+    const chestGap = 12;
+    const chestW = (cardW - chestGap) * 0.5;
+    const chestH = 104;
+    const chests: Array<{
+      milestone: 3 | 7;
+      id: string;
+      label: string;
+      coins: number;
+      x: number;
+    }> = [
+      {
+        milestone: 3,
+        id: 'claim_streak_3',
+        label: s.dailyChallengeChest3,
+        coins: STREAK_CHEST_3_COINS,
+        x: cardX,
+      },
+      {
+        milestone: 7,
+        id: 'claim_streak_7',
+        label: s.dailyChallengeChest7,
+        coins: STREAK_CHEST_7_COINS,
+        x: cardX + chestW + chestGap,
+      },
+    ];
+    for (let i = 0; i < chests.length; i += 1) {
+      const ch = chests[i];
+      const ready = canClaimStreakChest(dc, ch.milestone);
+      const cycleMod = dc.streak > 0 && dc.streak % ch.milestone === 0 ? ch.milestone : dc.streak % ch.milestone;
+      const shownProg = ready ? ch.milestone : cycleMod;
+      drawRoundedRect(
+        ctx,
+        ch.x,
+        chestY,
+        chestW,
+        chestH,
+        16,
+        ready ? '#FEF3C7' : '#F3E5C8',
+        ready ? '#D97706' : '#9C6B39',
+        2.5,
+      );
+      drawOutlinedText(
+        ctx,
+        ch.label,
+        ch.x + chestW * 0.5,
+        chestY + 22,
+        `900 13px ${FONT_FAMILY}`,
+        '#3A1804',
+        '#FFFDF2',
+        0,
+      );
+      this.drawCoinIcon(ctx, ch.x + chestW * 0.5 - 32, chestY + 46, 9, assets);
+      drawOutlinedText(
+        ctx,
+        `+${ch.coins} ${s.coinUnit}`,
+        ch.x + chestW * 0.5 - 16,
+        chestY + 47,
+        `900 13px ${FONT_FAMILY}`,
+        '#78350F',
+        '#FFFDF2',
+        0,
+        'left',
+      );
+      if (ready) {
+        const btnRect = { x: ch.x + 14, y: chestY + 62, w: chestW - 28, h: 32 };
+        drawButton(ctx, btnRect, s.dailyClaim, {
+          theme: 'emerald',
+          fontSize: 12,
+          radius: 10,
+          pressed: pressedId === ch.id,
+        });
+        registry.add(ch.id, btnRect);
+      } else {
+        drawRoundedRect(ctx, ch.x + 20, chestY + 68, chestW - 40, 20, 10, '#DCC8A4', '#8C582B', 1.6);
+        const frac = Math.min(1, shownProg / ch.milestone);
+        if (frac > 0.02) {
+          drawRoundedRect(
+            ctx,
+            ch.x + 22,
+            chestY + 70,
+            Math.max(10, (chestW - 44) * frac),
+            16,
+            8,
+            '#F59E0B',
+          );
+        }
+        ctx.font = `900 10px ${FONT_FAMILY}`;
+        ctx.fillStyle = '#2B1203';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${shownProg}/${ch.milestone}`, ch.x + chestW * 0.5, chestY + 78.5);
+      }
+    }
+
+    // Play Today CTA & Back footer
+    const playRect = { x: cardX, y: py + 586, w: cardW, h: 68 };
+    drawButton(
+      ctx,
+      playRect,
+      dc.todayCleared ? s.dailyChallengeReplay : s.dailyChallengePlay,
+      {
+        theme: 'emerald',
+        fontSize: 22,
+        pressed: pressedId === 'start_daily_challenge',
+      },
+    );
+    registry.add('start_daily_challenge', playRect);
+
+    const backRect = { x: px + 44, y: py + 668, w: pw - 88, h: 52 };
+    drawButton(ctx, backRect, s.shopBack, {
+      theme: 'wood',
+      fontSize: 17,
+      pressed: pressedId === 'close_daily_challenge',
+    });
+    registry.add('close_daily_challenge', backRect);
+
+    ctx.restore();
+  }
+
+  private drawTrophyIcon(
+    ctx: CanvasRenderingContext2D,
+    icon: 'cart' | 'sate' | 'shield' | 'crown' | 'flame' | 'mountain',
+    cx: number,
+    cy: number,
+    unlocked: boolean,
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    const fill = unlocked ? '#F59E0B' : '#A8A29E';
+    const stroke = unlocked ? '#451A03' : '#57534E';
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    if (icon === 'crown') {
+      ctx.beginPath();
+      ctx.moveTo(-12, 8);
+      ctx.lineTo(-14, -6);
+      ctx.lineTo(-5, 0);
+      ctx.lineTo(0, -10);
+      ctx.lineTo(5, 0);
+      ctx.lineTo(14, -6);
+      ctx.lineTo(12, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (icon === 'flame') {
+      ctx.fillStyle = unlocked ? '#EA580C' : '#A8A29E';
+      ctx.beginPath();
+      ctx.moveTo(0, -12);
+      ctx.quadraticCurveTo(11, -1, 7, 10);
+      ctx.quadraticCurveTo(0, 14, -7, 10);
+      ctx.quadraticCurveTo(-11, -1, 0, -12);
+      ctx.fill();
+      ctx.stroke();
+    } else if (icon === 'mountain') {
+      ctx.fillStyle = unlocked ? '#0D9488' : '#A8A29E';
+      ctx.beginPath();
+      ctx.moveTo(-13, 9);
+      ctx.lineTo(-2, -10);
+      ctx.lineTo(13, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = unlocked ? '#FFFBEB' : '#D6D3D1';
+      ctx.beginPath();
+      ctx.moveTo(-6, -3);
+      ctx.lineTo(-2, -10);
+      ctx.lineTo(3, -3);
+      ctx.lineTo(-1, -1);
+      ctx.closePath();
+      ctx.fill();
+    } else if (icon === 'shield') {
+      ctx.fillStyle = unlocked ? '#16A34A' : '#A8A29E';
+      ctx.beginPath();
+      ctx.moveTo(0, -11);
+      ctx.lineTo(10, -7);
+      ctx.lineTo(9, 3);
+      ctx.quadraticCurveTo(0, 12, 0, 12);
+      ctx.quadraticCurveTo(0, 12, -9, 3);
+      ctx.lineTo(-10, -7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (icon === 'sate') {
+      ctx.fillStyle = unlocked ? '#D97706' : '#A8A29E';
+      ctx.beginPath();
+      ctx.moveTo(-10, 9);
+      ctx.lineTo(-10, -4);
+      ctx.lineTo(-2, -4);
+      ctx.lineTo(-2, -12);
+      ctx.lineTo(2, -12);
+      ctx.lineTo(2, -4);
+      ctx.lineTo(10, -4);
+      ctx.lineTo(10, 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // cart
+      ctx.beginPath();
+      ctx.rect(-11, -7, 22, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-6, 9, 3.2, 0, Math.PI * 2);
+      ctx.arc(6, 9, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = unlocked ? '#78350F' : '#57534E';
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawLigaJuraganModal(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    assets: LoadedAssets,
+    s: TranslationBundle,
+    registry: ReturnType<typeof createHitRegistry>,
+    pressedId: string | null,
+    modalScale: number,
+    metrics: SystemMetrics,
+  ): void {
+    this.drawModalBackdrop(ctx, 'rgba(20, 10, 4, 0.74)');
+    const px = 36;
+    const py = 96;
+    const pw = 468;
+    const ph = 768;
+
+    const isAndroid = metrics.platformName === 'android';
+    const progress = engine.getSagaProgress();
+    const totalStars = getTotalSagaStars(progress);
+    const unlockedSet = new Set(engine.save.unlockedAchievements);
+
+    ctx.save();
+    ctx.translate(px + pw * 0.5, py + ph * 0.5);
+    ctx.scale(modalScale, modalScale);
+    ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
+
+    this.drawWoodPanel(ctx, px, py, pw, ph, '#D97706');
+
+    const closeRect = { x: px + pw - 56, y: py + 44, w: 38, h: 36 };
+    drawButton(ctx, closeRect, '✕', {
+      theme: 'crimson',
+      fontSize: 16,
+      radius: 10,
+      pressed: pressedId === 'close_liga_juragan',
+    });
+    registry.add('close_liga_juragan', closeRect);
+
+    drawOutlinedText(
+      ctx,
+      s.ligaTitle,
+      px + pw * 0.5,
+      py + 66,
+      `900 28px ${FONT_FAMILY}`,
+      '#3A1804',
+      '#FFFDF2',
+      0,
+    );
+    drawOutlinedText(
+      ctx,
+      s.ligaSub,
+      px + pw * 0.5,
+      py + 96,
+      `700 13px ${FONT_FAMILY}`,
+      '#754721',
+      '#FFFDF2',
+      0,
+    );
+
+    const cardX = px + 22;
+    const cardW = pw - 44;
+
+    // Personal Records header + 4 stat tiles
+    drawOutlinedText(
+      ctx,
+      s.ligaRecordsHeader,
+      cardX + 4,
+      py + 126,
+      `900 12px ${FONT_FAMILY}`,
+      '#78350F',
+      '#FFFDF2',
+      0,
+      'left',
+    );
+    const statGap = 8;
+    const statW = (cardW - statGap * 3) / 4;
+    const statY = py + 140;
+    const stats = [
+      { label: s.ligaStatClassic, val: String(engine.save.bestClassic), accent: '#92400E' },
+      { label: s.ligaStatArcade, val: String(engine.save.bestArcade), accent: '#047857' },
+      { label: s.ligaStatStars, val: String(totalStars), accent: '#B45309' },
+      { label: s.ligaStatStreak, val: `${engine.save.dailyChallenge.streak}d`, accent: '#C2410C' },
+    ];
+    for (let i = 0; i < stats.length; i += 1) {
+      const st = stats[i];
+      const sx = cardX + i * (statW + statGap);
+      drawRoundedRect(ctx, sx, statY, statW, 66, 12, '#FFF7E4', '#9C6B39', 2);
+      drawOutlinedText(
+        ctx,
+        st.val,
+        sx + statW * 0.5,
+        statY + 28,
+        `900 22px ${FONT_FAMILY}`,
+        st.accent,
+        '#FFFDF2',
+        0,
+      );
+      drawOutlinedText(
+        ctx,
+        st.label,
+        sx + statW * 0.5,
+        statY + 51,
+        `800 10px ${FONT_FAMILY}`,
+        '#754721',
+        '#FFFDF2',
+        0,
+      );
+    }
+
+    // Optional Android-only Google Play Games row
+    let achHeaderY = statY + 90;
+    if (isAndroid) {
+      const gpgsY = statY + 78;
+      const gGap = 10;
+      const gW = (cardW - gGap) * 0.5;
+      const lbRect = { x: cardX, y: gpgsY, w: gW, h: 42 };
+      drawButton(ctx, lbRect, s.ligaGpgsLeaderboards, {
+        theme: 'emerald',
+        fontSize: 11,
+        radius: 12,
+        pressed: pressedId === 'gpgs_leaderboards',
+      });
+      registry.add('gpgs_leaderboards', lbRect);
+
+      const achRect = { x: cardX + gW + gGap, y: gpgsY, w: gW, h: 42 };
+      drawButton(ctx, achRect, s.ligaGpgsAchievements, {
+        theme: 'gold',
+        fontSize: 11,
+        radius: 12,
+        pressed: pressedId === 'gpgs_achievements',
+      });
+      registry.add('gpgs_achievements', achRect);
+      achHeaderY = gpgsY + 60;
+    }
+
+    // Trophies grid (2 columns x 3 rows)
+    drawOutlinedText(
+      ctx,
+      formatTemplate(s.ligaAchievementsHeader, { done: engine.save.unlockedAchievements.length }),
+      cardX + 4,
+      achHeaderY,
+      `900 12px ${FONT_FAMILY}`,
+      '#78350F',
+      '#FFFDF2',
+      0,
+      'left',
+    );
+    const icons: Record<(typeof ACHIEVEMENT_LIST)[number], 'cart' | 'sate' | 'shield' | 'crown' | 'flame' | 'mountain'> = {
+      master_cibadak: 'cart',
+      sultan_gedung_sate: 'sate',
+      anti_tutung: 'shield',
+      juragan_tur_bandung: 'crown',
+      raja_pedas: 'flame',
+      gunung_everest: 'mountain',
+    };
+    const gridTop = achHeaderY + 14;
+    const colGap = 10;
+    const rowGap = 10;
+    const cellW = (cardW - colGap) * 0.5;
+    const cellH = isAndroid ? 114 : 130;
+
+    for (let i = 0; i < ACHIEVEMENT_LIST.length; i += 1) {
+      const id = ACHIEVEMENT_LIST[i];
+      const unlocked = unlockedSet.has(id);
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const cx = cardX + col * (cellW + colGap);
+      const cy = gridTop + row * (cellH + rowGap);
+
+      drawRoundedRect(
+        ctx,
+        cx,
+        cy,
+        cellW,
+        cellH,
+        14,
+        unlocked ? '#FEF3C7' : '#EDE2CC',
+        unlocked ? '#D97706' : '#A8967B',
+        2.4,
+      );
+      this.drawTrophyIcon(ctx, icons[id], cx + cellW * 0.5, cy + 28, unlocked);
+      drawOutlinedText(
+        ctx,
+        s.achievementTitles[id],
+        cx + cellW * 0.5,
+        cy + (isAndroid ? 56 : 62),
+        `900 12px ${FONT_FAMILY}`,
+        unlocked ? '#3A1804' : '#6B5B4A',
+        '#FFFDF2',
+        0,
+      );
+      drawOutlinedText(
+        ctx,
+        s.achievementDescs[id],
+        cx + cellW * 0.5,
+        cy + (isAndroid ? 76 : 84),
+        `700 10px ${FONT_FAMILY}`,
+        unlocked ? '#78350F' : '#80705E',
+        '#FFFDF2',
+        0,
+      );
+      if (unlocked) {
+        drawRoundedRect(ctx, cx + cellW * 0.5 - 40, cy + cellH - 26, 80, 18, 9, '#16A34A', '#0B2F1B', 1.4);
+        drawOutlinedText(
+          ctx,
+          '✓ +50',
+          cx + cellW * 0.5,
+          cy + cellH - 16.5,
+          `900 9px ${FONT_FAMILY}`,
+          '#FFFFFF',
+          '#0B2F1B',
+          1.2,
+        );
+      } else {
+        this.drawCoinIcon(ctx, cx + cellW * 0.5 - 20, cy + cellH - 17, 7, assets);
+        ctx.font = `800 10px ${FONT_FAMILY}`;
+        ctx.fillStyle = '#78350F';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('+50', cx + cellW * 0.5 - 9, cy + cellH - 16.5);
+      }
+    }
+
+    const backRect = { x: px + 44, y: py + ph - 74, w: pw - 88, h: 54 };
+    drawButton(ctx, backRect, s.shopBack, {
+      theme: 'wood',
+      fontSize: 18,
+      pressed: pressedId === 'close_liga_juragan',
+    });
+    registry.add('close_liga_juragan', backRect);
 
     ctx.restore();
   }

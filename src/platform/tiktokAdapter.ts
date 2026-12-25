@@ -101,6 +101,7 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
   private bgmId: AudioId | null = null;
   private bgmDesired = false;
   private bgmVolume = 0.45;
+  private bgmDuckTimer: ReturnType<typeof setTimeout> | null = null;
   private muted = false;
 
   private readyReported = false;
@@ -463,6 +464,10 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
   }
 
   private pauseAudioContextsOnly(): void {
+    if (this.bgmDuckTimer !== null) {
+      clearTimeout(this.bgmDuckTimer);
+      this.bgmDuckTimer = null;
+    }
     try {
       this.bgmCtx?.pause();
     } catch {
@@ -495,6 +500,30 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
     } catch {
       // noop
     }
+  }
+
+  duckBgm(factor = 0.35, durationMs = 1100): void {
+    if (this.muted || !this.bgmCtx || !this.bgmDesired) return;
+    const safeFactor = clamp(factor, 0.1, 1);
+    const safeMs = Math.max(200, Math.min(4000, durationMs));
+    try {
+      this.bgmCtx.volume = clamp(this.bgmVolume * safeFactor, 0, 1);
+    } catch {
+      // noop
+    }
+    if (this.bgmDuckTimer !== null) {
+      clearTimeout(this.bgmDuckTimer);
+    }
+    this.bgmDuckTimer = setTimeout(() => {
+      this.bgmDuckTimer = null;
+      if (!this.muted && this.bgmCtx && this.bgmDesired && !this.adInProgress) {
+        try {
+          this.bgmCtx.volume = this.bgmVolume;
+        } catch {
+          // noop
+        }
+      }
+    }, safeMs);
   }
 
   vibrate(kind: 'light' | 'medium' | 'heavy'): void {

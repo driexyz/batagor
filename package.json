@@ -1,6 +1,6 @@
 {
   "name": "batagor-master",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "private": true,
   "description": "Batagor Master (TikTok) & Batagor Slayer (Android/Play Store) — Bandung/Sundanese street-food arcade slicer",
   "type": "module",
@@ -19,6 +19,7 @@
     "audit:ttmg": "node scripts/audit-package.mjs",
     "assets:process": "python3 scripts/process-assets.py",
     "audio:generate": "python3 scripts/generate-audio.py",
+    "audio:voices": "python3 scripts/generate-voice-sfx.py",
     "revisit:configure": "node scripts/configure-revisit-rewards.mjs",
     "build:all": "npm run typecheck && npm run test && npm run build:ttmg && npm run audit:ttmg && npm run build:web && npm run build:android-web"
   },

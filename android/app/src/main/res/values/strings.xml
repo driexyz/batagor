@@ -5,4 +5,6 @@
     <string name="package_name">com.darderdor.batagorslayer</string>
     <string name="custom_url_scheme">com.darderdor.batagorslayer</string>
     <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
+    <string name="gpgs_enabled">false</string>
+    <string name="gpgs_app_id">000000000000</string>
 </resources>

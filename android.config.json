@@ -2,12 +2,28 @@
   "appId": "com.darderdor.batagorslayer",
   "appName": "Batagor Slayer",
   "developerName": "DarDerDor Games",
-  "versionName": "1.4.0",
-  "versionCode": 6,
+  "versionName": "1.6.0",
+  "versionCode": 9,
   "playStoreUrl": "https://play.google.com/store/apps/details?id=com.darderdor.batagorslayer",
   "admob": {
     "testing": true,
     "androidAppId": "ca-app-pub-3940256099942544~3347511713",
     "rewardedAdUnitId": "ca-app-pub-3940256099942544/5224354917"
+  },
+  "gpgs": {
+    "enabled": false,
+    "appId": "000000000000",
+    "leaderboards": {
+      "classic_high_score": "REPLACE_WITH_CLASSIC_LB_ID",
+      "arcade_high_score": "REPLACE_WITH_ARCADE_LB_ID"
+    },
+    "achievements": {
+      "master_cibadak": "REPLACE_WITH_ACH_CIBADAK",
+      "sultan_gedung_sate": "REPLACE_WITH_ACH_GEDUNG_SATE",
+      "anti_tutung": "REPLACE_WITH_ACH_ANTI_TUTUNG",
+      "juragan_tur_bandung": "REPLACE_WITH_ACH_JURAGAN_BANDUNG",
+      "raja_pedas": "REPLACE_WITH_ACH_RAJA_PEDAS",
+      "gunung_everest": "REPLACE_WITH_ACH_GUNUNG_EVEREST"
+    }
   }
 }

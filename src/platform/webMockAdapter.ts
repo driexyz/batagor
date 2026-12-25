@@ -78,6 +78,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
         return 'Koin Gratis Toko';
       case 'saga_continue':
         return 'Lanjut Stage (+15d)';
+      case 'mercy_boost':
+        return 'Boost Semangat (+10d)';
     }
   }
   switch (placement) {
@@ -89,6 +91,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
       return 'Free Shop Coins';
     case 'saga_continue':
       return 'Continue Stage (+15s)';
+    case 'mercy_boost':
+      return 'Mercy Boost (+10s)';
   }
 }
 
@@ -116,6 +120,7 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
   private bgmId: AudioId | null = null;
   private bgmDesired = false;
   private bgmVolume = 0.4;
+  private bgmDuckTimer: ReturnType<typeof setTimeout> | null = null;
   private muted = false;
   private audioUnlocked = false;
 
@@ -526,6 +531,10 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
   }
 
   pauseAllAudio(): void {
+    if (this.bgmDuckTimer !== null) {
+      clearTimeout(this.bgmDuckTimer);
+      this.bgmDuckTimer = null;
+    }
     this.bgmAudio?.pause();
     for (let i = 0; i < this.sfxPool.length; i += 1) {
       this.sfxPool[i].pause();
@@ -538,6 +547,22 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
     void this.bgmAudio.play().catch(() => {
       // noop
     });
+  }
+
+  duckBgm(factor = 0.35, durationMs = 1100): void {
+    if (this.muted || !this.bgmAudio || !this.bgmDesired || !this.audioUnlocked) return;
+    const safeFactor = clamp(factor, 0.1, 1);
+    const safeMs = Math.max(200, Math.min(4000, durationMs));
+    this.bgmAudio.volume = clamp(this.bgmVolume * safeFactor, 0, 1);
+    if (this.bgmDuckTimer !== null) {
+      clearTimeout(this.bgmDuckTimer);
+    }
+    this.bgmDuckTimer = setTimeout(() => {
+      this.bgmDuckTimer = null;
+      if (!this.muted && this.bgmAudio && this.bgmDesired && !this.adModalOpen) {
+        this.bgmAudio.volume = this.bgmVolume;
+      }
+    }, safeMs);
   }
 
   vibrate(kind: 'light' | 'medium' | 'heavy'): void {

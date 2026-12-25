@@ -1,6 +1,7 @@
 import {
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
+  type AchievementId,
   type BladeId,
   type BoardId,
   type ComedyEntityId,
@@ -8,13 +9,16 @@ import {
   type GameMode,
   type GameScreen,
   type HalvedEntityId,
+  type LeaderboardId,
   type Locale,
   type RevisitRewardResult,
+  type SagaDifficulty,
   type SagaProvinceTabId,
   type SaveData,
   type SlapstickAnimalId,
   type SliceableEntityId,
 } from '../types/contracts';
+import { ACHIEVEMENT_DEFS, evaluateAchievements } from './achievements';
 import {
   BLADE_DEFS,
   BLADE_LIST,
@@ -31,10 +35,18 @@ import {
   type RankId,
 } from './catalog';
 import {
+  claimStreakChest,
+  createSeededRng,
+  ensureDailyChallengeFresh,
+  getDailyChallengeStage,
+  recordDailyChallengeResult,
+} from './dailyChallenge';
+import {
   applyRunToDailyMissions,
   claimDailyAllBonus,
   claimDailyMission,
   ensureDailyMissionsFresh,
+  getLocalDateKey,
 } from './dailyMissions';
 import {
   GRAVITY,
@@ -48,11 +60,12 @@ import {
 } from './physics';
 import {
   BANDUNG_STAGES,
-  SAGA_STAR_VAULTS,
+  SAGA_ALL_STAR_VAULTS,
   getNextUnfinishedStageId,
   getSagaMapLayout,
   getSagaStage,
   getTotalSagaStars,
+  isPedasUnlocked,
   type SagaStageDef,
 } from './sagaCatalog';
 import { SagaDirector } from './sagaDirector';
@@ -221,7 +234,9 @@ export type GameEvent =
   | { type: 'spawn_whoosh'; count: number }
   | { type: 'saga_phase'; phase: number }
   | { type: 'saga_vault_claimed'; starsRequired: number; coins: number }
-  | { type: 'daily_mission_ready'; count: number };
+  | { type: 'daily_mission_ready'; count: number }
+  | { type: 'achievement_unlocked'; achievementId: AchievementId; coins: number }
+  | { type: 'leaderboard_score'; leaderboardId: LeaderboardId; score: number };
 
 export interface SagaRunResult {
   stageId: number;
@@ -349,7 +364,20 @@ export class GameEngine {
   public sagaLockedShakeStageId: number | null = null;
   public sagaLockedShakeTimer = 0;
   public sagaActiveTab: SagaProvinceTabId = 'bdg';
+  public sagaDifficulty: SagaDifficulty = 'normal';
+  public isDailyChallengeRun = false;
+  public activeMercyBoost = false;
+  public lastDailyChallengeResult: {
+    won: boolean;
+    score: number;
+    stars: number;
+    firstClearToday: boolean;
+    streak: number;
+    coinsAwarded: number;
+  } | null = null;
   private previousScreenBeforeDaily: GameScreen = 'TITLE';
+  private previousScreenBeforeDailyChallenge: GameScreen = 'SAGA_MAP';
+  private previousScreenBeforeLiga: GameScreen = 'TITLE';
 
   public stageIntroTimer = 0;
   public stageIntroDuration = STAGE_INTRO_FULL_SEC;
@@ -374,11 +402,13 @@ export class GameEngine {
   private kuahCooldown = KUAH_MIN_ELAPSED_SEC;
   private nextUid = 1;
   private animClock = 0;
+  private readonly defaultRng: () => number;
   private rng: () => number;
   private previousScreenBeforeShop: GameScreen = 'TITLE';
 
   constructor(initialSave: SaveData, rng: () => number = Math.random) {
     this.save = initialSave;
+    this.defaultRng = rng;
     this.rng = rng;
     this.initTitleFloaters();
     this.sagaScrollY = this.getDefaultSagaScrollY();
@@ -396,7 +426,7 @@ export class GameEngine {
   }
 
   public getSagaMaxScrollY(): number {
-    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const layout = getSagaMapLayout(this.save.saga.activeRegion, this.sagaDifficulty);
     const viewportH = SAGA_VIEWPORT_BOTTOM - SAGA_VIEWPORT_TOP;
     return Math.max(0, layout.totalHeight - viewportH);
   }
@@ -409,8 +439,9 @@ export class GameEngine {
 
   private getDefaultSagaScrollY(focusStageId?: number): number {
     const progress = this.getSagaProgress();
-    const targetId = focusStageId ?? getNextUnfinishedStageId(progress);
-    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const targetId =
+      focusStageId ?? getNextUnfinishedStageId(progress, this.sagaDifficulty);
+    const layout = getSagaMapLayout(this.save.saga.activeRegion, this.sagaDifficulty);
     const node = layout.nodes.find((n) => n.stageId === targetId) ?? layout.nodes[0];
     return this.getScrollYForWorldY(node.worldY, 0.58);
   }
@@ -503,10 +534,23 @@ export class GameEngine {
 
   public startRun(mode: GameMode, options?: StartRunOptions): void {
     if (mode === 'saga') {
-      this.startSagaStage(this.activeSagaStage?.id ?? getNextUnfinishedStageId(this.getSagaProgress()), options);
+      if (this.isDailyChallengeRun) {
+        this.startDailyChallenge(options);
+        return;
+      }
+      this.startSagaStage(
+        this.activeSagaStage?.id ??
+          getNextUnfinishedStageId(this.getSagaProgress(), this.sagaDifficulty),
+        options,
+      );
       return;
     }
     ensureDailyMissionsFresh(this.save);
+    ensureDailyChallengeFresh(this.save);
+    this.rng = this.defaultRng;
+    this.isDailyChallengeRun = false;
+    this.activeMercyBoost = false;
+    this.lastDailyChallengeResult = null;
     this.mode = mode;
     this.activeSagaStage = null;
     this.sagaDirector = null;
@@ -572,12 +616,47 @@ export class GameEngine {
     });
   }
 
-  public startSagaStage(stageId: number, options?: StartRunOptions): void {
-    ensureDailyMissionsFresh(this.save);
+  public startSagaStage(
+    stageId: number,
+    options?: StartRunOptions & { mercyBoost?: boolean },
+  ): void {
     const stage = getSagaStage(stageId, this.save.saga.activeRegion);
+    this.rng = this.defaultRng;
+    this.isDailyChallengeRun = false;
+    this.lastDailyChallengeResult = null;
+    this.launchSagaStageDef(stage, Boolean(options?.mercyBoost), options);
+  }
+
+  public startDailyChallenge(
+    options?: StartRunOptions,
+    dateKey: string = getLocalDateKey(),
+  ): void {
+    ensureDailyChallengeFresh(this.save, dateKey);
+    const stage = getDailyChallengeStage(dateKey);
+    this.rng = createSeededRng(`daily-run-${dateKey}`);
+    this.isDailyChallengeRun = true;
+    this.lastDailyChallengeResult = null;
+    this.launchSagaStageDef(stage, false, options);
+  }
+
+  private launchSagaStageDef(
+    stage: SagaStageDef,
+    mercyBoost: boolean,
+    options?: StartRunOptions,
+  ): void {
+    ensureDailyMissionsFresh(this.save);
+    ensureDailyChallengeFresh(this.save);
     this.mode = 'saga';
     this.activeSagaStage = stage;
     this.sagaDirector = new SagaDirector(stage);
+    this.activeMercyBoost = mercyBoost;
+    if (mercyBoost) {
+      if (stage.archetype === 'zero_hazard') {
+        this.sagaDirector.extraHazardAllowance += 1;
+      } else if (stage.archetype === 'clean_plate') {
+        this.sagaDirector.extraComedyAllowance += 1;
+      }
+    }
     this.sagaResult = null;
     this.sagaSelectedStageId = null;
     this.sagaSheetAnim = 0;
@@ -586,7 +665,8 @@ export class GameEngine {
 
     this.score = 0;
     this.lives = CLASSIC_START_LIVES;
-    this.timeRemaining = stage.timeLimitSec > 0 ? stage.timeLimitSec : 0;
+    this.timeRemaining =
+      stage.timeLimitSec > 0 ? stage.timeLimitSec + (mercyBoost ? 10 : 0) : 0;
     this.elapsedSec = 0;
     this.frenzyTimer = 0;
     this.kuahTimer = 0;
@@ -645,8 +725,29 @@ export class GameEngine {
     });
   }
 
+  public getStageFailStreak(stageId: number): number {
+    return this.getSagaProgress().stageFailStreaks[String(stageId)] ?? 0;
+  }
+
+  public setSagaDifficulty(diff: SagaDifficulty): boolean {
+    if (diff === 'pedas' && !isPedasUnlocked(this.getSagaProgress())) {
+      return false;
+    }
+    this.sagaDifficulty = diff;
+    this.sagaSelectedStageId = null;
+    this.sagaSheetAnim = 0;
+    this.sagaScrollVelocity = 0;
+    this.sagaScrollTargetY = null;
+    this.sagaScrollY = this.getDefaultSagaScrollY(
+      getNextUnfinishedStageId(this.getSagaProgress(), diff),
+    );
+    return true;
+  }
+
   public openSagaMap(focusStageId?: number): void {
     this.plateShowcaseMode = false;
+    this.isDailyChallengeRun = false;
+    this.activeMercyBoost = false;
     this.entities = [];
     this.pendingSpawns = [];
     this.sagaSelectedStageId = null;
@@ -655,7 +756,11 @@ export class GameEngine {
     this.sagaScrollTargetY = null;
     this.sagaActiveTab = 'bdg';
     const progress = this.getSagaProgress();
-    const targetId = focusStageId ?? getNextUnfinishedStageId(progress);
+    if (focusStageId !== undefined) {
+      this.sagaDifficulty = focusStageId >= 36 && focusStageId <= 70 ? 'pedas' : 'normal';
+    }
+    const targetId =
+      focusStageId ?? getNextUnfinishedStageId(progress, this.sagaDifficulty);
     this.sagaScrollY = this.getDefaultSagaScrollY(targetId);
     this.screen = 'SAGA_MAP';
   }
@@ -679,7 +784,7 @@ export class GameEngine {
     this.sagaSelectedStageId = stageId;
     this.sagaSheetAnim = 0;
     this.sagaScrollVelocity = 0;
-    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const layout = getSagaMapLayout(this.save.saga.activeRegion, this.sagaDifficulty);
     const node = layout.nodes.find((n) => n.stageId === stageId);
     if (node) {
       // Position the selected node neatly above the bottom sheet (y≈235)
@@ -711,15 +816,15 @@ export class GameEngine {
   }
 
   public jumpSagaMapToActive(): void {
-    const activeId = getNextUnfinishedStageId(this.getSagaProgress());
-    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const activeId = getNextUnfinishedStageId(this.getSagaProgress(), this.sagaDifficulty);
+    const layout = getSagaMapLayout(this.save.saga.activeRegion, this.sagaDifficulty);
     const node = layout.nodes.find((n) => n.stageId === activeId) ?? layout.nodes[0];
     this.sagaScrollVelocity = 0;
     this.sagaScrollTargetY = this.getScrollYForWorldY(node.worldY, 0.56);
   }
 
   public jumpSagaMapToChapter(chapterIndex: number): void {
-    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const layout = getSagaMapLayout(this.save.saga.activeRegion, this.sagaDifficulty);
     const clampedIdx = Math.max(0, Math.min(layout.chapterBounds.length - 1, chapterIndex));
     const bounds = layout.chapterBounds[clampedIdx];
     this.sagaScrollVelocity = 0;
@@ -727,7 +832,7 @@ export class GameEngine {
   }
 
   public getCurrentSagaChapterIndex(): number {
-    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const layout = getSagaMapLayout(this.save.saga.activeRegion, this.sagaDifficulty);
     const centerWorldY = this.sagaScrollY + (SAGA_VIEWPORT_BOTTOM - SAGA_VIEWPORT_TOP) * 0.48;
     let bestIdx = 0;
     let bestDist = Number.POSITIVE_INFINITY;
@@ -744,7 +849,7 @@ export class GameEngine {
 
   public claimSagaVault(starsRequired: number): number {
     const progress = this.getSagaProgress();
-    const vault = SAGA_STAR_VAULTS.find((v) => v.starsRequired === starsRequired);
+    const vault = SAGA_ALL_STAR_VAULTS.find((v) => v.starsRequired === starsRequired);
     if (!vault) return 0;
     if (progress.claimedVaults.includes(starsRequired)) return 0;
     const totalStars = getTotalSagaStars(progress);
@@ -769,6 +874,52 @@ export class GameEngine {
     if (this.screen === 'DAILY_MISSIONS') {
       this.screen = this.previousScreenBeforeDaily === 'SAGA_MAP' ? 'SAGA_MAP' : 'TITLE';
     }
+  }
+
+  public openDailyChallenge(fromScreen?: GameScreen): void {
+    ensureDailyChallengeFresh(this.save);
+    this.plateShowcaseMode = false;
+    this.closeSagaSheet();
+    const src = fromScreen ?? this.screen;
+    this.previousScreenBeforeDailyChallenge = src === 'TITLE' ? 'TITLE' : 'SAGA_MAP';
+    this.screen = 'DAILY_CHALLENGE';
+  }
+
+  public closeDailyChallenge(): void {
+    if (this.screen === 'DAILY_CHALLENGE') {
+      this.screen =
+        this.previousScreenBeforeDailyChallenge === 'TITLE' ? 'TITLE' : 'SAGA_MAP';
+    }
+  }
+
+  public claimDailyStreakChest(milestone: 3 | 7): number {
+    ensureDailyChallengeFresh(this.save);
+    const coins = claimStreakChest(this.save.dailyChallenge, milestone);
+    if (coins > 0) {
+      this.save.coins += coins;
+      this.events.push({ type: 'save_dirty' });
+    }
+    return coins;
+  }
+
+  public openLigaJuragan(fromScreen?: GameScreen): void {
+    this.plateShowcaseMode = false;
+    this.emitNewAchievements(false);
+    const src = fromScreen ?? this.screen;
+    this.previousScreenBeforeLiga = src === 'SAGA_MAP' ? 'SAGA_MAP' : 'TITLE';
+    this.screen = 'LIGA_JURAGAN';
+  }
+
+  public closeLigaJuragan(): void {
+    if (this.screen === 'LIGA_JURAGAN') {
+      this.screen = this.previousScreenBeforeLiga === 'SAGA_MAP' ? 'SAGA_MAP' : 'TITLE';
+    }
+  }
+
+  public toggleVoice(): boolean {
+    this.save.voiceEnabled = !this.save.voiceEnabled;
+    this.events.push({ type: 'save_dirty' });
+    return this.save.voiceEnabled;
   }
 
   public claimDailyMissionById(missionId: string): number {
@@ -862,6 +1013,8 @@ export class GameEngine {
     this.activeSagaStage = null;
     this.sagaDirector = null;
     this.sagaSelectedStageId = null;
+    this.isDailyChallengeRun = false;
+    this.activeMercyBoost = false;
     this.sagaSheetAnim = 0;
     this.plating = null;
     this.plateShowcaseMode = false;
@@ -1815,7 +1968,9 @@ export class GameEngine {
 
     const progress = this.getSagaProgress();
     const key = String(stage.id);
-    const prevStars = progress.stars[key] ?? 0;
+    const prevStars = this.isDailyChallengeRun
+      ? this.save.dailyChallenge.todayStars
+      : (progress.stars[key] ?? 0);
     const stars = dir.computeStars(won, this.score, this.timeRemaining);
     const progressPct = Math.round(dir.getProgressFraction(this.score) * 100);
 
@@ -1823,7 +1978,26 @@ export class GameEngine {
     let bossChestCoins = 0;
     let unlockedNextStage = false;
 
-    if (won) {
+    if (this.isDailyChallengeRun) {
+      const dateKey = this.save.dailyChallenge.todayDateKey || getLocalDateKey();
+      const dc = recordDailyChallengeResult(
+        this.save.dailyChallenge,
+        dateKey,
+        won,
+        this.score,
+        stars,
+      );
+      firstClearCoins = dc.coinsAwarded;
+      this.lastDailyChallengeResult = {
+        won,
+        score: this.score,
+        stars,
+        firstClearToday: dc.firstClearToday,
+        streak: dc.newStreak,
+        coinsAwarded: dc.coinsAwarded,
+      };
+    } else if (won) {
+      delete progress.stageFailStreaks[key];
       if (stars > prevStars) {
         progress.stars[key] = stars;
       }
@@ -1846,6 +2020,11 @@ export class GameEngine {
         progress.highestUnlocked = nextId;
         unlockedNextStage = true;
       }
+    } else {
+      progress.stageFailStreaks[key] = Math.min(
+        99,
+        (progress.stageFailStreaks[key] ?? 0) + 1,
+      );
     }
 
     const baseCoins = Math.floor(this.score / 5) + this.runBonusCoins;
@@ -1870,6 +2049,7 @@ export class GameEngine {
     };
 
     this.recordDailyMissionsForRun(won);
+    this.emitNewAchievements(won);
     this.events.push({ type: 'save_dirty' });
 
     this.entities = [];
@@ -1891,11 +2071,29 @@ export class GameEngine {
     });
   }
 
+  private emitNewAchievements(completedRun: boolean): void {
+    const unlocked = evaluateAchievements(this.save, {
+      totalSlicedInRun: this.runSlicedCount,
+      hazardHitsInRun: this.runHazardHits,
+      completedRun,
+    });
+    for (let i = 0; i < unlocked.length; i += 1) {
+      const achievementId = unlocked[i];
+      this.events.push({
+        type: 'achievement_unlocked',
+        achievementId,
+        coins: ACHIEVEMENT_DEFS[achievementId].rewardCoins,
+      });
+    }
+  }
+
   private finalizeGameOver(reason: 'lives' | 'bomb' | 'time' = 'lives'): void {
     if (this.runFinalized) return;
     this.runFinalized = true;
     this.gameOverReason = reason;
     this.sagaResult = null;
+    this.isDailyChallengeRun = false;
+    this.activeMercyBoost = false;
 
     if (this.comboWindowTimer > 0 && this.comboCount >= 3) {
       this.flushCombo();
@@ -1910,8 +2108,18 @@ export class GameEngine {
       this.isNewBest = true;
       if (this.mode === 'arcade') {
         this.save.bestArcade = this.score;
+        this.events.push({
+          type: 'leaderboard_score',
+          leaderboardId: 'arcade_high_score',
+          score: this.score,
+        });
       } else {
         this.save.bestClassic = this.score;
+        this.events.push({
+          type: 'leaderboard_score',
+          leaderboardId: 'classic_high_score',
+          score: this.score,
+        });
       }
     } else {
       this.isNewBest = false;
@@ -1923,6 +2131,7 @@ export class GameEngine {
     this.lastRank = getRankForScore(this.score, this.mode);
 
     this.recordDailyMissionsForRun(false);
+    this.emitNewAchievements(true);
 
     // Persist immediately so coins & high scores are never lost if closed mid-outro
     this.events.push({ type: 'save_dirty' });

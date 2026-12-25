@@ -144,13 +144,16 @@ describe('Koin Kacang earnings and persistence', () => {
       'en',
       '2026-12-25',
     );
-    expect(migrated.version).toBe(2);
+    expect(migrated.version).toBe(SAVE_VERSION);
     expect(migrated.coins).toBe(840);
     expect(migrated.bestClassic).toBe(120);
     expect(migrated.equippedBlade).toBe('gunting_gerobak');
     expect(migrated.equippedBoard).toBe('braga_night');
     expect(migrated.saga.regions.bandung.highestUnlocked).toBe(1);
     expect(migrated.dailyMissions.dateKey).toBe('2026-12-25');
+    expect(migrated.voiceEnabled).toBe(true);
+    expect(migrated.unlockedAchievements).toEqual([]);
+    expect(migrated.dailyChallenge.todayDateKey).toBe('2026-12-25');
 
     // Save key remains stable
     const storage = createMemoryStorage();

@@ -1,10 +1,26 @@
 # Roadmap — Batagor Master (TikTok) & Batagor Slayer (Android)
 
-Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — paket saat ini `~1.96 MB / 4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.5.1` / `versionCode 8`).
+Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — batas ketat `4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.6.0` / `versionCode 9`).
 
 ---
 
 ## Rilis Saat Ini
+
+### v1.6.0 — Voice SFX Sunda, Mode Pedas, Tantangan Harian & Liga Juragan (GPGS)
+
+Fokus: daya tarik audio viral (TikTok/Reels/Shorts), konten *endgame* tanpa tambahan aset gambar berat (`0 KB` gambar baru, `+35.5 KB` audio suara MP3), retensi harian lintas-pemain, dan kesiapan sosial **Google Play Games Services v2** (Android).
+
+- **Paket Speech SFX Bahasa Sunda (Akting Mang Batagor)**
+  - `7` klip suara MP3 mono 44.1 kHz / 40 kbps (`scripts/generate-voice-sfx.py`, total `35.5 KB`; seluruh `assets/audio/` `194.6 KB / 350 KB`): `voice_gaskeun.mp3`, `voice_raos_pisan.mp3`, `voice_mantap.mp3`, `voice_kade_lada.mp3`, `voice_aduh_tutung.mp3`, `voice_wilujeng_tuang.mp3`, `voice_hatur_nuhun.mp3`.
+  - **BGM Auto-Ducking** otomatis (`duckBgm(0.32, durationMs)`) saat Mang Batagor bicara + tombol **`SUARA MANG: ON/OFF`** di modal Jeda (`voiceEnabled`, default `true` di migrasi Save v3).
+- **Mode Pedas (Hard Remix Stage 36–70, total 210★)**
+  - Terbuka setelah menyelesaikan **Stage 35 (Lembang Normal)** pada 7 peta Bandung eksisting (`P1-1..P7-5`), lengkap dengan **Peti Bintang Pedas** (`125★..210★`) & nuansa kertas sambal merah pada Saga Map.
+- **Tantangan Harian (*Daily Seeded Stage*) & Pre-Stage Mercy Boost**
+  - 1 stage harian deterministik berbasis FNV-1a/Mulberry32 (seragam untuk seluruh pemain pada tanggal lokal yang sama) + penghitung *streak* hari berturut-turut dan **Peti Streak 3 Hari (`+200 Koin`) & 7 Hari (`+500 Koin`)**.
+  - **Pre-Stage Mercy Boost** di Kertas Pesanan: `failStreak >= 2` membuka boost via Rewarded Ad (`mercy_boost`), `failStreak >= 3` membuka boost **GRATIS** (`+10 dtk` dan toleransi tambahan `+1` pada stage hazard/clean plate).
+- **Liga Juragan & Google Play Games Services v2 (Android)**
+  - Modal **Liga Juragan** berisi 4 rekor pribadi (Klasik, Serbu Waktu, Bintang Tur, Streak) + **6 trofi lokal** (`+50 Koin` per trofi: `master_cibadak`, `sultan_gedung_sate`, `anti_tutung`, `juragan_tur_bandung`, `raja_pedas`, `gunung_everest`).
+  - Plugin native Capacitor `GpgsPlugin.java` (`play-services-games-v2:20.1.2`) dengan guard aman nonaktif default (`gpgs_enabled=false`) + panduan [`docs/GPGS_SETUP.md`](./GPGS_SETUP.md).
 
 ### v1.5.1 — Redesign Saga Map *Buku Menu & Paspor Kuliner* (Pure Opsi 4)
 

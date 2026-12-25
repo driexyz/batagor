@@ -7,6 +7,8 @@ export type GameScreen =
   | 'TITLE'
   | 'SAGA_MAP'
   | 'DAILY_MISSIONS'
+  | 'DAILY_CHALLENGE'
+  | 'LIGA_JURAGAN'
   | 'STAGE_INTRO'
   | 'PLAYING'
   | 'PAUSED'
@@ -20,6 +22,18 @@ export type Locale = 'en' | 'id';
 export type RegionId = 'bandung';
 
 export type SagaProvinceTabId = 'bdg' | 'jbr' | 'jtg' | 'jtm' | 'nsr';
+
+export type SagaDifficulty = 'normal' | 'pedas';
+
+export type AchievementId =
+  | 'master_cibadak'
+  | 'sultan_gedung_sate'
+  | 'anti_tutung'
+  | 'juragan_tur_bandung'
+  | 'raja_pedas'
+  | 'gunung_everest';
+
+export type LeaderboardId = 'classic_high_score' | 'arcade_high_score';
 
 export type SlapstickAnimalId = 'cicak' | 'kecoa';
 
@@ -109,6 +123,13 @@ export type AudioId =
   | 'cimol_pop'
   | 'pare_bitter'
   | 'gunting_snip'
+  | 'voice_gaskeun'
+  | 'voice_raos_pisan'
+  | 'voice_mantap'
+  | 'voice_kade_lada'
+  | 'voice_aduh_tutung'
+  | 'voice_wilujeng_tuang'
+  | 'voice_hatur_nuhun'
   | 'bgm_gerobak';
 
 export type RevisitRewardScene = 'REVISIT_EDUCATION' | 'ADD_TO_DESKTOP';
@@ -123,11 +144,24 @@ export interface SagaRegionProgress {
   stars: Record<string, number>;
   claimedVaults: number[];
   claimedBossChests: number[];
+  stageFailStreaks: Record<string, number>;
 }
 
 export interface SagaSaveState {
   activeRegion: RegionId;
   regions: Record<RegionId, SagaRegionProgress>;
+}
+
+export interface DailyChallengeState {
+  lastClearedDate: string | null;
+  streak: number;
+  bestStreak: number;
+  todayDateKey: string;
+  todayCleared: boolean;
+  todayBestScore: number;
+  todayStars: number;
+  claimedStreak3Cycle: number;
+  claimedStreak7Cycle: number;
 }
 
 export type DailyMissionKind =
@@ -167,10 +201,13 @@ export interface SaveData {
   equippedBoard: BoardId;
   locale: Locale;
   muted: boolean;
+  voiceEnabled: boolean;
   revisitClaims: RevisitClaimState;
   totalSliced: number;
   saga: SagaSaveState;
   dailyMissions: DailyMissionsState;
+  dailyChallenge: DailyChallengeState;
+  unlockedAchievements: AchievementId[];
 }
 
 export interface RevisitRewardInfo {
@@ -195,7 +232,8 @@ export type RewardedAdPlacement =
   | 'classic_revive'
   | 'double_coins'
   | 'shop_free_coins'
-  | 'saga_continue';
+  | 'saga_continue'
+  | 'mercy_boost';
 
 export type RewardedAdStatus = 'completed' | 'closed_early' | 'unavailable' | 'error';
 
@@ -261,6 +299,13 @@ export interface ShareResult {
   message?: string;
 }
 
+export interface GpgsStatus {
+  supported: boolean;
+  configured: boolean;
+  signedIn: boolean;
+  playerName?: string;
+}
+
 export interface PlatformAdapter {
   readonly kind: 'tiktok' | 'web' | 'android';
   readonly canvas: PlatformCanvas;
@@ -292,16 +337,22 @@ export interface PlatformAdapter {
   setMuted(muted: boolean): void;
   pauseAllAudio(): void;
   resumeBgm(): void;
+  duckBgm?(factor: number, durationMs: number): void;
 
   // Haptics
   vibrate(kind: 'light' | 'medium' | 'heavy'): void;
 
-  // TikTok platform features
+  // Platform social / ads / services
   showRewardedAd(placement: RewardedAdPlacement): Promise<RewardedAdResult>;
   checkRevisitMissionReward(): Promise<RevisitRewardInfo>;
   reportMissionRewardGranted(): void;
   shareScore(payload: SharePayload): Promise<ShareResult>;
   shareImage?(canvas: PlatformCanvas, payload: SharePayload): Promise<ShareResult>;
+  submitLeaderboardScore?(leaderboardId: LeaderboardId, score: number): Promise<void>;
+  unlockAchievement?(achievementId: AchievementId): Promise<void>;
+  showLeaderboards?(): Promise<boolean>;
+  showAchievements?(): Promise<boolean>;
+  getGpgsStatus?(): GpgsStatus;
   reportReady(): void; // calls reportScene({ sceneId: 9999 }) once
 }
 

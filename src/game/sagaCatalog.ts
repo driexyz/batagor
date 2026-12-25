@@ -2,6 +2,7 @@ import type {
   BoardId,
   ComedyEntityId,
   RegionId,
+  SagaDifficulty,
   SagaProvinceTabId,
   SagaRegionProgress,
   SliceableEntityId,
@@ -33,11 +34,12 @@ export interface SagaBossPhase {
 }
 
 export interface SagaStageDef {
-  id: number; // 1..35
+  id: number; // 1..35 (Normal), 36..70 (Pedas)
+  difficulty?: SagaDifficulty;
   regionId: RegionId;
   chapterIndex: number; // 0..6
   nodeIndex: number; // 0..4 (4 === Boss!)
-  code: string; // e.g. '1-1'
+  code: string; // e.g. '1-1' or 'P1-1'
   boardId: BoardId;
   archetype: SagaArchetype;
   isBoss: boolean;
@@ -93,7 +95,7 @@ export interface SagaChapterDef {
 export interface SagaStarVaultDef {
   starsRequired: number;
   coins: number;
-  badge?: 'juragan_tur' | 'golden_crown';
+  badge?: 'juragan_tur' | 'golden_crown' | 'sultan_pedas';
 }
 
 export interface SagaRegionDef {
@@ -112,6 +114,19 @@ export const SAGA_STAR_VAULTS: readonly SagaStarVaultDef[] = [
   { starsRequired: 60, coins: 350, badge: 'juragan_tur' },
   { starsRequired: 85, coins: 500 },
   { starsRequired: 105, coins: 800, badge: 'golden_crown' },
+];
+
+export const SAGA_PEDAS_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  { starsRequired: 125, coins: 250 },
+  { starsRequired: 145, coins: 350 },
+  { starsRequired: 165, coins: 500 },
+  { starsRequired: 185, coins: 650 },
+  { starsRequired: 210, coins: 1000, badge: 'sultan_pedas' },
+];
+
+export const SAGA_ALL_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  ...SAGA_STAR_VAULTS,
+  ...SAGA_PEDAS_STAR_VAULTS,
 ];
 
 // Progressive snack/special/hazard/comedy pools across 7 Bandung chapters
@@ -260,7 +275,7 @@ export const BANDUNG_CHAPTERS: readonly SagaChapterDef[] = [
   },
 ];
 
-export const BANDUNG_STAGES: readonly SagaStageDef[] = [
+export const BANDUNG_NORMAL_STAGES: readonly SagaStageDef[] = [
   // === CH.1: GEROBAK CIBADAK (Warm welcome, 0 hazards on Stage 1!) ===
   {
     id: 1, regionId: 'bandung', chapterIndex: 0, nodeIndex: 0, code: '1-1',
@@ -713,6 +728,94 @@ export const BANDUNG_STAGES: readonly SagaStageDef[] = [
   },
 ];
 
+function scaleUp(val: number, factor = 1.25): number {
+  return Math.max(1, Math.ceil(val * factor));
+}
+
+function buildPedasRemixStage(base: SagaStageDef): SagaStageDef {
+  const isRelief = base.archetype === 'golden_harvest';
+  const pedasSnacks =
+    base.chapterIndex < 2
+      ? CH3_SNACKS
+      : base.chapterIndex < 4
+        ? CH4_SNACKS
+        : CH5_SNACKS;
+  const pedasHazards: readonly SagaHazardId[] = isRelief
+    ? []
+    : ['batagor_gosong', 'cabai_bomb', 'pare_pahit'];
+
+  const orderTargets = base.orderTargets?.map((o) => ({
+    entityId: o.entityId,
+    count: scaleUp(o.count, 1.25),
+  }));
+
+  const bossPhases: SagaStageDef['bossPhases'] = base.bossPhases
+    ? [
+        {
+          kind: base.bossPhases[0].kind,
+          targetOrder: base.bossPhases[0].targetOrder?.map((o) => ({
+            entityId: o.entityId,
+            count: scaleUp(o.count, 1.25),
+          })),
+        },
+        {
+          kind: base.bossPhases[1].kind,
+          durationSec: Math.max(10, (base.bossPhases[1].durationSec ?? 12) + 2),
+        },
+        {
+          kind: base.bossPhases[2].kind,
+          scoreTarget: scaleUp(base.bossPhases[2].scoreTarget ?? 25, 1.25),
+        },
+      ]
+    : undefined;
+
+  const starThresholds: readonly [number, number, number] =
+    base.starMetric === 'time_left'
+      ? [base.starThresholds[0], base.starThresholds[1], base.starThresholds[2]]
+      : [
+          scaleUp(base.starThresholds[0], 1.25),
+          scaleUp(base.starThresholds[1], 1.25),
+          scaleUp(base.starThresholds[2], 1.25),
+        ];
+
+  return {
+    ...base,
+    id: base.id + 35,
+    difficulty: 'pedas',
+    code: `P${base.code}`,
+    titleId: `${base.titleId} (Pedas)`,
+    titleEn: `${base.titleEn} (Spicy)`,
+    orderTargets,
+    scoreTarget: base.scoreTarget !== undefined ? scaleUp(base.scoreTarget, 1.25) : undefined,
+    snackTarget: base.snackTarget !== undefined ? scaleUp(base.snackTarget, 1.25) : undefined,
+    comboTarget: base.comboTarget !== undefined ? scaleUp(base.comboTarget, 1.25) : undefined,
+    plateTarget: base.plateTarget !== undefined ? scaleUp(base.plateTarget, 1.25) : undefined,
+    bossPhases,
+    starThresholds,
+    allowedSnacks: pedasSnacks,
+    allowedSpecials: CH4_SPECIALS,
+    allowedHazards: pedasHazards,
+    allowedComedy: base.chapterIndex < 2 ? CH3_COMEDY : CH5_COMEDY,
+    hazardChance: isRelief ? 0 : Math.min(0.32, base.hazardChance + 0.08),
+    maxHazardsPerWave: isRelief ? 0 : Math.max(2, base.maxHazardsPerWave),
+    speedMultiplier: Number(
+      ((base.speedMultiplier ?? 1) + 0.12 + base.chapterIndex * 0.025).toFixed(2),
+    ),
+    sideCannonChance: Math.max(base.sideCannonChance ?? 0, 0.16 + base.chapterIndex * 0.04),
+    firstClearCoins: Math.round(base.firstClearCoins * 1.5),
+    replayCoins: Math.round(base.replayCoins * 1.5),
+    bossChestCoins: base.bossChestCoins ? Math.round(base.bossChestCoins * 1.6) : undefined,
+  };
+}
+
+export const BANDUNG_PEDAS_STAGES: readonly SagaStageDef[] =
+  BANDUNG_NORMAL_STAGES.map(buildPedasRemixStage);
+
+export const BANDUNG_STAGES: readonly SagaStageDef[] = [
+  ...BANDUNG_NORMAL_STAGES,
+  ...BANDUNG_PEDAS_STAGES,
+];
+
 export const SAGA_REGIONS: Record<RegionId, SagaRegionDef> = {
   bandung: {
     id: 'bandung',
@@ -720,10 +823,14 @@ export const SAGA_REGIONS: Record<RegionId, SagaRegionDef> = {
     nameEn: 'Bandung Culinary Tour',
     chapters: BANDUNG_CHAPTERS,
     stages: BANDUNG_STAGES,
-    starVaults: SAGA_STAR_VAULTS,
-    maxStars: BANDUNG_STAGES.length * 3,
+    starVaults: SAGA_ALL_STAR_VAULTS,
+    maxStars: BANDUNG_STAGES.length * 3, // 210★
   },
 };
+
+export function isPedasUnlocked(progress: SagaRegionProgress): boolean {
+  return progress.highestUnlocked >= 36 || (progress.stars['35'] ?? 0) >= 1;
+}
 
 export function getSagaStage(
   stageId: number,
@@ -758,17 +865,25 @@ export function getChapterStars(
   progress: SagaRegionProgress,
   chapterIndex: number,
   regionId: RegionId = 'bandung',
+  difficulty: SagaDifficulty = 'normal',
 ): number {
   const chapter = getSagaChapter(chapterIndex, regionId);
+  const offset = difficulty === 'pedas' ? 35 : 0;
   let sum = 0;
   for (let i = 0; i < chapter.stageIds.length; i += 1) {
-    sum += Math.min(3, Math.max(0, progress.stars[String(chapter.stageIds[i])] ?? 0));
+    sum += Math.min(3, Math.max(0, progress.stars[String(chapter.stageIds[i] + offset)] ?? 0));
   }
   return sum;
 }
 
-export function getNextUnfinishedStageId(progress: SagaRegionProgress): number {
-  return Math.max(1, Math.min(BANDUNG_STAGES.length, progress.highestUnlocked));
+export function getNextUnfinishedStageId(
+  progress: SagaRegionProgress,
+  difficulty: SagaDifficulty = 'normal',
+): number {
+  if (difficulty === 'pedas') {
+    return Math.max(36, Math.min(70, progress.highestUnlocked));
+  }
+  return Math.max(1, Math.min(35, progress.highestUnlocked));
 }
 
 // === Pure 4 Culinary Passport Paper Bounds & Province Tabs ===
@@ -931,7 +1046,7 @@ export interface SagaVaultLayout {
   anchorStageId: number;
   anchorX: number;
   anchorY: number;
-  badge?: 'juragan_tur' | 'golden_crown';
+  badge?: 'juragan_tur' | 'golden_crown' | 'sultan_pedas';
 }
 
 export interface SagaMapLayout {
@@ -942,15 +1057,22 @@ export interface SagaMapLayout {
   chapterBounds: Array<{ chapterIndex: number; topY: number; bottomY: number; midY: number }>;
 }
 
-let cachedBandungLayout: SagaMapLayout | null = null;
+const cachedBandungLayouts: Partial<Record<SagaDifficulty, SagaMapLayout>> = {};
 
-export function getSagaMapLayout(regionId: RegionId = 'bandung'): SagaMapLayout {
-  if (regionId === 'bandung' && cachedBandungLayout) {
-    return cachedBandungLayout;
+export function getSagaMapLayout(
+  regionId: RegionId = 'bandung',
+  difficulty: SagaDifficulty = 'normal',
+): SagaMapLayout {
+  if (regionId === 'bandung' && cachedBandungLayouts[difficulty]) {
+    return cachedBandungLayouts[difficulty]!;
   }
 
   const region = SAGA_REGIONS[regionId];
-  const nodeCount = region.stages.length;
+  const stageList =
+    difficulty === 'pedas' ? BANDUNG_PEDAS_STAGES : BANDUNG_NORMAL_STAGES;
+  const vaultList =
+    difficulty === 'pedas' ? SAGA_PEDAS_STAR_VAULTS : SAGA_STAR_VAULTS;
+  const nodeCount = stageList.length;
   const chapterGaps = Math.max(0, region.chapters.length - 1);
   const totalHeight =
     SAGA_MAP_TOP_PAD +
@@ -964,9 +1086,9 @@ export function getSagaMapLayout(regionId: RegionId = 'bandung'): SagaMapLayout 
 
   let cursorY = totalHeight - SAGA_MAP_BOTTOM_PAD;
   for (let i = 0; i < nodeCount; i += 1) {
-    const stage = region.stages[i];
+    const stage = stageList[i];
     if (i > 0) {
-      const prevStage = region.stages[i - 1];
+      const prevStage = stageList[i - 1];
       cursorY -= SAGA_NODE_SPACING_Y;
       if (prevStage.chapterIndex !== stage.chapterIndex) {
         cursorY -= SAGA_CHAPTER_EXTRA_GAP;
@@ -1019,9 +1141,9 @@ export function getSagaMapLayout(regionId: RegionId = 'bandung'): SagaMapLayout 
   });
 
   // Star Vault chests perched on dotted side spurs strictly inside notebook paper (x=46..466)
-  const vaultAnchorStages = [5, 12, 20, 29, 35];
-  const vaults: SagaVaultLayout[] = region.starVaults.map((v, idx) => {
-    const anchor = nodes[Math.min(nodes.length - 1, vaultAnchorStages[idx] - 1)];
+  const vaultAnchorIndices = [4, 11, 19, 28, 34];
+  const vaults: SagaVaultLayout[] = vaultList.map((v, idx) => {
+    const anchor = nodes[Math.min(nodes.length - 1, vaultAnchorIndices[idx])];
     const placeRight = anchor.x < SAGA_PAPER_CENTER;
     const vx = placeRight ? Math.min(430, anchor.x + 132) : Math.max(82, anchor.x - 132);
     return {
@@ -1044,7 +1166,7 @@ export function getSagaMapLayout(regionId: RegionId = 'bandung'): SagaMapLayout 
     chapterBounds,
   };
   if (regionId === 'bandung') {
-    cachedBandungLayout = layout;
+    cachedBandungLayouts[difficulty] = layout;
   }
   return layout;
 }

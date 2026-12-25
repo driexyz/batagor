@@ -1,4 +1,5 @@
 import type {
+  AchievementId,
   BladeId,
   BoardId,
   Locale,
@@ -7,7 +8,12 @@ import type {
   SagaSaveState,
   SaveData,
 } from '../types/contracts';
+import { ACHIEVEMENT_LIST } from './achievements';
 import { BLADE_DEFS, BOARD_DEFS } from './catalog';
+import {
+  createDefaultDailyChallenge,
+  sanitizeDailyChallenge,
+} from './dailyChallenge';
 import {
   generateDailyMissions,
   getLocalDateKey,
@@ -15,13 +21,14 @@ import {
 } from './dailyMissions';
 
 export const SAVE_STORAGE_KEY = 'batagor_master_save_v1';
-export const SAVE_VERSION = 2;
-const MAX_BANDUNG_STAGES = 35;
+export const SAVE_VERSION = 3;
+const MAX_BANDUNG_STAGES = 70;
 
 const VALID_BLADE_IDS = Object.keys(BLADE_DEFS) as BladeId[];
 const VALID_BOARD_IDS = Object.keys(BOARD_DEFS) as BoardId[];
-const VALID_VAULT_STARS = new Set<number>([15, 35, 60, 85, 105]);
-const VALID_BOSS_STAGES = new Set<number>([5, 10, 15, 20, 25, 30, 35]);
+const VALID_VAULT_STARS = new Set<number>([15, 35, 60, 85, 105, 125, 145, 165, 185, 210]);
+const VALID_BOSS_STAGES = new Set<number>([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70]);
+const VALID_ACHIEVEMENTS = new Set<AchievementId>(ACHIEVEMENT_LIST);
 
 function isBladeId(value: unknown): value is BladeId {
   return typeof value === 'string' && (VALID_BLADE_IDS as string[]).includes(value);
@@ -66,6 +73,7 @@ export function createDefaultSagaRegionProgress(): SagaRegionProgress {
     stars: {},
     claimedVaults: [],
     claimedBossChests: [],
+    stageFailStreaks: {},
   };
 }
 
@@ -123,11 +131,31 @@ function sanitizeSagaRegionProgress(raw: unknown): SagaRegionProgress {
     }
   }
 
+  const stageFailStreaks: Record<string, number> = {};
+  if (obj.stageFailStreaks && typeof obj.stageFailStreaks === 'object') {
+    const sr = obj.stageFailStreaks as Record<string, unknown>;
+    for (const key of Object.keys(sr)) {
+      const stageId = Number(key);
+      const val = sr[key];
+      if (
+        Number.isInteger(stageId) &&
+        stageId >= 1 &&
+        stageId <= MAX_BANDUNG_STAGES &&
+        typeof val === 'number' &&
+        Number.isFinite(val) &&
+        val >= 1
+      ) {
+        stageFailStreaks[String(stageId)] = Math.min(99, Math.floor(val));
+      }
+    }
+  }
+
   return {
     highestUnlocked,
     stars,
     claimedVaults: Array.from(vaultSet).sort((a, b) => a - b),
     claimedBossChests: Array.from(bossSet).sort((a, b) => a - b),
+    stageFailStreaks,
   };
 }
 
@@ -148,6 +176,17 @@ function sanitizeSagaState(raw: unknown): SagaSaveState {
   };
 }
 
+function sanitizeAchievements(raw: unknown): AchievementId[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<AchievementId>();
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_ACHIEVEMENTS.has(item as AchievementId)) {
+      seen.add(item as AchievementId);
+    }
+  }
+  return Array.from(seen);
+}
+
 export function createDefaultSave(
   locale: Locale = 'en',
   dateKey: string = getLocalDateKey(),
@@ -163,10 +202,13 @@ export function createDefaultSave(
     equippedBoard: 'gerobak_klasik',
     locale,
     muted: false,
+    voiceEnabled: true,
     revisitClaims: {},
     totalSliced: 0,
     saga: createDefaultSagaState(),
     dailyMissions: generateDailyMissions(dateKey),
+    dailyChallenge: createDefaultDailyChallenge(dateKey),
+    unlockedAchievements: [],
   };
 }
 
@@ -240,10 +282,13 @@ export function loadSave(
     equippedBoard,
     locale,
     muted: Boolean(obj.muted),
+    voiceEnabled: typeof obj.voiceEnabled === 'boolean' ? obj.voiceEnabled : true,
     revisitClaims: sanitizeClaims(obj.revisitClaims),
     totalSliced: safeNonNegativeInt(obj.totalSliced, 0),
     saga: sanitizeSagaState(obj.saga),
     dailyMissions: sanitizeDailyMissions(obj.dailyMissions, dateKey),
+    dailyChallenge: sanitizeDailyChallenge(obj.dailyChallenge, dateKey),
+    unlockedAchievements: sanitizeAchievements(obj.unlockedAchievements),
   };
 }
 

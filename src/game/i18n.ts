@@ -1,4 +1,5 @@
 import type {
+  AchievementId,
   BladeId,
   BoardId,
   ComedyEntityId,
@@ -199,6 +200,44 @@ export interface TranslationBundle {
   dailyToastComplete: string;
   dailyToastClaimed: string;
   dailyMissionTemplates: Record<DailyMissionKind, string>;
+  // v1.6.0 Voice SFX, Mode Pedas, Daily Challenge, Mercy Boost & Liga Juragan
+  voiceOn: string;
+  voiceOff: string;
+  sagaDiffNormal: string;
+  sagaDiffPedas: string;
+  sagaPedasLockedToast: string;
+  sagaPedasHeaderTag: string;
+  dailyChallengeButton: string;
+  dailyChallengeTitle: string;
+  dailyChallengeSub: string;
+  dailyChallengePlay: string;
+  dailyChallengeReplay: string;
+  dailyChallengeStreakLabel: string;
+  dailyChallengeBestStreak: string;
+  dailyChallengeChest3: string;
+  dailyChallengeChest7: string;
+  dailyChallengeClearedTag: string;
+  dailyChallengeToastClaim: string;
+  dailyChallengeGoalHeader: string;
+  mercyBoostAdBtn: string;
+  mercyBoostFreeBtn: string;
+  mercyBoostActiveToast: string;
+  mercyBoostSub: string;
+  ligaButton: string;
+  ligaTitle: string;
+  ligaSub: string;
+  ligaRecordsHeader: string;
+  ligaAchievementsHeader: string;
+  ligaGpgsLeaderboards: string;
+  ligaGpgsAchievements: string;
+  ligaGpgsLocalToast: string;
+  ligaStatClassic: string;
+  ligaStatArcade: string;
+  ligaStatStars: string;
+  ligaStatStreak: string;
+  achievementUnlockedToast: string;
+  achievementTitles: Record<AchievementId, string>;
+  achievementDescs: Record<AchievementId, string>;
 }
 
 const EN_BUNDLE: TranslationBundle = {
@@ -484,6 +523,57 @@ const EN_BUNDLE: TranslationBundle = {
     clean_run: 'Clean run (12+ slices, 0 hazard)',
     earn_coins: 'Earn {n} Koin Kacang',
   },
+  voiceOn: 'VOICE: ON',
+  voiceOff: 'VOICE: OFF',
+  sagaDiffNormal: 'NORMAL',
+  sagaDiffPedas: 'SPICY',
+  sagaPedasLockedToast: 'Clear Stage 35 (Lembang) to unlock Spicy Mode!',
+  sagaPedasHeaderTag: 'SPICY',
+  dailyChallengeButton: 'DAILY STAGE',
+  dailyChallengeTitle: 'DAILY CHALLENGE',
+  dailyChallengeSub: 'Same seeded stage for everyone today',
+  dailyChallengePlay: 'PLAY TODAY',
+  dailyChallengeReplay: 'REPLAY TODAY',
+  dailyChallengeStreakLabel: '{n}-DAY STREAK',
+  dailyChallengeBestStreak: 'Best Streak: {n}d',
+  dailyChallengeChest3: '3-DAY CHEST',
+  dailyChallengeChest7: '7-DAY CHEST',
+  dailyChallengeClearedTag: 'CLEARED TODAY',
+  dailyChallengeToastClaim: 'Streak Chest: +{coins} Koin!',
+  dailyChallengeGoalHeader: "TODAY'S ORDER",
+  mercyBoostAdBtn: 'BOOST +10s (AD)',
+  mercyBoostFreeBtn: 'FREE BOOST +10s',
+  mercyBoostActiveToast: 'Mercy Boost active!',
+  mercyBoostSub: 'Extra time & chance to clear!',
+  ligaButton: 'JURAGAN LEAGUE',
+  ligaTitle: 'JURAGAN LEAGUE',
+  ligaSub: 'High Scores & Bandung Trophies',
+  ligaRecordsHeader: 'PERSONAL RECORDS',
+  ligaAchievementsHeader: 'TROPHIES ({done}/6)',
+  ligaGpgsLeaderboards: 'PLAY LEADERBOARDS',
+  ligaGpgsAchievements: 'PLAY ACHIEVEMENTS',
+  ligaGpgsLocalToast: 'Local records active · Connect Play Games in Console',
+  ligaStatClassic: 'Classic',
+  ligaStatArcade: 'Arcade',
+  ligaStatStars: 'Tour Stars',
+  ligaStatStreak: 'Streak',
+  achievementUnlockedToast: 'Trophy: {title} (+{coins})',
+  achievementTitles: {
+    master_cibadak: 'Cibadak Master',
+    sultan_gedung_sate: 'Gedung Sate Sultan',
+    anti_tutung: 'Anti-Burnt Pro',
+    juragan_tur_bandung: 'Bandung Tour Boss',
+    raja_pedas: 'Spicy Mode King',
+    gunung_everest: 'Batagor Everest',
+  },
+  achievementDescs: {
+    master_cibadak: 'Clear Stage 5 Boss',
+    sultan_gedung_sate: 'Clear Stage 20 or own board',
+    anti_tutung: '25+ slices, 0 hazards',
+    juragan_tur_bandung: 'Clear Stage 35 Lembang',
+    raja_pedas: 'Clear Stage 70 Spicy',
+    gunung_everest: 'Stack 200+ in 1 run',
+  },
 };
 
 const ID_BUNDLE: TranslationBundle = {
@@ -768,6 +858,57 @@ const ID_BUNDLE: TranslationBundle = {
     slice_golden: 'Iris Batagor Emas {n}×',
     clean_run: 'Run bersih (12+ iris, 0 hazard)',
     earn_coins: 'Kumpulkan {n} Koin Kacang',
+  },
+  voiceOn: 'SUARA MANG: ON',
+  voiceOff: 'SUARA MANG: OFF',
+  sagaDiffNormal: 'NORMAL',
+  sagaDiffPedas: 'PEDAS',
+  sagaPedasLockedToast: 'Tamatkan Stage 35 (Lembang) untuk buka Mode Pedas!',
+  sagaPedasHeaderTag: 'PEDAS',
+  dailyChallengeButton: 'TANTANGAN HARIAN',
+  dailyChallengeTitle: 'TANTANGAN HARIAN',
+  dailyChallengeSub: 'Stage acak seragam untuk semua hari ini',
+  dailyChallengePlay: 'MAIN HARI INI',
+  dailyChallengeReplay: 'ULANGI HARI INI',
+  dailyChallengeStreakLabel: 'STREAK {n} HARI',
+  dailyChallengeBestStreak: 'Rekor Streak: {n} hari',
+  dailyChallengeChest3: 'PETI 3 HARI',
+  dailyChallengeChest7: 'PETI 7 HARI',
+  dailyChallengeClearedTag: 'SELESAI HARI INI',
+  dailyChallengeToastClaim: 'Peti Streak: +{coins} Koin!',
+  dailyChallengeGoalHeader: 'PESANAN HARI INI',
+  mercyBoostAdBtn: 'BOOST +10d (IKLAN)',
+  mercyBoostFreeBtn: 'BOOST GRATIS +10d',
+  mercyBoostActiveToast: 'Mercy Boost aktif!',
+  mercyBoostSub: 'Bonus waktu & kesempatan biar lulus!',
+  ligaButton: 'LIGA JURAGAN',
+  ligaTitle: 'LIGA JURAGAN',
+  ligaSub: 'Rekor Skor & Piala Kuliner Bandung',
+  ligaRecordsHeader: 'REKOR PRIBADI',
+  ligaAchievementsHeader: 'PIALA ({done}/6)',
+  ligaGpgsLeaderboards: 'LEADERBOARD PLAY',
+  ligaGpgsAchievements: 'ACHIEVEMENT PLAY',
+  ligaGpgsLocalToast: 'Rekor lokal aktif · Hubungkan Play Games di Console',
+  ligaStatClassic: 'Klasik',
+  ligaStatArcade: 'Serbu',
+  ligaStatStars: 'Bintang',
+  ligaStatStreak: 'Streak',
+  achievementUnlockedToast: 'Piala: {title} (+{coins})',
+  achievementTitles: {
+    master_cibadak: 'Master Cibadak',
+    sultan_gedung_sate: 'Sultan Gedung Sate',
+    anti_tutung: 'Anti Tutung',
+    juragan_tur_bandung: 'Juragan Tur Bandung',
+    raja_pedas: 'Raja Mode Pedas',
+    gunung_everest: 'Gunung Batagor',
+  },
+  achievementDescs: {
+    master_cibadak: 'Kalahkan Boss Stage 5',
+    sultan_gedung_sate: 'Lulus Stage 20 / punya papan',
+    anti_tutung: '25+ iris, 0 hazard',
+    juragan_tur_bandung: 'Tamatkan Stage 35 Lembang',
+    raja_pedas: 'Tamatkan Stage 70 Pedas',
+    gunung_everest: 'Tumpuk 200+ dalam 1 run',
   },
 };
 

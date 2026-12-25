@@ -22,6 +22,7 @@ import {
   ENTITY_IDS,
   HALVED_ENTITY_IDS,
 } from './catalog';
+import { ensureDailyChallengeFresh } from './dailyChallenge';
 import { ensureDailyMissionsFresh } from './dailyMissions';
 import { hitTestRect, type HitRegion } from './drawUtils';
 import { GameEngine, type GameEvent } from './engine';
@@ -186,6 +187,7 @@ export function startBatagorGame(
 
   const engine = new GameEngine(initialSave);
   ensureDailyMissionsFresh(engine.save);
+  ensureDailyChallengeFresh(engine.save);
   const vfx = new VfxSystem();
   const renderer = new GameRenderer((w, h) => platform.createOffscreenCanvas?.(w, h) ?? null);
   const assets: LoadedAssets = {
@@ -226,6 +228,7 @@ export function startBatagorGame(
   let sagaDragVelocity = 0;
   let pressedButtonId: string | null = null;
   let lastWhooshMs = 0;
+  let lastVoiceMs = 0;
   let whooshToggle = false;
   let adBusy = false;
   let bgmStarted = false;
@@ -251,6 +254,19 @@ export function startBatagorGame(
       bgmStarted = true;
       platform.playAudio('bgm_gerobak', 0.34);
     }
+  };
+
+  const playVoice = (
+    id: AudioId,
+    opts?: { force?: boolean; cooldownMs?: number; duckMs?: number },
+  ) => {
+    if (engine.save.muted || !engine.save.voiceEnabled) return;
+    const now = platform.now();
+    const cooldown = opts?.cooldownMs ?? 1100;
+    if (!opts?.force && now - lastVoiceMs < cooldown) return;
+    lastVoiceMs = now;
+    platform.duckBgm?.(0.32, opts?.duckMs ?? 1100);
+    platform.playAudio(id, 0.96);
   };
 
   const saveCurrent = () => {
@@ -435,7 +451,9 @@ export function startBatagorGame(
     }
     if (buttonId === 'saga_quick_play') {
       engine.setSagaProvinceTab('bdg');
-      engine.selectSagaStage(getNextUnfinishedStageId(engine.getSagaProgress()));
+      engine.selectSagaStage(
+        getNextUnfinishedStageId(engine.getSagaProgress(), engine.sagaDifficulty),
+      );
       return;
     }
     if (buttonId === 'saga_tab_bdg_back') {
@@ -460,6 +478,67 @@ export function startBatagorGame(
       engine.closeSagaSheet();
       return;
     }
+    if (buttonId === 'saga_diff_normal') {
+      engine.setSagaDifficulty('normal');
+      return;
+    }
+    if (buttonId === 'saga_diff_pedas') {
+      if (!engine.setSagaDifficulty('pedas')) {
+        vfx.showToast(s.sagaPedasLockedToast, '#FFCC80', 2.6);
+      }
+      return;
+    }
+    if (buttonId === 'open_daily_challenge') {
+      engine.openDailyChallenge(engine.screen);
+      return;
+    }
+    if (buttonId === 'close_daily_challenge') {
+      engine.closeDailyChallenge();
+      return;
+    }
+    if (buttonId === 'start_daily_challenge') {
+      vfx.clearRound();
+      engine.startDailyChallenge();
+      return;
+    }
+    if (buttonId === 'claim_streak_3' || buttonId === 'claim_streak_7') {
+      const milestone = buttonId === 'claim_streak_3' ? 3 : 7;
+      const c = engine.claimDailyStreakChest(milestone);
+      if (c > 0) {
+        saveCurrent();
+        platform.playAudio('ui_unlock', 0.9);
+        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
+        platform.vibrate('medium');
+        vfx.showToast(formatTemplate(s.dailyChallengeToastClaim, { coins: c }), '#FFE866', 2.6);
+      }
+      return;
+    }
+    if (buttonId === 'open_liga_juragan') {
+      engine.openLigaJuragan(engine.screen);
+      return;
+    }
+    if (buttonId === 'close_liga_juragan') {
+      engine.closeLigaJuragan();
+      return;
+    }
+    if (buttonId === 'gpgs_leaderboards') {
+      void (async () => {
+        const ok = await platform.showLeaderboards?.();
+        if (!ok && !destroyed) {
+          vfx.showToast(s.ligaGpgsLocalToast, '#FFE082', 2.6);
+        }
+      })();
+      return;
+    }
+    if (buttonId === 'gpgs_achievements') {
+      void (async () => {
+        const ok = await platform.showAchievements?.();
+        if (!ok && !destroyed) {
+          vfx.showToast(s.ligaGpgsLocalToast, '#FFE082', 2.6);
+        }
+      })();
+      return;
+    }
     if (buttonId === 'saga_start_stage') {
       if (engine.sagaSelectedStageId !== null) {
         vfx.clearRound();
@@ -467,8 +546,27 @@ export function startBatagorGame(
       }
       return;
     }
+    if (buttonId === 'saga_start_mercy_free') {
+      if (engine.sagaSelectedStageId !== null) {
+        vfx.clearRound();
+        engine.startSagaStage(engine.sagaSelectedStageId, { mercyBoost: true });
+        vfx.showToast(s.mercyBoostActiveToast, '#8DF7B7', 2.2);
+      }
+      return;
+    }
+    if (buttonId === 'saga_start_mercy_ad') {
+      if (engine.sagaSelectedStageId !== null) {
+        const sid = engine.sagaSelectedStageId;
+        void runRewardedAd('mercy_boost', () => {
+          vfx.clearRound();
+          engine.startSagaStage(sid, { mercyBoost: true });
+          vfx.showToast(s.mercyBoostActiveToast, '#8DF7B7', 2.2);
+        });
+      }
+      return;
+    }
     if (buttonId === 'saga_next_stage') {
-      if (engine.activeSagaStage) {
+      if (engine.activeSagaStage && !engine.isDailyChallengeRun) {
         const nextId = Math.min(
           SAGA_REGIONS.bandung.stages.length,
           engine.activeSagaStage.id + 1,
@@ -497,6 +595,7 @@ export function startBatagorGame(
       if (coins > 0) {
         saveCurrent();
         platform.playAudio('ui_unlock', 0.9);
+        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
         platform.vibrate('medium');
         vfx.showToast(
           formatTemplate(s.sagaVaultClaimToast, { coins }),
@@ -529,6 +628,7 @@ export function startBatagorGame(
       if (c > 0) {
         saveCurrent();
         platform.playAudio('ui_unlock', 0.9);
+        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
         platform.vibrate('medium');
         vfx.showToast(formatTemplate(s.dailyToastClaimed, { coins: c }), '#FFE866', 2.4);
       }
@@ -540,6 +640,7 @@ export function startBatagorGame(
       if (c > 0) {
         saveCurrent();
         platform.playAudio('ui_unlock', 0.9);
+        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
         platform.vibrate('medium');
         vfx.showToast(formatTemplate(s.dailyToastClaimed, { coins: c }), '#FFE866', 2.4);
       }
@@ -568,7 +669,9 @@ export function startBatagorGame(
     }
     if (buttonId === 'restart_game') {
       vfx.clearRound();
-      if (engine.mode === 'saga' && engine.activeSagaStage) {
+      if (engine.isDailyChallengeRun) {
+        engine.startDailyChallenge({ isReplay: true });
+      } else if (engine.mode === 'saga' && engine.activeSagaStage) {
         engine.startSagaStage(engine.activeSagaStage.id, { isReplay: true });
       } else {
         engine.startRun(engine.mode, { isReplay: true });
@@ -633,6 +736,14 @@ export function startBatagorGame(
       saveCurrent();
       return;
     }
+    if (buttonId === 'toggle_voice') {
+      const enabled = engine.toggleVoice();
+      if (enabled && !engine.save.muted) {
+        playVoice('voice_mantap', { force: true, duckMs: 700 });
+      }
+      saveCurrent();
+      return;
+    }
     if (buttonId === 'toggle_lang') {
       engine.toggleLocale();
       saveCurrent();
@@ -693,6 +804,7 @@ export function startBatagorGame(
         if (res.action === 'unlocked') {
           saveCurrent();
           platform.playAudio('ui_unlock', 0.9);
+          playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
           platform.vibrate('medium');
           vfx.showToast(
             formatTemplate(s.shopUnlockedToast, { item: s.bladeNames[bladeId] }),
@@ -715,6 +827,7 @@ export function startBatagorGame(
         if (res.action === 'unlocked') {
           saveCurrent();
           platform.playAudio('ui_unlock', 0.9);
+          playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
           platform.vibrate('medium');
           vfx.showToast(
             formatTemplate(s.shopUnlockedToast, { item: s.boardNames[boardId] }),
@@ -798,6 +911,14 @@ export function startBatagorGame(
           vfx.triggerHitStop(ev.count >= 5 ? 0.048 : 0.036);
           vfx.triggerShake(ev.count >= 5 ? 10 : 6, 0.22);
           platform.playAudio('combo_angklung', 0.92);
+          playVoice(
+            ev.tier === 'gaskeun'
+              ? 'voice_gaskeun'
+              : ev.tier === 'raoseun'
+                ? 'voice_raos_pisan'
+                : 'voice_mantap',
+            { cooldownMs: 1400, duckMs: 1000 },
+          );
           platform.vibrate('medium');
           break;
         }
@@ -837,6 +958,7 @@ export function startBatagorGame(
             isBanner: true,
           });
           platform.playAudio('kuah_splash', 0.95);
+          playVoice('voice_raos_pisan', { force: true, duckMs: 1100 });
           platform.vibrate('heavy');
           break;
         }
@@ -886,6 +1008,7 @@ export function startBatagorGame(
             isBanner: true,
           });
           platform.playAudio('cabai_boom', 0.95);
+          playVoice('voice_kade_lada', { force: true, duckMs: 1200 });
           platform.vibrate('heavy');
           break;
         }
@@ -903,6 +1026,7 @@ export function startBatagorGame(
             isBanner: true,
           });
           platform.playAudio('gosong_cough', 0.85);
+          playVoice('voice_aduh_tutung', { cooldownMs: 1600, duckMs: 1400 });
           platform.vibrate('medium');
           break;
         }
@@ -961,6 +1085,9 @@ export function startBatagorGame(
           break;
         }
         case 'stage_intro_complete': {
+          if (!engine.stageIntroExpress) {
+            playVoice('voice_gaskeun', { force: true, duckMs: 900 });
+          }
           platform.vibrate('light');
           break;
         }
@@ -974,6 +1101,7 @@ export function startBatagorGame(
         }
         case 'plating_sauce_pour': {
           platform.playAudio('sauce_pour', 0.86);
+          playVoice('voice_wilujeng_tuang', { force: true, duckMs: 1350 });
           platform.vibrate('light');
           break;
         }
@@ -1017,6 +1145,25 @@ export function startBatagorGame(
           vfx.showToast(s.dailyToastComplete, '#8DF7B7', 2.8);
           break;
         }
+        case 'achievement_unlocked': {
+          vfx.showToast(
+            formatTemplate(s.achievementUnlockedToast, {
+              title: s.achievementTitles[ev.achievementId],
+              coins: ev.coins,
+            }),
+            '#FFE866',
+            3.0,
+          );
+          platform.playAudio('ui_unlock', 0.9);
+          playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
+          void platform.unlockAchievement?.(ev.achievementId);
+          dirty = true;
+          break;
+        }
+        case 'leaderboard_score': {
+          void platform.submitLeaderboardScore?.(ev.leaderboardId, ev.score);
+          break;
+        }
       }
     }
 
@@ -1039,6 +1186,9 @@ export function startBatagorGame(
     'saga_tab_jtm',
     'saga_tab_nsr',
     'saga_tab_bdg_back',
+    'saga_diff_normal',
+    'saga_diff_pedas',
+    'open_daily_challenge',
   ]);
 
   // Pointer listeners (adapter delivers coords already in logical 540×960)
@@ -1332,7 +1482,9 @@ export function startBatagorGame(
   platform.onShow(() => {
     if (destroyed) return;
     lastFrameMs = platform.now();
-    if (ensureDailyMissionsFresh(engine.save)) {
+    const refreshedMissions = ensureDailyMissionsFresh(engine.save);
+    const refreshedChallenge = ensureDailyChallengeFresh(engine.save);
+    if (refreshedMissions || refreshedChallenge) {
       saveCurrent();
     }
     if (!engine.save.muted) {
@@ -1508,6 +1660,14 @@ export function startBatagorGame(
         engine.closeDailyMissions();
         return true;
       }
+      if (engine.screen === 'DAILY_CHALLENGE') {
+        engine.closeDailyChallenge();
+        return true;
+      }
+      if (engine.screen === 'LIGA_JURAGAN') {
+        engine.closeLigaJuragan();
+        return true;
+      }
       if (engine.screen === 'SAGA_MAP') {
         if (engine.sagaSelectedStageId !== null) {
           engine.closeSagaSheet();
@@ -1541,6 +1701,11 @@ export function startBatagorGame(
       }
       if (engine.screen === 'GAME_OVER' && engine.plateShowcaseMode) {
         engine.togglePlateShowcase(false);
+        return true;
+      }
+      if (engine.screen === 'GAME_OVER' && engine.isDailyChallengeRun) {
+        vfx.clearRound();
+        engine.openDailyChallenge('SAGA_MAP');
         return true;
       }
       if (engine.screen === 'GAME_OVER' && engine.mode === 'saga') {

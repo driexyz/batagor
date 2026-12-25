@@ -4,9 +4,13 @@ import { GameEngine } from '../src/game/engine';
 import { generateWave } from '../src/game/physics';
 import {
   BANDUNG_CHAPTERS,
+  BANDUNG_NORMAL_STAGES,
+  BANDUNG_PEDAS_STAGES,
   BANDUNG_STAGES,
+  SAGA_ALL_STAR_VAULTS,
   SAGA_PAPER_LEFT,
   SAGA_PAPER_RIGHT,
+  SAGA_PEDAS_STAR_VAULTS,
   SAGA_PROVINCE_TABS,
   SAGA_REGIONS,
   SAGA_STAR_VAULTS,
@@ -18,11 +22,15 @@ import { SagaDirector } from '../src/game/sagaDirector';
 import { createDefaultSave } from '../src/game/saveStore';
 
 describe('Tur Kuliner Bandung — Saga Catalog & Layout', () => {
-  it('defines 35 valid stages across 7 chapters (105★ max) and 5 Star Vaults', () => {
+  it('defines 70 valid stages (35 Normal + 35 Mode Pedas = 210★ max) and 10 Star Vaults', () => {
     expect(BANDUNG_CHAPTERS).toHaveLength(7);
-    expect(BANDUNG_STAGES).toHaveLength(35);
-    expect(SAGA_REGIONS.bandung.maxStars).toBe(105);
+    expect(BANDUNG_NORMAL_STAGES).toHaveLength(35);
+    expect(BANDUNG_PEDAS_STAGES).toHaveLength(35);
+    expect(BANDUNG_STAGES).toHaveLength(70);
+    expect(SAGA_REGIONS.bandung.maxStars).toBe(210);
     expect(SAGA_STAR_VAULTS.map((v) => v.starsRequired)).toEqual([15, 35, 60, 85, 105]);
+    expect(SAGA_PEDAS_STAR_VAULTS.map((v) => v.starsRequired)).toEqual([125, 145, 165, 185, 210]);
+    expect(SAGA_ALL_STAR_VAULTS).toHaveLength(10);
 
     const seenIds = new Set<number>();
     const archetypes = new Set<string>();
@@ -47,12 +55,26 @@ describe('Tur Kuliner Bandung — Saga Catalog & Layout', () => {
     // All 8 objective archetypes present
     expect(archetypes.size).toBe(8);
 
-    // Deterministic South -> North layout (Stage 1 at bottom, Stage 35 at top)
-    const layout = getSagaMapLayout('bandung');
-    expect(layout.nodes).toHaveLength(35);
-    expect(layout.postcards).toHaveLength(7);
-    expect(layout.vaults).toHaveLength(5);
-    expect(layout.nodes[0].worldY).toBeGreaterThan(layout.nodes[34].worldY);
+    // Deterministic South -> North layout for both Normal & Mode Pedas
+    for (const diff of ['normal', 'pedas'] as const) {
+      const layout = getSagaMapLayout('bandung', diff);
+      expect(layout.nodes).toHaveLength(35);
+      expect(layout.postcards).toHaveLength(7);
+      expect(layout.vaults).toHaveLength(5);
+      expect(layout.nodes[0].worldY).toBeGreaterThan(layout.nodes[34].worldY);
+      for (const node of layout.nodes) {
+        expect(node.x).toBeGreaterThanOrEqual(SAGA_PAPER_LEFT + 36);
+        expect(node.x).toBeLessThanOrEqual(SAGA_PAPER_RIGHT - 36);
+      }
+      for (const pc of layout.postcards) {
+        expect(pc.x).toBeGreaterThanOrEqual(SAGA_PAPER_LEFT + 12);
+        expect(pc.x + pc.w).toBeLessThanOrEqual(SAGA_PAPER_RIGHT - 12);
+      }
+      for (const vault of layout.vaults) {
+        expect(vault.x - 36).toBeGreaterThanOrEqual(SAGA_PAPER_LEFT + 12);
+        expect(vault.x + 36).toBeLessThanOrEqual(SAGA_PAPER_RIGHT - 12);
+      }
+    }
   });
 });
 

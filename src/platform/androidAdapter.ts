@@ -1,4 +1,4 @@
-import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { Share } from '@capacitor/share';
@@ -11,7 +11,10 @@ import {
 import {
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
+  type AchievementId,
   type AudioId,
+  type GpgsStatus,
+  type LeaderboardId,
   type Locale,
   type PlatformAdapter,
   type PlatformCanvas,
@@ -25,6 +28,17 @@ import {
   type TouchPoint,
 } from '../types/contracts';
 
+interface GpgsNativePlugin {
+  getStatus(): Promise<{ supported: boolean; configured: boolean; signedIn: boolean; playerName?: string }>;
+  signIn(): Promise<{ signedIn: boolean; playerName?: string }>;
+  submitScore(opts: { leaderboardId: string; score: number }): Promise<{ ok: boolean }>;
+  unlockAchievement(opts: { achievementId: string }): Promise<{ ok: boolean }>;
+  showLeaderboards(): Promise<{ ok: boolean }>;
+  showAchievements(): Promise<{ ok: boolean }>;
+}
+
+const GpgsNative = registerPlugin<GpgsNativePlugin>('Gpgs');
+
 export interface AndroidAppConfig {
   appId: string;
   appName: string;
@@ -36,6 +50,12 @@ export interface AndroidAppConfig {
     testing: boolean;
     androidAppId: string;
     rewardedAdUnitId: string;
+  };
+  gpgs?: {
+    enabled: boolean;
+    appId: string;
+    leaderboards: Record<LeaderboardId, string>;
+    achievements: Record<AchievementId, string>;
   };
 }
 
@@ -85,6 +105,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
         return 'Koin Gratis Toko';
       case 'saga_continue':
         return 'Lanjut Stage (+15d)';
+      case 'mercy_boost':
+        return 'Boost Semangat (+10d)';
     }
   }
   switch (placement) {
@@ -96,6 +118,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
       return 'Free Shop Coins';
     case 'saga_continue':
       return 'Continue Stage (+15s)';
+    case 'mercy_boost':
+      return 'Mercy Boost (+10s)';
   }
 }
 
@@ -130,9 +154,11 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
   private bgmId: AudioId | null = null;
   private bgmDesired = false;
   private bgmVolume = 0.34;
+  private bgmDuckTimer: ReturnType<typeof setTimeout> | null = null;
   private muted = false;
   private audioUnlocked = false;
   private appActive = true;
+  private gpgsStatus: GpgsStatus = { supported: false, configured: false, signedIn: false };
 
   private cssWidth = LOGICAL_WIDTH;
   private cssHeight = LOGICAL_HEIGHT;
@@ -719,6 +745,10 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
   stopAudio(id: AudioId): void {
     if (id === this.bgmId) {
       this.bgmDesired = false;
+      if (this.bgmDuckTimer !== null) {
+        clearTimeout(this.bgmDuckTimer);
+        this.bgmDuckTimer = null;
+      }
       this.stopBgmBuffer();
       try {
         this.bgmFallbackAudio?.pause();
@@ -732,6 +762,10 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (muted) {
+      if (this.bgmDuckTimer !== null) {
+        clearTimeout(this.bgmDuckTimer);
+        this.bgmDuckTimer = null;
+      }
       this.stopBgmBuffer();
       try {
         this.bgmFallbackAudio?.pause();
@@ -744,6 +778,10 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
   }
 
   pauseAllAudio(): void {
+    if (this.bgmDuckTimer !== null) {
+      clearTimeout(this.bgmDuckTimer);
+      this.bgmDuckTimer = null;
+    }
     this.stopBgmBuffer();
     try {
       this.bgmFallbackAudio?.pause();
@@ -774,6 +812,43 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
         // noop
       });
     }
+  }
+
+  duckBgm(factor = 0.35, durationMs = 1100): void {
+    if (this.muted || !this.bgmDesired || this.adInProgress) return;
+    const safeFactor = clamp(factor, 0.1, 1);
+    const safeMs = Math.max(200, Math.min(4000, durationMs));
+    const target = clamp(this.bgmVolume * safeFactor, 0, 1);
+
+    if (this.audioCtx && this.bgmGain) {
+      try {
+        const now = this.audioCtx.currentTime;
+        this.bgmGain.gain.cancelScheduledValues(now);
+        this.bgmGain.gain.setValueAtTime(this.bgmGain.gain.value, now);
+        this.bgmGain.gain.linearRampToValueAtTime(target, now + 0.07);
+        this.bgmGain.gain.setValueAtTime(target, now + safeMs / 1000);
+        this.bgmGain.gain.linearRampToValueAtTime(this.bgmVolume, now + safeMs / 1000 + 0.22);
+      } catch {
+        this.bgmGain.gain.value = target;
+      }
+    }
+    if (this.bgmFallbackAudio) {
+      this.bgmFallbackAudio.volume = target;
+    }
+    if (this.bgmDuckTimer !== null) {
+      clearTimeout(this.bgmDuckTimer);
+    }
+    this.bgmDuckTimer = setTimeout(() => {
+      this.bgmDuckTimer = null;
+      if (!this.muted && this.bgmDesired && !this.adInProgress) {
+        if (this.bgmFallbackAudio) {
+          this.bgmFallbackAudio.volume = this.bgmVolume;
+        }
+        if (this.bgmGain && !this.audioCtx) {
+          this.bgmGain.gain.value = this.bgmVolume;
+        }
+      }
+    }, safeMs + 260);
   }
 
   vibrate(kind: 'light' | 'medium' | 'heavy'): void {
@@ -1042,6 +1117,61 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
       // Fallback to text/URL share below
     }
     return this.shareScore(payload);
+  }
+
+  async submitLeaderboardScore(leaderboardId: LeaderboardId, score: number): Promise<void> {
+    if (!this.isNative || !this.config.gpgs?.enabled) return;
+    const nativeId = this.config.gpgs.leaderboards[leaderboardId];
+    if (!nativeId || nativeId.startsWith('REPLACE_')) return;
+    try {
+      await GpgsNative.submitScore({ leaderboardId: nativeId, score: Math.max(0, Math.floor(score)) });
+    } catch {
+      // Ignore silently when offline or unconfigured
+    }
+  }
+
+  async unlockAchievement(achievementId: AchievementId): Promise<void> {
+    if (!this.isNative || !this.config.gpgs?.enabled) return;
+    const nativeId = this.config.gpgs.achievements[achievementId];
+    if (!nativeId || nativeId.startsWith('REPLACE_')) return;
+    try {
+      await GpgsNative.unlockAchievement({ achievementId: nativeId });
+    } catch {
+      // Ignore silently when offline or unconfigured
+    }
+  }
+
+  async showLeaderboards(): Promise<boolean> {
+    if (!this.isNative || !this.config.gpgs?.enabled) return false;
+    try {
+      const res = await GpgsNative.showLeaderboards();
+      return Boolean(res?.ok);
+    } catch {
+      return false;
+    }
+  }
+
+  async showAchievements(): Promise<boolean> {
+    if (!this.isNative || !this.config.gpgs?.enabled) return false;
+    try {
+      const res = await GpgsNative.showAchievements();
+      return Boolean(res?.ok);
+    } catch {
+      return false;
+    }
+  }
+
+  getGpgsStatus(): GpgsStatus {
+    return {
+      supported: this.isNative,
+      configured: Boolean(
+        this.config.gpgs?.enabled &&
+          this.config.gpgs.appId &&
+          !this.config.gpgs.appId.startsWith('0000'),
+      ),
+      signedIn: this.gpgsStatus.signedIn,
+      playerName: this.gpgsStatus.playerName,
+    };
   }
 
   reportReady(): void {

@@ -149,6 +149,13 @@ export const ASSET_MANIFEST: AssetManifest = {
     cimol_pop: 'assets/audio/cimol_pop.mp3',
     pare_bitter: 'assets/audio/pare_bitter.mp3',
     gunting_snip: 'assets/audio/gunting_snip.mp3',
+    voice_gaskeun: 'assets/audio/voice_gaskeun.mp3',
+    voice_raos_pisan: 'assets/audio/voice_raos_pisan.mp3',
+    voice_mantap: 'assets/audio/voice_mantap.mp3',
+    voice_kade_lada: 'assets/audio/voice_kade_lada.mp3',
+    voice_aduh_tutung: 'assets/audio/voice_aduh_tutung.mp3',
+    voice_wilujeng_tuang: 'assets/audio/voice_wilujeng_tuang.mp3',
+    voice_hatur_nuhun: 'assets/audio/voice_hatur_nuhun.mp3',
     bgm_gerobak: 'assets/audio/bgm_gerobak.mp3',
   },
 };
