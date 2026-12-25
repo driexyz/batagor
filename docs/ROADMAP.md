@@ -31,7 +31,7 @@ Fokus: memastikan 100% kepatuhan rating **`Everyone 3+`** (tanpa pemotongan hewa
 Fokus: memperkaya variasi visual, mekanik risiko-hadiah, dan pilihan koleksi pemain.
 
 - **Jajanan Bandung Baru**
-  - *Core/Bonus Snacks*: **Cireng** (kenyal renyah + efek membal), **Gehu Jeletot** (pedas bonus koin), **Odading**, **Surabi**, **Cimol Meletus** (mini-split saat diiris).
+  - *Core/Bonus Snacks*: **Cireng** (kenyal renyah + efek membal), **Gehu Jeletot** (pedas bonus koin), **Odading**, **Bala-Bala** (gorengan sayur renyah khas Bandung), **Cimol Meletus** (mini-split saat diiris).
   - *Varian Autentik (Power-Up Terkunci)*: **Batagor Kuah** — mangkok kaldu hangat langka (muncul setelah detik ke-15, tiap ~25 dtk, tidak mengurangi nyawa jika terlewat). Saat diiris: callout **`BATAGOR KUAH!`** (*"Haneut pisan!"* / EN: *"Warm & cozy!"*), cipratan kuah kaldu & seledri, plus **Mode Kuah Hangat (`4.5 dtk`)**:
     - *Classic*: pulihkan **`+1 nyawa`** jika `< 3` (atau bonus **`+10 POIN` & `+5 Koin Kacang`** jika nyawa penuh `3/3`) + *slow-motion* hangat (`0.68×`) + jeda spawn hazard sementara.
     - *Arcade*: ***pause timer* `4.5 dtk`** + *slow-motion* hangat (`0.72×`) + jeda spawn hazard sementara.
