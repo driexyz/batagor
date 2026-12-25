@@ -10,14 +10,14 @@ Latest verified `npm run build:ttmg && npm run audit:ttmg` output:
 
 | Path | Files | Size |
 | --- | :---: | :---: |
-| `(root)` (`game.js` 87.0 KB, `game.json` 38 B, `project.config.json` 83 B) | 3 | `87.1 KB` |
+| `(root)` (`game.js` 99.5 KB, `game.json` 38 B, `project.config.json` 69 B) | 3 | `99.6 KB` |
 | `assets/audio` | 13 | `127.5 KB` |
 | `assets/boards` | 3 | `170.1 KB` |
 | `assets/icons` | 3 | `71.1 KB` |
 | `assets/sprites` | 23 | `149.8 KB` |
-| **TOTAL** | **45** | **`605.5 KB` / `4.00 MB`** |
+| **TOTAL** | **45** | **`618.1 KB` / `4.00 MB`** |
 
-- Headroom: **~3.41 MB free** (`14.8%` of the strict `4.00 MB` TikTok Mini Game cap, well under `1 MB`).
+- Headroom: **~3.40 MB free** (`15.1%` of the strict `4.00 MB` TikTok Mini Game cap, well under `1 MB`).
 - Revisit reward icon validated: `assets/icons/revisit-reward-koin-180.png` (`180×180`, `colorType=6` RGBA, `bitDepth=8`, `45.9 KB`).
 
 ---
@@ -45,7 +45,7 @@ Replace the three placeholder values in `tiktok.config.json` before running rele
 ```
 
 - `clientKey` is copied to `dist/ttmg/project.config.json` (`appid`).
-- `rewardedAdUnitId` is bundled for the three IAA placements: `classic_revive`, `double_coins`, and `shop_free_coins`.
+- `rewardedAdUnitId` is bundled for the three IAA placements: `classic_revive`, `double_coins`, and `shop_free_coins`. While TikTok organization verification is pending, keeping `"REPLACE_WITH_REWARDED_AD_UNIT_ID"` lets the game run safely in DevTool and real-device preview (ad buttons show a graceful localized toast without crashing). Replace it with an Active Placement ID before final TikTok store review.
 - Never put `TIKTOK_CLIENT_SECRET` inside `tiktok.config.json` or `src/` (enforced by `scripts/audit-package.mjs`).
 
 ---
@@ -78,7 +78,7 @@ Run in three stages:
    ```bash
    node scripts/configure-revisit-rewards.mjs --dry-run --status PREVIEW
    ```
-   Verify the final request field names (`scene`, `reward_name`, `reward_amount`, `reward_icon_url`, `status`) match the latest TikTok SG portal documentation.
+   Verify the final request field names (`reward_scene`, `status`, `reward_name`, `reward_amount`, `reward_icon_url`) match the latest TikTok SG portal documentation.
 
 2. **Preview mode for device QA:**
    ```bash
@@ -103,7 +103,7 @@ Run in three stages:
 - [ ] **App Orientation**: Locked to `portrait` (matches `dist/ttmg/game.json`).
 - [ ] **Minimum SDK Version**: Set to **`0.32`** or higher.
 - [ ] **Minimum TikTok App Version**: Set to **`46.0.0`** or higher.
-- [ ] **IAA Rewarded Video**: Enabled, ad unit created, ID copied into `tiktok.config.json` (`rewardedAdUnitId`).
+- [ ] **IAA Rewarded Video**: Required for final store review (once organization verification clears, enable IAA, create an Active Placement ID, and copy it into `tiktok.config.json` as `rewardedAdUnitId`). Preview builds safely keep `REPLACE_WITH_REWARDED_AD_UNIT_ID`.
 - [ ] **Placements Verified**: Test `classic_revive`, `double_coins` (single-claim guard), and `shop_free_coins` (`+100` Koin Kacang).
 - [ ] **Test Users**: Authorized sandbox/test TikTok accounts added for both Android and iOS.
 - [ ] **Privacy / Permissions**: No external PII collected; all progress persists locally via TikTok native storage (`batagor_master_save_v1`).

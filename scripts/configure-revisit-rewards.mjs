@@ -85,6 +85,20 @@ async function requestJson(url, options) {
   return json;
 }
 
+function assertTikTokOk(res, label) {
+  if (
+    res?.error &&
+    typeof res.error === 'object' &&
+    res.error.code &&
+    res.error.code !== 'ok'
+  ) {
+    const code = String(res.error.code);
+    const message = res.error.message ? String(res.error.message) : '';
+    const logId = res.error.log_id ? ` (log_id=${String(res.error.log_id)})` : '';
+    throw new Error(`${label} failed: code=${code} message=${message}${logId}`);
+  }
+}
+
 async function main() {
   const { status, dryRun, checkOnly } = parseArgs(process.argv.slice(2));
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
@@ -96,8 +110,16 @@ async function main() {
       : '';
   const clientKey = envClientKey || cfgClientKey || (dryRun ? 'DRY_RUN_CLIENT_KEY' : '');
   const clientSecret = process.env.TIKTOK_CLIENT_SECRET?.trim() || (dryRun ? 'DRY_RUN_CLIENT_SECRET' : '');
+  const cfgIconUrl =
+    typeof config.revisitReward?.iconUrlPlaceholder === 'string' &&
+    config.revisitReward.iconUrlPlaceholder.startsWith('https://') &&
+    !config.revisitReward.iconUrlPlaceholder.includes('cdn.example.com') &&
+    !config.revisitReward.iconUrlPlaceholder.includes('REPLACE_WITH_')
+      ? config.revisitReward.iconUrlPlaceholder.trim()
+      : '';
   const iconUrl =
     process.env.REWARD_ICON_URL?.trim() ||
+    cfgIconUrl ||
     (dryRun ? config.revisitReward.iconUrlPlaceholder : '');
 
   if (!dryRun) {
@@ -112,12 +134,12 @@ async function main() {
     }
   }
 
-  const upsertPayloads = REWARD_SCENES.map((scene) => ({
-    scene,
+  const upsertPayloads = REWARD_SCENES.map((rewardScene) => ({
+    reward_scene: rewardScene,
+    status,
     reward_name: config.revisitReward.rewardName,
     reward_amount: String(config.revisitReward.rewardAmount),
     reward_icon_url: iconUrl,
-    status,
   }));
 
   if (dryRun) {
@@ -130,7 +152,7 @@ async function main() {
     );
 
     if (!checkOnly) {
-      console.log('2) Upsert requests (verify final field names against TikTok SG portal):');
+      console.log('2) Upsert requests:');
       for (const payload of upsertPayloads) {
         console.log(`   POST ${UPSERT_ENDPOINT}`);
         console.log('   Authorization: Bearer [REDACTED]');
@@ -160,7 +182,11 @@ async function main() {
 
   const accessToken = tokenRes.access_token ?? tokenRes.data?.access_token;
   if (!accessToken || typeof accessToken !== 'string') {
-    throw new Error('OAuth token response did not include access_token.');
+    const errCode = tokenRes.error ? String(tokenRes.error) : 'unknown';
+    const errDesc = tokenRes.error_description ? String(tokenRes.error_description) : '';
+    throw new Error(
+      `OAuth token response did not include access_token (error=${errCode}${errDesc ? `, description=${errDesc}` : ''}).`,
+    );
   }
 
   const authHeaders = {
@@ -170,13 +196,14 @@ async function main() {
 
   if (!checkOnly) {
     for (const payload of upsertPayloads) {
-      console.log(`[revisit-configure] Upserting ${payload.scene} (status=${status})...`);
+      console.log(`[revisit-configure] Upserting ${payload.reward_scene} (status=${status})...`);
       const upsertRes = await requestJson(UPSERT_ENDPOINT, {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify(payload),
       });
-      console.log(`[revisit-configure] Upsert response (${payload.scene}):`, JSON.stringify(upsertRes));
+      assertTikTokOk(upsertRes, `Upsert ${payload.reward_scene}`);
+      console.log(`[revisit-configure] Upsert response (${payload.reward_scene}):`, JSON.stringify(upsertRes));
     }
   }
 
@@ -185,6 +212,7 @@ async function main() {
     method: 'GET',
     headers: { Authorization: `Bearer ${accessToken}` },
   });
+  assertTikTokOk(listRes, 'List reward configs');
   console.log('[revisit-configure] Current configs:', JSON.stringify(listRes, null, 2));
 }
 
