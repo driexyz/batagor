@@ -76,6 +76,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
         return 'Koin 2x Lipat';
       case 'shop_free_coins':
         return 'Koin Gratis Toko';
+      case 'saga_continue':
+        return 'Lanjut Stage (+15d)';
     }
   }
   switch (placement) {
@@ -85,6 +87,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
       return '2x Run Coins';
     case 'shop_free_coins':
       return 'Free Shop Coins';
+    case 'saga_continue':
+      return 'Continue Stage (+15s)';
   }
 }
 
@@ -733,6 +737,61 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
     this.showToast(message);
     console.info('[WebMock] shareScore', payload);
     return { ok: true, simulated: true, message };
+  }
+
+  async shareImage(canvas: PlatformCanvas, payload: SharePayload): Promise<ShareResult> {
+    this.qaState.lastShare = payload;
+    try {
+      const htmlCanvas = canvas as unknown as HTMLCanvasElement;
+      if (typeof htmlCanvas?.toBlob === 'function') {
+        const blob = await new Promise<Blob | null>((resolve) =>
+          htmlCanvas.toBlob((b) => resolve(b), 'image/png'),
+        );
+        if (blob) {
+          if (
+            typeof File !== 'undefined' &&
+            typeof navigator !== 'undefined' &&
+            typeof navigator.canShare === 'function' &&
+            typeof navigator.share === 'function'
+          ) {
+            const file = new File([blob], 'batagor-share-card.png', { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                files: [file],
+                title: payload.title,
+                text: payload.title,
+              });
+              return { ok: true };
+            }
+          }
+          // Desktop / non-file-share fallback: download PNG + toast
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = 'batagor-share-card.png';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+          try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+              await navigator.clipboard.writeText(payload.title);
+            }
+          } catch {
+            // Clipboard optional
+          }
+          const msg =
+            this.localeHint === 'id'
+              ? 'Kartu pamer disimpan (PNG)!'
+              : 'Share card saved (PNG)!';
+          this.showToast(msg);
+          return { ok: true, simulated: true, message: msg };
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+    return this.shareScore(payload);
   }
 
   reportReady(): void {

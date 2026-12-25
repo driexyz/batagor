@@ -97,7 +97,7 @@ describe('Koin Kacang earnings and persistence', () => {
       'en',
     );
 
-    expect(sanitized).toEqual({
+    expect(sanitized).toMatchObject({
       version: SAVE_VERSION,
       coins: 0,
       bestClassic: 0,
@@ -110,7 +110,47 @@ describe('Koin Kacang earnings and persistence', () => {
       muted: true,
       revisitClaims: { ADD_TO_DESKTOP: 1700000000000 },
       totalSliced: 0,
+      saga: {
+        activeRegion: 'bandung',
+        regions: {
+          bandung: {
+            highestUnlocked: 1,
+            stars: {},
+            claimedVaults: [],
+            claimedBossChests: [],
+          },
+        },
+      },
     });
+    expect(sanitized.dailyMissions.missions).toHaveLength(3);
+
+    // Lossless v1 -> v2 migration preserves coins, scores, unlocked gear, and locale
+    const migrated = loadSave(
+      () =>
+        JSON.stringify({
+          version: 1,
+          coins: 840,
+          bestClassic: 120,
+          bestArcade: 155,
+          unlockedBlades: ['pisau_dapur', 'gunting_gerobak'],
+          equippedBlade: 'gunting_gerobak',
+          unlockedBoards: ['gerobak_klasik', 'braga_night'],
+          equippedBoard: 'braga_night',
+          locale: 'id',
+          muted: false,
+          revisitClaims: {},
+          totalSliced: 612,
+        }),
+      'en',
+      '2026-12-25',
+    );
+    expect(migrated.version).toBe(2);
+    expect(migrated.coins).toBe(840);
+    expect(migrated.bestClassic).toBe(120);
+    expect(migrated.equippedBlade).toBe('gunting_gerobak');
+    expect(migrated.equippedBoard).toBe('braga_night');
+    expect(migrated.saga.regions.bandung.highestUnlocked).toBe(1);
+    expect(migrated.dailyMissions.dateKey).toBe('2026-12-25');
 
     // Save key remains stable
     const storage = createMemoryStorage();

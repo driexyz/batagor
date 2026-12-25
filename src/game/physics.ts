@@ -1,8 +1,10 @@
 import {
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
+  type ComedyEntityId,
   type EntityId,
   type GameMode,
+  type SliceableEntityId,
 } from '../types/contracts';
 import { COMEDY_ENTITY_IDS, CORE_SNACK_IDS, getEntityDef } from './catalog';
 
@@ -132,12 +134,65 @@ function makeLaunchItem(
   };
 }
 
+export interface WaveSpawnProfile {
+  allowedSnacks: readonly SliceableEntityId[];
+  targetWeights?: Partial<Record<SliceableEntityId, number>>;
+  allowedSpecials: readonly ('jeruk_limau' | 'batagor_emas' | 'batagor_kuah')[];
+  specialChance?: number;
+  goldenChance?: number;
+  allowedHazards: readonly ('cabai_bomb' | 'batagor_gosong' | 'pare_pahit')[];
+  hazardChance?: number;
+  maxHazards?: number;
+  allowedComedy: readonly ComedyEntityId[];
+  comedyChance?: number;
+  tightClusterChance?: number;
+  minSnacks?: number;
+  maxSnacks?: number;
+  speedMultiplier?: number;
+  sideCannonChance?: number;
+}
+
+function pickWeightedSnack(
+  pool: readonly SliceableEntityId[],
+  rng: () => number,
+  weights?: Partial<Record<SliceableEntityId, number>>,
+): SliceableEntityId {
+  const safePool = pool.length > 0 ? pool : CORE_SNACK_IDS;
+  if (!weights) {
+    return pickRandom(safePool, rng);
+  }
+  let targetTotal = 0;
+  const targets: Array<{ id: SliceableEntityId; w: number }> = [];
+  for (let i = 0; i < safePool.length; i += 1) {
+    const id = safePool[i];
+    const w = weights[id];
+    if (typeof w === 'number' && w > 0) {
+      targetTotal += w;
+      targets.push({ id, w });
+    }
+  }
+  if (targets.length === 0 || targetTotal <= 0) {
+    return pickRandom(safePool, rng);
+  }
+  const capped = Math.min(0.75, targetTotal);
+  if (rng() < capped) {
+    let pick = rng() * targetTotal;
+    for (let i = 0; i < targets.length; i += 1) {
+      pick -= targets[i].w;
+      if (pick <= 0) return targets[i].id;
+    }
+    return targets[targets.length - 1].id;
+  }
+  return pickRandom(safePool, rng);
+}
+
 export function generateWave(
   mode: GameMode,
   elapsedSec: number,
   isFrenzy: boolean,
   rng: () => number,
   suppressHazards: boolean = isFrenzy,
+  profile?: WaveSpawnProfile,
 ): WaveSpawnItem[] {
   const items: WaveSpawnItem[] = [];
   const difficulty = clamp(elapsedSec / (mode === 'arcade' ? 50 : 75), 0, 1);
@@ -145,7 +200,14 @@ export function generateWave(
   // Determine how many core snacks in this wave
   let snackCount = 2;
   const countRoll = rng();
-  if (isFrenzy) {
+  if (profile && (profile.minSnacks !== undefined || profile.maxSnacks !== undefined)) {
+    const lo = Math.max(1, profile.minSnacks ?? 2);
+    const hi = Math.max(lo, profile.maxSnacks ?? 4);
+    snackCount = isFrenzy
+      ? hi
+      : lo + Math.floor(countRoll * (hi - lo + 1));
+    snackCount = Math.min(hi, Math.max(lo, snackCount));
+  } else if (isFrenzy) {
     snackCount = countRoll < 0.45 ? 4 : 3;
   } else if (mode === 'arcade') {
     if (countRoll < 0.35 + difficulty * 0.35) snackCount = 4;
@@ -166,7 +228,9 @@ export function generateWave(
   // Spread core snacks nicely across portrait width
   const laneWidth = (PLAY_MAX_X - PLAY_MIN_X) / Math.max(1, snackCount);
   const baseDelay = isFrenzy ? 0.06 : 0.11;
-  const tightCluster = rng() < (isFrenzy ? 0.55 : 0.25);
+  const clusterChance = profile?.tightClusterChance ?? (isFrenzy ? 0.55 : 0.25);
+  const tightCluster = rng() < clusterChance;
+  const snackPool = profile ? profile.allowedSnacks : CORE_SNACK_IDS;
 
   for (let i = 0; i < snackCount; i += 1) {
     const laneCenter = PLAY_MIN_X + laneWidth * (i + 0.5);
@@ -188,16 +252,32 @@ export function generateWave(
         );
     const apexY = APEX_MIN_Y + 18 + rng() * (APEX_MAX_Y - APEX_MIN_Y - 38);
     const delay = tightCluster ? i * 0.05 : i * (baseDelay + rng() * 0.08);
-    const entityId = pickRandom(CORE_SNACK_IDS, rng);
+    const entityId = profile
+      ? pickWeightedSnack(snackPool, rng, profile.targetWeights)
+      : pickRandom(CORE_SNACK_IDS, rng);
     items.push(makeLaunchItem(entityId, startX, apexTargetX, apexY, delay, rng));
   }
 
-  // Special spawn chance (Jeruk Limau or Batagor Emas)
-  const allowSpecials = elapsedSec > (mode === 'arcade' ? 3 : 6);
+  // Special spawn chance (Jeruk Limau or Batagor Emas; Batagor Kuah handled by engine cooldown)
+  const genericSpecialPool: Array<'jeruk_limau' | 'batagor_emas'> = profile
+    ? profile.allowedSpecials.filter(
+        (id): id is 'jeruk_limau' | 'batagor_emas' => id === 'jeruk_limau' || id === 'batagor_emas',
+      )
+    : ['jeruk_limau', 'batagor_emas'];
+  const allowSpecials =
+    genericSpecialPool.length > 0 &&
+    elapsedSec > (profile && (profile.goldenChance ?? 0) >= 0.7 ? 1 : mode === 'arcade' ? 3 : 6);
   if (allowSpecials && !isFrenzy) {
     const specialRoll = rng();
-    if (specialRoll < (mode === 'arcade' ? 0.16 : 0.11)) {
-      const specialId: EntityId = rng() < 0.56 ? 'jeruk_limau' : 'batagor_emas';
+    const chance = profile?.specialChance ?? (mode === 'arcade' ? 0.16 : 0.11);
+    if (specialRoll < chance) {
+      let specialId: EntityId;
+      if (genericSpecialPool.length === 1) {
+        specialId = genericSpecialPool[0];
+      } else {
+        const goldProb = profile?.goldenChance ?? 0.44;
+        specialId = rng() < goldProb ? 'batagor_emas' : 'jeruk_limau';
+      }
       const startX = 120 + rng() * (LOGICAL_WIDTH - 240);
       const apexX = 150 + rng() * (LOGICAL_WIDTH - 300);
       const apexY = specialId === 'batagor_emas' ? 235 + rng() * 75 : 210 + rng() * 115;
@@ -208,19 +288,37 @@ export function generateWave(
   }
 
   // Hazards: clean horizontal spacing, never right on top of a core snack
-  const allowHazards = !suppressHazards && elapsedSec > (mode === 'arcade' ? 4 : 5);
+  const hazardPool = profile ? profile.allowedHazards : (['cabai_bomb', 'batagor_gosong', 'pare_pahit'] as const);
+  const allowHazards =
+    !suppressHazards &&
+    hazardPool.length > 0 &&
+    (profile?.hazardChance === undefined || profile.hazardChance > 0) &&
+    elapsedSec > (mode === 'arcade' ? 4 : profile ? 2.5 : 5);
   if (allowHazards) {
-    const maxHazards =
-      difficulty > 0.55 && rng() < 0.32 ? 2 : rng() < 0.42 + difficulty * 0.3 ? 1 : 0;
+    let maxHazards = 0;
+    if (profile) {
+      const cap = Math.max(0, profile.maxHazards ?? 1);
+      const hc = profile.hazardChance ?? 0.35;
+      if (cap >= 2 && rng() < hc * 0.45) maxHazards = 2;
+      else if (cap >= 1 && rng() < hc) maxHazards = 1;
+    } else {
+      maxHazards =
+        difficulty > 0.55 && rng() < 0.32 ? 2 : rng() < 0.42 + difficulty * 0.3 ? 1 : 0;
+    }
 
     for (let h = 0; h < maxHazards; h += 1) {
-      const hazardRoll = rng();
-      const hazardId: EntityId =
-        hazardRoll < 0.42
-          ? 'cabai_bomb'
-          : hazardRoll < 0.74
-            ? 'batagor_gosong'
-            : 'pare_pahit';
+      let hazardId: EntityId;
+      if (profile) {
+        hazardId = pickRandom(hazardPool, rng);
+      } else {
+        const hazardRoll = rng();
+        hazardId =
+          hazardRoll < 0.42
+            ? 'cabai_bomb'
+            : hazardRoll < 0.74
+              ? 'batagor_gosong'
+              : 'pare_pahit';
+      }
       const hazardRadius = getEntityDef(hazardId).radius;
       const requiredSep = Math.max(MIN_HAZARD_SEPARATION, hazardRadius * 2 + 4);
 
@@ -252,9 +350,15 @@ export function generateWave(
   }
 
   // Rare comedy prank cameo (non-fatal -3 pt distractor, never during Frenzy / Kuah Hangat or opening seconds)
-  const allowComedy = !suppressHazards && elapsedSec > (mode === 'arcade' ? 5 : 6);
-  if (allowComedy && rng() < (mode === 'arcade' ? 0.24 : 0.20)) {
-    const comedyId = pickRandom(COMEDY_ENTITY_IDS, rng);
+  const comedyPool = profile ? profile.allowedComedy : COMEDY_ENTITY_IDS;
+  const comedyChance = profile ? (profile.comedyChance ?? 0) : (mode === 'arcade' ? 0.24 : 0.20);
+  const allowComedy =
+    !suppressHazards &&
+    comedyPool.length > 0 &&
+    comedyChance > 0 &&
+    elapsedSec > (mode === 'arcade' ? 5 : profile ? 3 : 6);
+  if (allowComedy && rng() < comedyChance) {
+    const comedyId = pickRandom(comedyPool, rng);
     const requiredSep = MIN_HAZARD_SEPARATION;
     let chosen: WaveSpawnItem | null = null;
     for (let attempt = 0; attempt < 24; attempt += 1) {
@@ -316,7 +420,10 @@ export function createBatagorKuahSpawn(rng: () => number): WaveSpawnItem {
   return makeLaunchItem('batagor_kuah', startX, apexX, apexY, 0.05, rng);
 }
 
-export function generateFrenzySideBurst(rng: () => number): WaveSpawnItem[] {
+export function generateFrenzySideBurst(
+  rng: () => number,
+  allowedSnacks?: readonly SliceableEntityId[],
+): WaveSpawnItem[] {
   const fromLeft = rng() < 0.5;
   const startX = fromLeft ? -36 : LOGICAL_WIDTH + 36;
   const startY = 470 + rng() * 140;
@@ -329,10 +436,12 @@ export function generateFrenzySideBurst(rng: () => number): WaveSpawnItem[] {
   const vy = -GRAVITY * tApex;
   const vx = (targetApexX - startX) / tApex;
 
+  const snackPool =
+    allowedSnacks && allowedSnacks.length > 0 ? allowedSnacks : CORE_SNACK_IDS;
   const count = rng() < 0.55 ? 2 : 3;
   const burst: WaveSpawnItem[] = [];
   for (let i = 0; i < count; i += 1) {
-    const entityId = pickRandom(CORE_SNACK_IDS, rng);
+    const entityId = pickRandom(snackPool, rng);
     const spinMag = 2.2 + rng() * 2.5;
     burst.push({
       entityId,

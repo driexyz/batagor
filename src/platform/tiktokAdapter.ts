@@ -752,6 +752,63 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
     });
   }
 
+  shareImage(canvas: PlatformCanvas, payload: SharePayload): Promise<ShareResult> {
+    const nativeCanvas = canvas as {
+      toTempFilePath?: (opts: {
+        fileType?: string;
+        quality?: number;
+        success?: (res: { tempFilePath?: string }) => void;
+        fail?: () => void;
+      }) => void;
+    };
+    if (
+      typeof nativeCanvas.toTempFilePath !== 'function' ||
+      !this.canIUse('shareAppMessage') ||
+      typeof this.api.shareAppMessage !== 'function'
+    ) {
+      return this.shareScore(payload);
+    }
+
+    return new Promise<ShareResult>((resolve) => {
+      let settled = false;
+      const finish = (result: ShareResult): void => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+      try {
+        nativeCanvas.toTempFilePath?.({
+          fileType: 'png',
+          quality: 0.9,
+          success: (res) => {
+            const imageUrl = res?.tempFilePath;
+            if (!imageUrl) {
+              void this.shareScore(payload).then(finish);
+              return;
+            }
+            try {
+              const shareParams = {
+                title: payload.title,
+                query: payload.query,
+                imageUrl,
+                success: () => finish({ ok: true }),
+                fail: () => finish({ ok: false, message: 'Share cancelled.' }),
+              };
+              this.api.shareAppMessage(shareParams as Parameters<typeof this.api.shareAppMessage>[0]);
+            } catch {
+              void this.shareScore(payload).then(finish);
+            }
+          },
+          fail: () => {
+            void this.shareScore(payload).then(finish);
+          },
+        });
+      } catch {
+        void this.shareScore(payload).then(finish);
+      }
+    });
+  }
+
   reportReady(): void {
     if (this.readyReported) return;
     if (!this.canIUse('reportScene') || typeof this.api.reportScene !== 'function') {

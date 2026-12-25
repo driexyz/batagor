@@ -1,4 +1,12 @@
-import type { BladeId, BoardId, ComedyEntityId, Locale } from '../types/contracts';
+import type {
+  BladeId,
+  BoardId,
+  ComedyEntityId,
+  DailyMissionKind,
+  Locale,
+  SliceableEntityId,
+} from '../types/contracts';
+import type { SagaArchetype, SagaHazardId } from './sagaCatalog';
 
 export interface TranslationBundle {
   localeCode: string;
@@ -9,6 +17,9 @@ export interface TranslationBundle {
   modeClassicDesc: string;
   modeArcade: string;
   modeArcadeDesc: string;
+  modeSaga: string;
+  modeSagaDesc: string;
+  dailyMissionsButton: string;
   bestLabel: string;
   shopButton: string;
   coinUnit: string;
@@ -49,6 +60,9 @@ export interface TranslationBundle {
   doubleCoinsShort: string;
   doubleCoinsClaimed: string;
   shareButton: string;
+  shareCardButton: string;
+  shareCardSavedToast: string;
+  shareCardCrownTag: string;
   playAgainButton: string;
   rankLabel: string;
   rankPemula: string;
@@ -102,6 +116,8 @@ export interface TranslationBundle {
   bladeTaglines: Record<BladeId, string>;
   boardNames: Record<BoardId, string>;
   boardTaglines: Record<BoardId, string>;
+  snackNames: Record<SliceableEntityId, string>;
+  hazardNames: Record<SagaHazardId, string>;
   landmarkTitles: Record<BoardId, string>;
   landmarkFacts: Record<BoardId, string>;
   serveHeadline: string;
@@ -125,6 +141,57 @@ export interface TranslationBundle {
   watchHazardsHint: string;
   sliceToPlayHint: string;
   pausedHint: string;
+  // v1.5.0 Tur Kuliner Bandung (Saga Map)
+  sagaMapTitle: string;
+  sagaChapterPrefix: string;
+  sagaContinueStage: string;
+  sagaLockedToast: string;
+  sagaBossBadge: string;
+  sagaActivePin: string;
+  sagaSheetStart: string;
+  sagaSheetOrderHeader: string;
+  sagaSheetHazardWarn: string;
+  sagaSheetSafeHint: string;
+  sagaSheetBladeLabel: string;
+  sagaSheetChangeBlade: string;
+  sagaStageLabel: string;
+  sagaArchetypeNames: Record<SagaArchetype, string>;
+  sagaGoalScore: string;
+  sagaGoalSnacks: string;
+  sagaGoalCombos: string;
+  sagaGoalPlate: string;
+  sagaGoalGold: string;
+  sagaGoalClean: string;
+  sagaGoalBoss: string;
+  sagaBossPhase1: string;
+  sagaBossPhase2: string;
+  sagaBossPhase3: string;
+  sagaVaultReady: string;
+  sagaVaultClaimed: string;
+  sagaVaultNeedStars: string;
+  sagaVaultClaimToast: string;
+  sagaBossChestToast: string;
+  sagaStageNext: string;
+  sagaStageRetry: string;
+  sagaMapButton: string;
+  sagaVictoryTitle: string;
+  sagaFailTitle: string;
+  sagaFailSub: string;
+  sagaNearMissTitle: string;
+  sagaNearMissSubTime: string;
+  sagaNearMissSubStrike: string;
+  sagaNearMissBtn: string;
+  sagaShareTemplate: string;
+  // v1.5.0 Daily Missions
+  dailyTitle: string;
+  dailySubtitle: string;
+  dailyClaim: string;
+  dailyClaimed: string;
+  dailyBonusTitle: string;
+  dailyBonusSub: string;
+  dailyToastComplete: string;
+  dailyToastClaimed: string;
+  dailyMissionTemplates: Record<DailyMissionKind, string>;
 }
 
 const EN_BUNDLE: TranslationBundle = {
@@ -136,6 +203,9 @@ const EN_BUNDLE: TranslationBundle = {
   modeClassicDesc: '3 Lives • Dodge Cabai',
   modeArcade: 'ARCADE RUSH',
   modeArcadeDesc: '60s • Non-Stop Slices',
+  modeSaga: 'BANDUNG TOUR',
+  modeSagaDesc: '35 Stages • 7 Landmarks',
+  dailyMissionsButton: 'MISSIONS',
   bestLabel: 'BEST',
   shopButton: 'WARUNG SHOP',
   coinUnit: 'Koin',
@@ -176,6 +246,9 @@ const EN_BUNDLE: TranslationBundle = {
   doubleCoinsShort: '2× AD',
   doubleCoinsClaimed: '2× CLAIMED',
   shareButton: 'SHARE',
+  shareCardButton: 'FLEX CARD',
+  shareCardSavedToast: 'Share card saved!',
+  shareCardCrownTag: '105★ BANDUNG MASTER',
   playAgainButton: 'PLAY AGAIN',
   rankLabel: 'RANK',
   rankPemula: 'Pemula',
@@ -271,6 +344,26 @@ const EN_BUNDLE: TranslationBundle = {
     pasupati: 'Cable-Stayed Night Sky',
     lembang: 'Misty Pine Highlands',
   },
+  snackNames: {
+    batagor_tahu: 'Batagor Tahu',
+    siomay_goreng: 'Fried Siomay',
+    pangsit_goreng: 'Fried Wonton',
+    telur_batagor: 'Egg Batagor',
+    kentang_goreng: 'Fried Potato',
+    jeruk_limau: 'Calamansi Lime',
+    batagor_emas: 'Golden Batagor',
+    cireng: 'Cireng',
+    gehu_jeletot: 'Gehu Jeletot',
+    odading: 'Odading',
+    bala_bala: 'Bala-Bala',
+    cimol_meletus: 'Popping Cimol',
+    batagor_kuah: 'Hot Broth',
+  },
+  hazardNames: {
+    cabai_bomb: 'Cabai Bomb',
+    batagor_gosong: 'Burnt Batagor',
+    pare_pahit: 'Bitter Pare',
+  },
   landmarkTitles: {
     gerobak_klasik: 'CIBADAK STREET FOOD',
     braga_night: 'JALAN BRAGA',
@@ -310,6 +403,73 @@ const EN_BUNDLE: TranslationBundle = {
   watchHazardsHint: 'Avoid Cabai & Gosong!',
   sliceToPlayHint: 'Tap or Slice a Mode!',
   pausedHint: 'Gerobak is on standby',
+  sagaMapTitle: 'BANDUNG TOUR',
+  sagaChapterPrefix: 'CH.',
+  sagaContinueStage: 'PLAY STAGE {n}',
+  sagaLockedToast: 'Clear Stage {n} first!',
+  sagaBossBadge: 'BOSS',
+  sagaActivePin: 'PLAY!',
+  sagaSheetStart: "LET'S SLICE!",
+  sagaSheetOrderHeader: 'CUSTOMER ORDER',
+  sagaSheetHazardWarn: 'Watch: {items}',
+  sagaSheetSafeHint: 'Safe Stage · No Hazards!',
+  sagaSheetBladeLabel: 'Blade:',
+  sagaSheetChangeBlade: 'Switch ›',
+  sagaStageLabel: 'STAGE {code}',
+  sagaArchetypeNames: {
+    order_target: 'Customer Order',
+    score_rush: 'Score Rush',
+    zero_hazard: 'Zero Hazard',
+    combo_feast: 'Combo Feast',
+    plate_mountain: 'Big Platter',
+    golden_harvest: 'Golden Rain',
+    clean_plate: 'Clean Cart',
+    tour_boss: 'Tour Group Boss',
+  },
+  sagaGoalScore: 'Score {n} pts',
+  sagaGoalSnacks: 'Slice {n} snacks (max {h} hits)',
+  sagaGoalCombos: 'Land {n} combos (3+)',
+  sagaGoalPlate: 'Stack {n} pieces',
+  sagaGoalGold: 'Bonus coins! Score {n}+',
+  sagaGoalClean: 'Score {n}+ (max {c} props)',
+  sagaGoalBoss: '3-Phase Rush!',
+  sagaBossPhase1: 'PHASE 1/3 · ORDER',
+  sagaBossPhase2: 'PHASE 2/3 · FRENZY!',
+  sagaBossPhase3: 'FINAL SPRINT!',
+  sagaVaultReady: 'CLAIM +{c}',
+  sagaVaultClaimed: 'CLAIMED',
+  sagaVaultNeedStars: 'Need {n}★',
+  sagaVaultClaimToast: 'Star Vault: +{coins} Koin!',
+  sagaBossChestToast: 'Boss Chest: +{coins} Koin!',
+  sagaStageNext: 'NEXT STAGE ▶',
+  sagaStageRetry: 'RETRY STAGE',
+  sagaMapButton: 'TOUR MAP',
+  sagaVictoryTitle: 'STAGE CLEAR!',
+  sagaFailTitle: 'SO CLOSE!',
+  sagaFailSub: 'Give it another slice!',
+  sagaNearMissTitle: 'ALMOST THERE!',
+  sagaNearMissSubTime: '{pct}% done! Add +15s?',
+  sagaNearMissSubStrike: '{pct}% done! +1 extra chance?',
+  sagaNearMissBtn: 'CONTINUE (AD)',
+  sagaShareTemplate: 'I cleared Stage {stage} ({stars}★) in Batagor Master!',
+  dailyTitle: 'DAILY MISSIONS',
+  dailySubtitle: 'Refreshes every day',
+  dailyClaim: 'CLAIM',
+  dailyClaimed: 'DONE',
+  dailyBonusTitle: 'ALL 3 BONUS',
+  dailyBonusSub: 'Complete all missions today',
+  dailyToastComplete: 'Mission done! Claim in Missions',
+  dailyToastClaimed: '+{coins} Koin Kacang!',
+  dailyMissionTemplates: {
+    slice_any: 'Slice {n} snacks',
+    slice_snack: 'Slice {n} {item}',
+    combos: 'Land {n} combos (3+)',
+    play_saga: 'Play {n} Bandung Tour stages',
+    plate_mountain: 'Stack {n} pieces in 1 run',
+    slice_golden: 'Hit Batagor Emas {n}×',
+    clean_run: 'Clean run (12+ slices, 0 hazard)',
+    earn_coins: 'Earn {n} Koin Kacang',
+  },
 };
 
 const ID_BUNDLE: TranslationBundle = {
@@ -321,6 +481,9 @@ const ID_BUNDLE: TranslationBundle = {
   modeClassicDesc: '3 Nyawa • Hindari Cabai',
   modeArcade: 'SERBU WAKTU',
   modeArcadeDesc: '60d • Iris Tanpa Henti',
+  modeSaga: 'TUR BANDUNG',
+  modeSagaDesc: '35 Stage • 7 Landmark',
+  dailyMissionsButton: 'MISI HARIAN',
   bestLabel: 'REKOR',
   shopButton: 'TOKO WARUNG',
   coinUnit: 'Koin',
@@ -361,6 +524,9 @@ const ID_BUNDLE: TranslationBundle = {
   doubleCoinsShort: '2× IKLAN',
   doubleCoinsClaimed: '2× DIKLAIM',
   shareButton: 'BAGIKAN',
+  shareCardButton: 'KARTU PAMER',
+  shareCardSavedToast: 'Kartu pamer disimpan!',
+  shareCardCrownTag: 'MASTER BANDUNG 105★',
   playAgainButton: 'MAIN LAGI',
   rankLabel: 'GELAR',
   rankPemula: 'Pemula',
@@ -456,6 +622,26 @@ const ID_BUNDLE: TranslationBundle = {
     pasupati: 'Jembatan Kabel Malam',
     lembang: 'Hawa Sejuk Pegunungan',
   },
+  snackNames: {
+    batagor_tahu: 'Batagor Tahu',
+    siomay_goreng: 'Siomay Goreng',
+    pangsit_goreng: 'Pangsit Goreng',
+    telur_batagor: 'Telur Batagor',
+    kentang_goreng: 'Kentang Goreng',
+    jeruk_limau: 'Jeruk Limau',
+    batagor_emas: 'Batagor Emas',
+    cireng: 'Cireng',
+    gehu_jeletot: 'Gehu Jeletot',
+    odading: 'Odading',
+    bala_bala: 'Bala-Bala',
+    cimol_meletus: 'Cimol Meletus',
+    batagor_kuah: 'Batagor Kuah',
+  },
+  hazardNames: {
+    cabai_bomb: 'Bom Cabai',
+    batagor_gosong: 'Batagor Tutung',
+    pare_pahit: 'Pare Pahit',
+  },
   landmarkTitles: {
     gerobak_klasik: 'KULINER CIBADAK',
     braga_night: 'JALAN BRAGA',
@@ -495,6 +681,73 @@ const ID_BUNDLE: TranslationBundle = {
   watchHazardsHint: 'Hindari Cabai & Gosong!',
   sliceToPlayHint: 'Ketuk atau Iris Mode!',
   pausedHint: 'Gerobak lagi istirahat',
+  sagaMapTitle: 'TUR BANDUNG',
+  sagaChapterPrefix: 'BAB',
+  sagaContinueStage: 'LANJUT STAGE {n}',
+  sagaLockedToast: 'Selesaikan Stage {n} dulu, Mang!',
+  sagaBossBadge: 'BOSS',
+  sagaActivePin: 'MAIN!',
+  sagaSheetStart: 'GASKEUN, MANG!',
+  sagaSheetOrderHeader: 'PESANAN PELANGGAN',
+  sagaSheetHazardWarn: 'Awas: {items}',
+  sagaSheetSafeHint: 'Stage Aman · Tanpa Hazard!',
+  sagaSheetBladeLabel: 'Pisau:',
+  sagaSheetChangeBlade: 'Ganti ›',
+  sagaStageLabel: 'STAGE {code}',
+  sagaArchetypeNames: {
+    order_target: 'Pesanan Pelanggan',
+    score_rush: 'Kejar Omzet',
+    zero_hazard: 'Anti-Tutung',
+    combo_feast: 'Pesta Kombo',
+    plate_mountain: 'Porsi Juragan',
+    golden_harvest: 'Hujan Emas',
+    clean_plate: 'Gerobak Bersih',
+    tour_boss: 'Rombongan Wisatawan',
+  },
+  sagaGoalScore: 'Capai {n} poin',
+  sagaGoalSnacks: 'Iris {n} snack (maks {h} salah)',
+  sagaGoalCombos: 'Cetak {n} kombo (3+)',
+  sagaGoalPlate: 'Tumpuk {n} potong',
+  sagaGoalGold: 'Bonus koin! Skor {n}+',
+  sagaGoalClean: 'Skor {n}+ (maks {c} barang nyasar)',
+  sagaGoalBoss: 'Serbuan 3 Fase!',
+  sagaBossPhase1: 'FASE 1/3 · PESANAN',
+  sagaBossPhase2: 'FASE 2/3 · FRENZY!',
+  sagaBossPhase3: 'SPRINT TERAKHIR!',
+  sagaVaultReady: 'KLAIM +{c}',
+  sagaVaultClaimed: 'DIKLAIM',
+  sagaVaultNeedStars: 'Perlu {n}★',
+  sagaVaultClaimToast: 'Peti Bintang: +{coins} Koin!',
+  sagaBossChestToast: 'Peti Boss: +{coins} Koin!',
+  sagaStageNext: 'STAGE BERIKUTNYA ▶',
+  sagaStageRetry: 'ULANGI STAGE',
+  sagaMapButton: 'PETA TUR',
+  sagaVictoryTitle: 'PESANAN BERES!',
+  sagaFailTitle: 'NYARIS BERHASIL!',
+  sagaFailSub: 'Coba iris sekali lagi, Mang!',
+  sagaNearMissTitle: 'NYARIS BERHASIL!',
+  sagaNearMissSubTime: 'Progres {pct}%! Tambah +15 dtk?',
+  sagaNearMissSubStrike: 'Progres {pct}%! +1 Kesempatan lagi?',
+  sagaNearMissBtn: 'LANJUTKAN (IKLAN)',
+  sagaShareTemplate: 'Aku lulus Stage {stage} ({stars}★) di Batagor Master!',
+  dailyTitle: 'MISI HARIAN',
+  dailySubtitle: 'Berubah setiap hari',
+  dailyClaim: 'KLAIM',
+  dailyClaimed: 'SELESAI',
+  dailyBonusTitle: 'BONUS 3/3 MISI',
+  dailyBonusSub: 'Selesaikan semua misi hari ini',
+  dailyToastComplete: 'Misi selesai! Klaim di Misi Harian',
+  dailyToastClaimed: '+{coins} Koin Kacang!',
+  dailyMissionTemplates: {
+    slice_any: 'Iris {n} jajanan',
+    slice_snack: 'Iris {n} {item}',
+    combos: 'Cetak {n} kombo (3+)',
+    play_saga: 'Main {n} stage Tur Bandung',
+    plate_mountain: 'Tumpuk {n} potong dalam 1 run',
+    slice_golden: 'Iris Batagor Emas {n}×',
+    clean_run: 'Run bersih (12+ iris, 0 hazard)',
+    earn_coins: 'Kumpulkan {n} Koin Kacang',
+  },
 };
 
 export const TRANSLATIONS: Record<Locale, TranslationBundle> = {

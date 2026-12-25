@@ -83,6 +83,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
         return 'Koin 2× Lipat';
       case 'shop_free_coins':
         return 'Koin Gratis Toko';
+      case 'saga_continue':
+        return 'Lanjut Stage (+15d)';
     }
   }
   switch (placement) {
@@ -92,6 +94,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
       return '2× Run Coins';
     case 'shop_free_coins':
       return 'Free Shop Coins';
+    case 'saga_continue':
+      return 'Continue Stage (+15s)';
   }
 }
 
@@ -1007,6 +1011,37 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
     }
 
     return { ok: true, simulated: true, message: 'Share preview sent.' };
+  }
+
+  async shareImage(canvas: PlatformCanvas, payload: SharePayload): Promise<ShareResult> {
+    try {
+      const htmlCanvas = canvas as unknown as HTMLCanvasElement;
+      if (
+        typeof htmlCanvas?.toBlob === 'function' &&
+        typeof File !== 'undefined' &&
+        typeof navigator !== 'undefined' &&
+        typeof navigator.canShare === 'function' &&
+        typeof navigator.share === 'function'
+      ) {
+        const blob = await new Promise<Blob | null>((resolve) =>
+          htmlCanvas.toBlob((b) => resolve(b), 'image/png'),
+        );
+        if (blob) {
+          const file = new File([blob], 'batagor-slayer-card.png', { type: 'image/png' });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: this.config.appName,
+              text: payload.title,
+            });
+            return { ok: true };
+          }
+        }
+      }
+    } catch {
+      // Fallback to text/URL share below
+    }
+    return this.shareScore(payload);
   }
 
   reportReady(): void {

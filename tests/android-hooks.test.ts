@@ -171,20 +171,30 @@ describe('Android Batagor Slayer app options & back button', () => {
     // On TITLE, back button returns false so Android exits cleanly
     expect(app.handleBackButton()).toBe(false);
 
-    // Open Shop (btnX=68, btnW=404 -> shopRect x=104..436, y=682..746)
-    tap(270, 714);
+    // Open Shop (left utility button: x=68..264, y=658..718)
+    tap(166, 688);
     // Back closes SHOP -> returns to TITLE
     expect(app.handleBackButton()).toBe(true);
     expect(app.handleBackButton()).toBe(false);
 
-    // Start Classic -> enters STAGE_INTRO
-    tap(270, 510);
+    // Open Daily Missions (right utility button: x=276..472, y=658..718)
+    tap(374, 688);
+    expect(app.handleBackButton()).toBe(true);
+    expect(app.handleBackButton()).toBe(false);
+
+    // Open Tur Bandung Saga Map (Hero CTA: x=68..472, y=462..552)
+    tap(270, 507);
+    expect(app.handleBackButton()).toBe(true);
+    expect(app.handleBackButton()).toBe(false);
+
+    // Start Classic (left mode button: x=68..264, y=566..644) -> enters STAGE_INTRO
+    tap(166, 605);
     // Back during STAGE_INTRO returns to TITLE
     expect(app.handleBackButton()).toBe(true);
     expect(app.handleBackButton()).toBe(false);
 
     // Start Classic again -> skip STAGE_INTRO by tapping anywhere -> PLAYING
-    tap(270, 510);
+    tap(166, 605);
     tap(270, 510);
     // First back pauses PLAYING
     expect(app.handleBackButton()).toBe(true);

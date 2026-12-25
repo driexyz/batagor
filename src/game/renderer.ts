@@ -32,6 +32,11 @@ import {
   type HitRegion,
 } from './drawUtils';
 import {
+  areAllDailyMissionsComplete,
+  countClaimableDailyRewards,
+  DAILY_ALL_BONUS_COINS,
+} from './dailyMissions';
+import {
   ARCADE_DURATION_SEC,
   CLASSIC_START_LIVES,
   FRENZY_DURATION_SEC,
@@ -45,6 +50,14 @@ import {
   type PlatingState,
 } from './engine';
 import { formatTemplate, getStrings, type TranslationBundle } from './i18n';
+import {
+  SAGA_REGIONS,
+  getNextUnfinishedStageId,
+  getSagaChapter,
+  getSagaStage,
+  getTotalSagaStars,
+} from './sagaCatalog';
+import { SagaMapRenderer } from './sagaMapRenderer';
 import type { QualityTier, TrailPoint, VfxSystem } from './vfx';
 
 export interface LoadedAssets {
@@ -117,6 +130,7 @@ export class GameRenderer {
   private lastScreen = '';
   private screenEnteredAt = 0;
   private readonly createOffscreen?: (w: number, h: number) => PlatformCanvas | null;
+  private readonly sagaMapRenderer: SagaMapRenderer;
   private boardCache: BoardCache | null = null;
   private mountainCache: MountainCache | null = null;
   private readonly hitRegionsBuffer: HitRegion[] = [];
@@ -151,6 +165,29 @@ export class GameRenderer {
 
   constructor(createOffscreen?: (w: number, h: number) => PlatformCanvas | null) {
     this.createOffscreen = createOffscreen;
+    this.sagaMapRenderer = new SagaMapRenderer(createOffscreen);
+  }
+
+  public drawPlatingForShareCard(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    assets: LoadedAssets,
+    centerX: number,
+    centerY: number,
+    scale: number,
+    t: number,
+  ): void {
+    if (!engine.plating) return;
+    this.drawPlatedBatagor(
+      ctx,
+      engine.plating,
+      assets,
+      engine.platingDuration,
+      centerX,
+      centerY,
+      scale,
+      t,
+    );
   }
 
   public render(
@@ -190,6 +227,29 @@ export class GameRenderer {
     ctx.rect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     ctx.clip();
 
+    // Fast path: full-screen Tur Kuliner Bandung Saga Map owns its own cached offscreen tiles!
+    if (engine.screen === 'SAGA_MAP') {
+      this.sagaMapRenderer.render(
+        ctx,
+        engine,
+        assets,
+        strings,
+        registry,
+        pressedId,
+        safeTop,
+        safeBottom,
+        capsuleRight,
+        capsuleBottom,
+        t,
+        hasCapsule,
+      );
+      if (vfx.toast) {
+        this.drawToast(ctx, vfx.toast, Math.max(safeTop + 110, capsuleBottom + 56));
+      }
+      ctx.restore();
+      return registry.regions;
+    }
+
     // Background + shake
     ctx.save();
     ctx.translate(shake.ox, shake.oy);
@@ -197,8 +257,10 @@ export class GameRenderer {
     const isCleanStage =
       engine.screen === 'STAGE_INTRO' ||
       engine.screen === 'PLATING_OUTRO' ||
-      engine.screen === 'GAME_OVER';
+      engine.screen === 'GAME_OVER' ||
+      engine.screen === 'DAILY_MISSIONS';
 
+    const activeBoardId = engine.getActiveBoardId();
     if (engine.screen === 'STAGE_INTRO') {
       // Smooth camera dive settle on the underlying cutting board
       const diveZoom = engine.stageIntroExpress
@@ -213,10 +275,10 @@ export class GameRenderer {
       ctx.translate(LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.5);
       ctx.scale(diveZoom, diveZoom);
       ctx.translate(-LOGICAL_WIDTH * 0.5, -LOGICAL_HEIGHT * 0.5);
-      this.drawBoardBackground(ctx, engine.save.equippedBoard, assets, t);
+      this.drawBoardBackground(ctx, activeBoardId, assets, t);
       ctx.restore();
     } else {
-      this.drawBoardBackground(ctx, engine.save.equippedBoard, assets, t);
+      this.drawBoardBackground(ctx, activeBoardId, assets, t);
     }
 
     if (!isCleanStage) {
@@ -284,6 +346,9 @@ export class GameRenderer {
         this.drawParticles(ctx, vfx);
         this.drawBladeTrail(ctx, vfx.trail, engine.save.equippedBlade, t);
         break;
+      case 'DAILY_MISSIONS':
+        this.drawDailyMissionsModal(ctx, engine, assets, strings, registry, pressedId, modalScale);
+        break;
       case 'STAGE_INTRO':
         this.drawStageIntro(ctx, engine, assets, strings, safeTop, safeBottom, t);
         break;
@@ -302,7 +367,7 @@ export class GameRenderer {
         this.drawPlatingOutro(ctx, engine, assets, strings, safeTop, safeBottom, t);
         break;
       case 'GAME_OVER':
-        this.drawGameOverModal(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, options.adBusy, t, screenAge, modalScale);
+        this.drawGameOverModal(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, options.adBusy, t, screenAge, modalScale, capsuleBottom, hasCapsule);
         break;
       case 'SHOP':
         this.drawShopScreen(ctx, engine, vfx, assets, strings, registry, pressedId, safeTop, safeBottom, capsuleBottom, options.adBusy, t);
@@ -1860,57 +1925,94 @@ export class GameRenderer {
     drawOutlinedText(ctx, `✦ ${s.sliceToPlayHint} ✦`, LOGICAL_WIDTH * 0.5, 434, `800 13px ${FONT_FAMILY}`, '#FFF199', '#1E0B02', 3.5);
     ctx.restore();
 
-    // Main menu CTA stack with mini snack icons on left & recessed BEST pill inside right
+    // Main menu CTA stack: Hero Tur Bandung -> Classic/Arcade pair -> Shop/Daily Missions pair
     const btnX = 68;
     const btnW = 404;
 
-    const classicRect = { x: btnX, y: 468, w: btnW, h: 86 };
-    drawButton(ctx, classicRect, s.modeClassic, {
+    const sagaProgress = engine.getSagaProgress();
+    const activeStageId = getNextUnfinishedStageId(sagaProgress);
+    const activeStage = getSagaStage(activeStageId, engine.save.saga.activeRegion);
+    const activeChapter = getSagaChapter(activeStage.chapterIndex, activeStage.regionId);
+    const chLabel = s.localeCode === 'ID' ? activeChapter.nameId : activeChapter.nameEn;
+    const totalStars = getTotalSagaStars(sagaProgress);
+
+    const sagaRect = { x: btnX, y: 462, w: btnW, h: 90 };
+    drawButton(ctx, sagaRect, s.modeSaga, {
       theme: 'gold',
-      subLabel: s.modeClassicDesc,
-      badgeText: `${s.bestLabel} ${engine.save.bestClassic}`,
-      fontSize: 27,
+      subLabel: `${s.sagaChapterPrefix} ${activeChapter.index + 1} · ${activeStage.code} ${chLabel}`,
+      badgeText: `★ ${totalStars}/${SAGA_REGIONS.bandung.maxStars}`,
+      fontSize: 25,
+      pressed: pressedId === 'open_saga_map',
+    });
+    this.drawEntitySprite(
+      ctx,
+      'batagor_emas',
+      sagaRect.x + 40,
+      sagaRect.y + (pressedId === 'open_saga_map' ? 47 : 43),
+      23,
+      Math.sin(t * 2.2) * 0.14,
+      assets,
+      t,
+    );
+    registry.add('open_saga_map', sagaRect);
+
+    const colGap = 12;
+    const halfW = (btnW - colGap) * 0.5;
+
+    const classicRect = { x: btnX, y: 566, w: halfW, h: 78 };
+    drawButton(ctx, classicRect, s.modeClassic, {
+      theme: 'cream',
+      subLabel: `${s.bestLabel} ${engine.save.bestClassic}`,
+      fontSize: 20,
       pressed: pressedId === 'play_classic',
     });
-    this.drawEntitySprite(
-      ctx,
-      'batagor_tahu',
-      classicRect.x + 42,
-      classicRect.y + (pressedId === 'play_classic' ? 45 : 41),
-      23,
-      Math.sin(t * 2.1) * 0.14,
-      assets,
-      t,
-    );
     registry.add('play_classic', classicRect);
 
-    const arcadeRect = { x: btnX, y: 574, w: btnW, h: 86 };
+    const arcadeRect = { x: btnX + halfW + colGap, y: 566, w: halfW, h: 78 };
     drawButton(ctx, arcadeRect, s.modeArcade, {
       theme: 'emerald',
-      subLabel: s.modeArcadeDesc,
-      badgeText: `${s.bestLabel} ${engine.save.bestArcade}`,
-      fontSize: 23,
+      subLabel: `${s.bestLabel} ${engine.save.bestArcade}`,
+      fontSize: 16,
       pressed: pressedId === 'play_arcade',
     });
-    this.drawEntitySprite(
-      ctx,
-      'jeruk_limau',
-      arcadeRect.x + 42,
-      arcadeRect.y + (pressedId === 'play_arcade' ? 45 : 41),
-      22,
-      -Math.sin(t * 2.5) * 0.16,
-      assets,
-      t,
-    );
     registry.add('play_arcade', arcadeRect);
 
-    const shopRect = { x: btnX + 36, y: 682, w: btnW - 72, h: 64 };
+    const shopRect = { x: btnX, y: 658, w: halfW, h: 60 };
     drawButton(ctx, shopRect, s.shopButton, {
       theme: 'wood',
-      fontSize: 21,
+      fontSize: 16,
       pressed: pressedId === 'open_shop',
     });
     registry.add('open_shop', shopRect);
+
+    const dailyRect = { x: btnX + halfW + colGap, y: 658, w: halfW, h: 60 };
+    drawButton(ctx, dailyRect, s.dailyMissionsButton, {
+      theme: 'cream',
+      fontSize: 15,
+      pressed: pressedId === 'open_daily_missions',
+    });
+    registry.add('open_daily_missions', dailyRect);
+
+    const claimableDaily = countClaimableDailyRewards(engine.save.dailyMissions);
+    if (claimableDaily > 0) {
+      const pulse = 1 + Math.sin(t * 7) * 0.1;
+      ctx.save();
+      ctx.translate(dailyRect.x + dailyRect.w - 10, dailyRect.y + 10);
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = '#E11D48';
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFF9DC';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.font = `900 12px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(claimableDaily), 0, 1);
+      ctx.restore();
+    }
 
     // Bottom-left Equipped Gear Bar (leaves bottom-right peanut-sauce bowl & lime garnish unobstructed!)
     const blade = getBladeDef(engine.save.equippedBlade);
@@ -2077,9 +2179,10 @@ export class GameRenderer {
     } else {
       const pillW = 114;
       const pillX = statusCenterX - pillW * 0.5;
-      const sec = Math.max(0, Math.ceil(engine.timeRemaining));
-      const frozen = engine.kuahTimer > 0;
-      const urgent = !frozen && sec <= 10;
+      const sagaUntimed = engine.mode === 'saga' && (engine.activeSagaStage?.timeLimitSec ?? 0) <= 0;
+      const sec = sagaUntimed ? 0 : Math.max(0, Math.ceil(engine.timeRemaining));
+      const frozen = !sagaUntimed && engine.kuahTimer > 0;
+      const urgent = !sagaUntimed && !frozen && sec <= 10;
       const urgentScale = urgent ? 1 + Math.sin(t * 12) * 0.05 : 1;
       const borderCol = frozen ? '#38BDF8' : urgent ? '#FF4D5A' : '#FFD43B';
 
@@ -2089,7 +2192,11 @@ export class GameRenderer {
       ctx.translate(-(pillX + pillW * 0.5), -(statusY + 22));
 
       drawRoundedRect(ctx, pillX, statusY, pillW, 44, 22, 'rgba(34, 16, 8, 0.86)', borderCol, 2.5);
-      const frac = Math.max(0, Math.min(1, engine.timeRemaining / ARCADE_DURATION_SEC));
+      const totalDur =
+        engine.mode === 'saga' && engine.activeSagaStage && engine.activeSagaStage.timeLimitSec > 0
+          ? engine.activeSagaStage.timeLimitSec
+          : ARCADE_DURATION_SEC;
+      const frac = sagaUntimed ? 1 : Math.max(0, Math.min(1, engine.timeRemaining / totalDur));
       ctx.strokeStyle = frozen ? '#FCD34D' : urgent ? '#FF6B6B' : '#4EE39F';
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -2098,7 +2205,7 @@ export class GameRenderer {
 
       drawOutlinedText(
         ctx,
-        `${sec}s`,
+        sagaUntimed ? '∞' : `${sec}s`,
         pillX + 70,
         statusY + (frozen ? 18 : 23),
         `900 ${frozen ? 19 : 22}px ${FONT_FAMILY}`,
@@ -2121,8 +2228,77 @@ export class GameRenderer {
       ctx.restore();
     }
 
+    // Compact live Saga Objective Pill
+    let extraTopOffset = 0;
+    if (engine.mode === 'saga' && engine.activeSagaStage && engine.sagaDirector) {
+      const stage = engine.activeSagaStage;
+      const dir = engine.sagaDirector;
+      const pillY = Math.max(topY + 62, statusY + 50);
+      const pillW = 476;
+      const pillX = (LOGICAL_WIDTH - pillW) * 0.5;
+      const pillH = 38;
+      extraTopOffset = 44;
+
+      drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 14, 'rgba(34, 16, 8, 0.88)', '#F2C14E', 2);
+      const prog = Math.max(0, Math.min(1, dir.getProgressFraction(engine.score)));
+      if (prog > 0.02) {
+        drawRoundedRect(
+          ctx,
+          pillX + 3,
+          pillY + pillH - 7,
+          Math.max(10, (pillW - 6) * prog),
+          4,
+          2,
+          '#4EE39F',
+        );
+      }
+
+      let objLabel = `${formatTemplate(s.sagaStageLabel, { code: stage.code })} • `;
+      if (stage.archetype === 'order_target' && stage.orderTargets) {
+        objLabel += stage.orderTargets
+          .map((o) => `${s.snackNames[o.entityId]} ${Math.min(o.count, dir.orderCounts[o.entityId] ?? 0)}/${o.count}`)
+          .join('  •  ');
+      } else if (stage.archetype === 'tour_boss') {
+        const phase = dir.bossPhase;
+        if (phase === 0 && stage.bossPhases?.[0].targetOrder) {
+          objLabel = `${s.sagaBossPhase1} · ` + stage.bossPhases[0].targetOrder
+            .map((o) => `${Math.min(o.count, dir.orderCounts[o.entityId] ?? 0)}/${o.count} ${s.snackNames[o.entityId]}`)
+            .join(' ');
+        } else if (phase === 1) {
+          const left = Math.max(0, Math.ceil((stage.bossPhases?.[1].durationSec ?? 12) - dir.bossPhaseTimer));
+          objLabel = `${s.sagaBossPhase2} (${left}s)`;
+        } else {
+          const got = Math.max(0, engine.score - dir.bossPhaseScoreStart);
+          objLabel = `${s.sagaBossPhase3} ${got}/${stage.bossPhases?.[2].scoreTarget ?? 20}`;
+        }
+      } else if (stage.archetype === 'zero_hazard') {
+        const rem = Math.max(0, dir.getEffectiveMaxHazards() + 1 - dir.hazardHits);
+        objLabel += `${dir.snacksSliced}/${stage.snackTarget ?? 0}  •  ❤ ${rem}`;
+      } else if (stage.archetype === 'combo_feast') {
+        objLabel += `KOMBO ${dir.combosLanded}/${stage.comboTarget ?? 0}`;
+      } else if (stage.archetype === 'plate_mountain') {
+        objLabel += `${dir.platedPieces}/${stage.plateTarget ?? 0} ${s.platedCountLabel.replace('{n}', '').trim()}`;
+      } else if (stage.archetype === 'clean_plate') {
+        const rem = Math.max(0, dir.getEffectiveMaxComedy() + 1 - dir.comedyHits);
+        objLabel += `${engine.score}/${stage.scoreTarget ?? 0}  •  ✦ ${rem}`;
+      } else {
+        objLabel += `${engine.score}/${stage.scoreTarget ?? 0}`;
+      }
+
+      drawOutlinedText(
+        ctx,
+        objLabel,
+        LOGICAL_WIDTH * 0.5,
+        pillY + 17,
+        `800 12px ${FONT_FAMILY}`,
+        '#FFF6CE',
+        '#1A0A02',
+        2.5,
+      );
+    }
+
     // Active Bumbu Frenzy meter bar
-    const baseBarY = Math.max(topY + 62, statusY + 52);
+    const baseBarY = Math.max(topY + 62, statusY + 52) + extraTopOffset;
     if (engine.frenzyTimer > 0) {
       const barY = baseBarY;
       const barW = 468;
@@ -2336,10 +2512,30 @@ export class GameRenderer {
     ctx.scale(modalScale, modalScale);
     ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
 
-    this.drawWoodPanel(ctx, px, py, pw, ph, '#D94136');
+    const isSagaContinue = engine.reviveReason === 'saga_continue';
+    this.drawWoodPanel(ctx, px, py, pw, ph, isSagaContinue ? '#E89B2D' : '#D94136');
 
-    drawOutlinedText(ctx, s.reviveTitle, 270, py + 72, `900 36px ${FONT_FAMILY}`, '#FF4D5A', '#3B080A', 7);
-    drawOutlinedText(ctx, s.reviveSub, 270, py + 106, `700 15px ${FONT_FAMILY}`, '#5C2C14', '#FFF4DA', 0);
+    const titleText = isSagaContinue ? s.sagaNearMissTitle : s.reviveTitle;
+    const pct = engine.sagaDirector
+      ? Math.round(engine.sagaDirector.getProgressFraction(engine.score) * 100)
+      : 0;
+    const subText = isSagaContinue
+      ? engine.sagaFailReasonPending === 'time'
+        ? formatTemplate(s.sagaNearMissSubTime, { pct })
+        : formatTemplate(s.sagaNearMissSubStrike, { pct })
+      : s.reviveSub;
+
+    drawOutlinedText(
+      ctx,
+      titleText,
+      270,
+      py + 72,
+      `900 34px ${FONT_FAMILY}`,
+      isSagaContinue ? '#D97706' : '#FF4D5A',
+      '#3B080A',
+      7,
+    );
+    drawOutlinedText(ctx, subText, 270, py + 106, `700 15px ${FONT_FAMILY}`, '#5C2C14', '#FFF4DA', 0);
 
     const cx = 270;
     const cy = py + 210;
@@ -2349,7 +2545,7 @@ export class GameRenderer {
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#3B110E';
+    ctx.fillStyle = isSagaContinue ? '#3A2108' : '#3B110E';
     ctx.fill();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
     ctx.lineWidth = 10;
@@ -2363,7 +2559,16 @@ export class GameRenderer {
     ctx.stroke();
     ctx.restore();
 
-    this.drawEntitySprite(ctx, 'cabai_bomb', cx, cy - 4, 34, Math.sin(t * 9) * 0.2, assets, t);
+    this.drawEntitySprite(
+      ctx,
+      isSagaContinue ? 'batagor_emas' : 'cabai_bomb',
+      cx,
+      cy - 4,
+      34,
+      Math.sin(t * 9) * 0.2,
+      assets,
+      t,
+    );
     drawOutlinedText(
       ctx,
       String(Math.max(1, Math.ceil(engine.reviveTimer))),
@@ -2383,9 +2588,9 @@ export class GameRenderer {
     ctx.translate(reviveRect.x + reviveRect.w * 0.5, reviveRect.y + reviveRect.h * 0.5);
     ctx.scale(pulseScale, pulseScale);
     ctx.translate(-(reviveRect.x + reviveRect.w * 0.5), -(reviveRect.y + reviveRect.h * 0.5));
-    drawButton(ctx, reviveRect, adBusy ? '...' : s.reviveWatchAd, {
+    drawButton(ctx, reviveRect, adBusy ? '...' : isSagaContinue ? s.sagaNearMissBtn : s.reviveWatchAd, {
       theme: 'emerald',
-      fontSize: 22,
+      fontSize: isSagaContinue ? 19 : 22,
       pressed: pressedId === 'revive_ad',
       disabled: adBusy,
     });
@@ -2446,7 +2651,7 @@ export class GameRenderer {
     safeBottom: number,
     t: number,
   ): void {
-    const boardId = engine.save.equippedBoard;
+    const boardId = engine.getActiveBoardId();
     const elapsed = engine.stageIntroTimer;
     const dur = Math.max(0.01, engine.stageIntroExpress ? STAGE_INTRO_EXPRESS_SEC : STAGE_INTRO_FULL_SEC);
 
@@ -3723,6 +3928,8 @@ export class GameRenderer {
     t: number,
     screenAge: number,
     modalScale: number,
+    capsuleBottom = safeTop + 56,
+    hasCapsule = false,
   ): void {
     const plating = engine.plating;
     const isEmpty = !plating || plating.tier === 'empty';
@@ -3731,7 +3938,7 @@ export class GameRenderer {
     if (engine.plateShowcaseMode && plating && !isEmpty) {
       this.drawModalBackdrop(ctx, 'rgba(20, 9, 4, 0.78)');
 
-      const headY = safeTop + 34;
+      const headY = hasCapsule ? Math.max(safeTop + 34, capsuleBottom + 24) : safeTop + 34;
       const headline =
         plating.tier === 'gunung' ? s.portionGunung : s.serveHeadline;
       drawOutlinedText(
@@ -3843,15 +4050,23 @@ export class GameRenderer {
         );
       }
 
-      // Clean watermark greeting pill + tap-to-return hint
-      const subW = Math.min(340, Math.max(220, s.serveSubtitle.length * 11 + 42));
+      // Optional 105★ Golden Crown frame on Pamer Piring!
+      const hasCrown = getTotalSagaStars(engine.getSagaProgress()) >= 105;
+      if (hasCrown) {
+        drawRoundedRect(ctx, 10, safeTop + 6, LOGICAL_WIDTH - 20, LOGICAL_HEIGHT - safeTop - safeBottom - 12, 24, undefined, '#FFD43B', 6);
+        drawRoundedRect(ctx, 150, headY + 106, 240, 22, 11, '#B45309', '#FEF08A', 1.8);
+        drawOutlinedText(ctx, `♛ ${s.shareCardCrownTag}`, 270, headY + 118, `900 10px ${FONT_FAMILY}`, '#FFFDE0', '#3B1806', 2);
+      }
+
+      // Clean watermark greeting pill + compact FLEX CARD share button + tap-to-return hint
+      const subW = Math.min(280, Math.max(190, s.serveSubtitle.length * 10 + 36));
       drawRoundedRect(
         ctx,
-        270 - subW * 0.5,
+        24,
         LOGICAL_HEIGHT - safeBottom - 84,
         subW,
-        34,
-        17,
+        36,
+        18,
         'rgba(66, 30, 10, 0.90)',
         '#FFD43B',
         2.2,
@@ -3859,13 +4074,28 @@ export class GameRenderer {
       drawOutlinedText(
         ctx,
         s.serveSubtitle,
-        270,
-        LOGICAL_HEIGHT - safeBottom - 66,
-        `900 16px ${FONT_FAMILY}`,
+        24 + subW * 0.5,
+        LOGICAL_HEIGHT - safeBottom - 65,
+        `900 14px ${FONT_FAMILY}`,
         '#FFE98A',
         '#240D02',
         3,
       );
+
+      const cardBtnW = 152;
+      const shareCardRect = {
+        x: LOGICAL_WIDTH - cardBtnW - 24,
+        y: LOGICAL_HEIGHT - safeBottom - 86,
+        w: cardBtnW,
+        h: 40,
+      };
+      drawButton(ctx, shareCardRect, s.shareCardButton, {
+        theme: 'gold',
+        fontSize: 13,
+        radius: 14,
+        pressed: pressedId === 'share_card',
+      });
+      registry.add('share_card', shareCardRect);
 
       const pulse = 0.65 + Math.sin(t * 5) * 0.18;
       ctx.save();
@@ -3896,9 +4126,18 @@ export class GameRenderer {
     const headTop = safeTop + extraGap;
 
     // 1. Hero celebratory header framing the finished plate
-    const headline = isEmpty ? s.serveEmptyTitle : s.serveHeadline;
+    const sagaRes = engine.mode === 'saga' ? engine.sagaResult : null;
+    const headline = sagaRes
+      ? sagaRes.won
+        ? s.sagaVictoryTitle
+        : s.sagaFailTitle
+      : isEmpty
+        ? s.serveEmptyTitle
+        : s.serveHeadline;
     const headColor =
-      isEmpty || engine.gameOverReason === 'bomb' ? '#FF9A76' : '#FFD645';
+      (sagaRes && !sagaRes.won) || isEmpty || engine.gameOverReason === 'bomb'
+        ? '#FF9A76'
+        : '#FFD645';
     drawOutlinedText(
       ctx,
       headline,
@@ -3910,8 +4149,14 @@ export class GameRenderer {
       8,
     );
 
-    const subPillText = isEmpty ? s.serveEmptySub : s.serveSubtitle;
-    const subPillW = Math.min(340, Math.max(204, subPillText.length * 10.5 + 36));
+    const subPillText = sagaRes && engine.activeSagaStage
+      ? `${formatTemplate(s.sagaStageLabel, { code: engine.activeSagaStage.code })} · ${
+          s.localeCode === 'ID' ? engine.activeSagaStage.titleId : engine.activeSagaStage.titleEn
+        }`
+      : isEmpty
+        ? s.serveEmptySub
+        : s.serveSubtitle;
+    const subPillW = Math.min(390, Math.max(204, subPillText.length * 9.8 + 36));
     drawRoundedRect(
       ctx,
       270 - subPillW * 0.5,
@@ -3928,7 +4173,7 @@ export class GameRenderer {
       subPillText,
       270,
       headTop + 74,
-      `800 14px ${FONT_FAMILY}`,
+      `800 13px ${FONT_FAMILY}`,
       '#FFF5D6',
       '#240D02',
       2.5,
@@ -4059,8 +4304,12 @@ export class GameRenderer {
       );
     }
 
-    // Mode pill on right side above rank stamp
-    const modeLabel = engine.mode === 'arcade' ? s.modeArcade : s.modeClassic;
+    // Mode pill on right side above rank stamp (or Saga 3-star trophy display!)
+    const modeLabel = sagaRes
+      ? s.modeSaga
+      : engine.mode === 'arcade'
+        ? s.modeArcade
+        : s.modeClassic;
     drawRoundedRect(ctx, px + pw - 196, py + 32, 148, 26, 13, '#5B3117', '#FFD43B', 2);
     drawOutlinedText(
       ctx,
@@ -4073,26 +4322,63 @@ export class GameRenderer {
       2,
     );
 
-    // Slammed tilted rubber ink-stamp for Rank
-    const stampDelay = 0.24;
-    if (screenAge >= stampDelay) {
-      const sp = Math.min(1, (screenAge - stampDelay) / 0.16);
-      const stampScale = 1.6 - sp * 0.6;
-      const rankColor =
-        engine.lastRank === 'master'
-          ? '#D97706'
-          : engine.lastRank === 'juragan'
-            ? '#0F766E'
-            : '#B91C1C';
-      drawStampBadge(
-        ctx,
-        getRankTitle(engine.lastRank, s).toUpperCase(),
-        px + pw - 122,
-        py + 94,
-        -0.11,
-        rankColor,
-        stampScale * 0.92,
-      );
+    // Saga 3-star display OR slammed tilted rubber ink-stamp for Rank
+    if (sagaRes) {
+      for (let i = 0; i < 3; i += 1) {
+        const sx = px + pw - 156 + i * 34;
+        const sy = py + 94;
+        const lit = i < sagaRes.stars;
+        drawStarPath(ctx, sx, sy, 5, 16, 7.2);
+        ctx.fillStyle = lit ? '#FFD43B' : '#CBB994';
+        ctx.fill();
+        ctx.strokeStyle = '#3A1804';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+      if (sagaRes.bossChestCoins > 0) {
+        drawOutlinedText(
+          ctx,
+          formatTemplate(s.sagaBossChestToast, { coins: sagaRes.bossChestCoins }),
+          px + pw - 122,
+          py + 124,
+          `800 10px ${FONT_FAMILY}`,
+          '#B45309',
+          '#FFF8E0',
+          0,
+        );
+      } else if (!sagaRes.won) {
+        drawOutlinedText(
+          ctx,
+          `${sagaRes.progressPct}%`,
+          px + pw - 122,
+          py + 124,
+          `900 12px ${FONT_FAMILY}`,
+          '#B91C1C',
+          '#FFF8E0',
+          0,
+        );
+      }
+    } else {
+      const stampDelay = 0.24;
+      if (screenAge >= stampDelay) {
+        const sp = Math.min(1, (screenAge - stampDelay) / 0.16);
+        const stampScale = 1.6 - sp * 0.6;
+        const rankColor =
+          engine.lastRank === 'master'
+            ? '#D97706'
+            : engine.lastRank === 'juragan'
+              ? '#0F766E'
+              : '#B91C1C';
+        drawStampBadge(
+          ctx,
+          getRankTitle(engine.lastRank, s).toUpperCase(),
+          px + pw - 122,
+          py + 94,
+          -0.11,
+          rankColor,
+          stampScale * 0.92,
+        );
+      }
     }
 
     // Koin Earned bar with inline golden 2x AD button
@@ -4129,17 +4415,30 @@ export class GameRenderer {
       }
     }
 
-    // Heroic PLAY AGAIN primary CTA
+    // Heroic primary CTA (Next Stage on Saga Win, Retry Stage on Saga Fail, Play Again otherwise)
     const bx = px + 24;
     const bw = pw - 48;
     const playY = koinY + 70;
+    const hasNextStage = Boolean(
+      sagaRes && sagaRes.won && sagaRes.stageId < SAGA_REGIONS.bandung.stages.length,
+    );
+    const primaryId = sagaRes
+      ? hasNextStage
+        ? 'saga_next_stage'
+        : 'restart_game'
+      : 'restart_game';
+    const primaryLabel = sagaRes
+      ? hasNextStage
+        ? s.sagaStageNext
+        : s.sagaStageRetry
+      : s.playAgainButton;
     const playRect = { x: bx, y: playY, w: bw, h: 68 };
-    drawButton(ctx, playRect, s.playAgainButton, {
+    drawButton(ctx, playRect, primaryLabel, {
       theme: 'emerald',
-      fontSize: 23,
-      pressed: pressedId === 'restart_game',
+      fontSize: 22,
+      pressed: pressedId === primaryId,
     });
-    registry.add('restart_game', playRect);
+    registry.add(primaryId, playRect);
 
     let footerY = playY + 84;
     if (!hasRunCoins) {
@@ -4155,7 +4454,7 @@ export class GameRenderer {
       footerY = playY + 146;
     }
 
-    // Compact 3-column footer row: SHARE | SHOP | HOME
+    // Compact 3-column footer row
     const footGap = 10;
     const footW = (bw - footGap * 2) / 3;
     const footH = 52;
@@ -4169,23 +4468,45 @@ export class GameRenderer {
     });
     registry.add('share_score', shareRect);
 
-    const shopRect = { x: bx + footW + footGap, y: footerY, w: footW, h: footH };
-    drawButton(ctx, shopRect, s.shopTitle.split(' ')[0], {
-      theme: 'wood',
-      fontSize: 14,
-      radius: 14,
-      pressed: pressedId === 'open_shop',
-    });
-    registry.add('open_shop', shopRect);
+    if (sagaRes) {
+      const mapRect = { x: bx + footW + footGap, y: footerY, w: footW, h: footH };
+      drawButton(ctx, mapRect, s.sagaMapButton, {
+        theme: 'gold',
+        fontSize: 13,
+        radius: 14,
+        pressed: pressedId === 'open_saga_map',
+      });
+      registry.add('open_saga_map', mapRect);
 
-    const homeRect = { x: bx + (footW + footGap) * 2, y: footerY, w: footW, h: footH };
-    drawButton(ctx, homeRect, s.homeButton, {
-      theme: 'wood',
-      fontSize: 14,
-      radius: 14,
-      pressed: pressedId === 'go_home',
-    });
-    registry.add('go_home', homeRect);
+      const thirdId = hasNextStage ? 'restart_game' : 'open_shop';
+      const thirdLabel = hasNextStage ? s.restartButton : s.shopTitle.split(' ')[0];
+      const thirdRect = { x: bx + (footW + footGap) * 2, y: footerY, w: footW, h: footH };
+      drawButton(ctx, thirdRect, thirdLabel, {
+        theme: 'wood',
+        fontSize: 13,
+        radius: 14,
+        pressed: pressedId === thirdId,
+      });
+      registry.add(thirdId, thirdRect);
+    } else {
+      const shopRect = { x: bx + footW + footGap, y: footerY, w: footW, h: footH };
+      drawButton(ctx, shopRect, s.shopTitle.split(' ')[0], {
+        theme: 'wood',
+        fontSize: 14,
+        radius: 14,
+        pressed: pressedId === 'open_shop',
+      });
+      registry.add('open_shop', shopRect);
+
+      const homeRect = { x: bx + (footW + footGap) * 2, y: footerY, w: footW, h: footH };
+      drawButton(ctx, homeRect, s.homeButton, {
+        theme: 'wood',
+        fontSize: 14,
+        radius: 14,
+        pressed: pressedId === 'go_home',
+      });
+      registry.add('go_home', homeRect);
+    }
     ctx.restore();
   }
 
@@ -4550,6 +4871,226 @@ export class GameRenderer {
       disabled: adBusy,
     });
     registry.add('shop_free_coins', freeRect);
+  }
+
+  private drawDailyMissionsModal(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    assets: LoadedAssets,
+    s: TranslationBundle,
+    registry: ReturnType<typeof createHitRegistry>,
+    pressedId: string | null,
+    modalScale: number,
+  ): void {
+    this.drawModalBackdrop(ctx, 'rgba(20, 10, 4, 0.72)');
+    const px = 38;
+    const py = 122;
+    const pw = 464;
+    const ph = 696;
+
+    ctx.save();
+    ctx.translate(px + pw * 0.5, py + ph * 0.5);
+    ctx.scale(modalScale, modalScale);
+    ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
+
+    this.drawWoodPanel(ctx, px, py, pw, ph, '#E89B2D');
+
+    // Header + Close X
+    const closeRect = { x: px + pw - 56, y: py + 48, w: 38, h: 36 };
+    drawButton(ctx, closeRect, '✕', {
+      theme: 'crimson',
+      fontSize: 16,
+      radius: 10,
+      pressed: pressedId === 'close_daily_missions',
+    });
+    registry.add('close_daily_missions', closeRect);
+
+    drawOutlinedText(
+      ctx,
+      s.dailyTitle,
+      px + pw * 0.5,
+      py + 70,
+      `900 30px ${FONT_FAMILY}`,
+      '#3A1804',
+      '#FFFDF2',
+      0,
+    );
+    drawOutlinedText(
+      ctx,
+      `${s.dailySubtitle} • ${engine.save.dailyMissions.dateKey}`,
+      px + pw * 0.5,
+      py + 100,
+      `700 13px ${FONT_FAMILY}`,
+      '#754721',
+      '#FFFDF2',
+      0,
+    );
+
+    // 3 Daily Mission Cards
+    const dm = engine.save.dailyMissions;
+    const cardX = px + 22;
+    const cardW = pw - 44;
+    const cardH = 112;
+    const cardGap = 14;
+    const listTop = py + 128;
+
+    for (let i = 0; i < dm.missions.length; i += 1) {
+      const m = dm.missions[i];
+      const cy = listTop + i * (cardH + cardGap);
+      const done = m.progress >= m.target;
+      const bg = m.claimed ? '#E7DAC2' : done ? '#ECFDF5' : '#FFF7E4';
+      const border = m.claimed ? '#9CA3AF' : done ? '#16A34A' : '#9C6B39';
+
+      drawRoundedRect(ctx, cardX, cy, cardW, cardH, 16, bg, border, 2.6);
+
+      const label = formatTemplate(s.dailyMissionTemplates[m.kind], {
+        n: m.target,
+        item: m.targetEntity ? s.snackNames[m.targetEntity] : '',
+      });
+      drawOutlinedText(
+        ctx,
+        label,
+        cardX + 16,
+        cy + 32,
+        `800 15px ${FONT_FAMILY}`,
+        '#3A1804',
+        '#FFFDF2',
+        0,
+        'left',
+      );
+
+      // Progress bar
+      const barX = cardX + 16;
+      const barY = cy + 62;
+      const barW = cardW - 144;
+      const barH = 22;
+      const frac = Math.max(0, Math.min(1, m.progress / Math.max(1, m.target)));
+      drawRoundedRect(ctx, barX, barY, barW, barH, 11, '#DCC8A4', '#7C4F28', 1.8);
+      if (frac > 0.02) {
+        drawRoundedRect(
+          ctx,
+          barX + 2,
+          barY + 2,
+          Math.max(12, (barW - 4) * frac),
+          barH - 4,
+          9,
+          done ? '#22C55E' : '#F59E0B',
+        );
+      }
+      ctx.font = `900 11px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#2B1203';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${m.progress}/${m.target}`, barX + barW * 0.5, barY + barH * 0.5 + 0.5);
+
+      // Right-side action / status
+      const rightX = cardX + cardW - 114;
+      if (m.claimed) {
+        drawRoundedRect(ctx, rightX, cy + 34, 98, 44, 13, '#16A34A', '#0B2F1B', 2);
+        drawOutlinedText(
+          ctx,
+          `✓ ${s.dailyClaimed}`,
+          rightX + 49,
+          cy + 57,
+          `900 12px ${FONT_FAMILY}`,
+          '#FFFFFF',
+          '#0B2F1B',
+          2,
+        );
+      } else if (done) {
+        const claimRect = { x: rightX, y: cy + 32, w: 98, h: 48 };
+        drawButton(ctx, claimRect, s.dailyClaim, {
+          theme: 'emerald',
+          subLabel: `+${m.rewardCoins}`,
+          fontSize: 13,
+          radius: 13,
+          pressed: pressedId === `claim_daily_${m.id}`,
+        });
+        registry.add(`claim_daily_${m.id}`, claimRect);
+      } else {
+        drawRoundedRect(ctx, rightX, cy + 36, 98, 40, 12, '#F4DFB4', '#8C582B', 1.8);
+        this.drawCoinIcon(ctx, rightX + 22, cy + 56, 9, assets);
+        ctx.font = `900 13px ${FONT_FAMILY}`;
+        ctx.fillStyle = '#78350F';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`+${m.rewardCoins}`, rightX + 36, cy + 57);
+      }
+    }
+
+    // Bottom 3/3 Bonus Chest bar
+    const bonusY = py + 522;
+    const bonusH = 78;
+    const allDone = areAllDailyMissionsComplete(dm);
+    drawRoundedRect(
+      ctx,
+      cardX,
+      bonusY,
+      cardW,
+      bonusH,
+      16,
+      dm.allBonusClaimed ? '#DFD3BD' : allDone ? '#FEF3C7' : '#F2DEC0',
+      allDone ? '#D97706' : '#8C582B',
+      2.8,
+    );
+    this.drawCoinIcon(ctx, cardX + 32, bonusY + bonusH * 0.5, 14, assets);
+    drawOutlinedText(
+      ctx,
+      `${s.dailyBonusTitle} (+${DAILY_ALL_BONUS_COINS})`,
+      cardX + 56,
+      bonusY + 28,
+      `900 15px ${FONT_FAMILY}`,
+      '#3A1804',
+      '#FFFDF2',
+      0,
+      'left',
+    );
+    drawOutlinedText(
+      ctx,
+      s.dailyBonusSub,
+      cardX + 56,
+      bonusY + 51,
+      `700 12px ${FONT_FAMILY}`,
+      '#754721',
+      '#FFFDF2',
+      0,
+      'left',
+    );
+
+    const bonusRightX = cardX + cardW - 114;
+    if (dm.allBonusClaimed) {
+      drawRoundedRect(ctx, bonusRightX, bonusY + 18, 98, 42, 13, '#16A34A', '#0B2F1B', 2);
+      drawOutlinedText(
+        ctx,
+        `✓ ${s.dailyClaimed}`,
+        bonusRightX + 49,
+        bonusY + 40,
+        `900 12px ${FONT_FAMILY}`,
+        '#FFFFFF',
+        '#0B2F1B',
+        2,
+      );
+    } else if (allDone) {
+      const bonusBtn = { x: bonusRightX, y: bonusY + 15, w: 98, h: 48 };
+      drawButton(ctx, bonusBtn, s.dailyClaim, {
+        theme: 'gold',
+        fontSize: 14,
+        radius: 13,
+        pressed: pressedId === 'claim_daily_bonus',
+      });
+      registry.add('claim_daily_bonus', bonusBtn);
+    }
+
+    // Back footer button
+    const backRect = { x: px + 44, y: py + 616, w: pw - 88, h: 56 };
+    drawButton(ctx, backRect, s.shopBack, {
+      theme: 'wood',
+      fontSize: 18,
+      pressed: pressedId === 'close_daily_missions',
+    });
+    registry.add('close_daily_missions', backRect);
+
+    ctx.restore();
   }
 
   private drawToast(

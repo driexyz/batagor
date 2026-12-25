@@ -8,6 +8,7 @@ import {
   type RevisitRewardResult,
   type RevisitRewardScene,
   type RewardedAdPlacement,
+  type SharePayload,
   type SystemMetrics,
   type TikTokConfig,
   type TouchPoint,
@@ -20,11 +21,18 @@ import {
   ENTITY_IDS,
   HALVED_ENTITY_IDS,
 } from './catalog';
+import { ensureDailyMissionsFresh } from './dailyMissions';
 import { hitTestRect, type HitRegion } from './drawUtils';
 import { GameEngine, type GameEvent } from './engine';
 import { detectDefaultLocale, formatTemplate, getStrings } from './i18n';
 import { GameRenderer, type LoadedAssets } from './renderer';
+import {
+  SAGA_REGIONS,
+  getNextUnfinishedStageId,
+  getTotalSagaStars,
+} from './sagaCatalog';
 import { createDefaultSave, loadSave, persistSave } from './saveStore';
+import { renderShareCard } from './shareCard';
 import { VfxSystem } from './vfx';
 
 export interface GameAppOptions {
@@ -43,6 +51,10 @@ export interface BatagorAppHandle {
   previewPlatingForDev(sliceCount: number, endedByBomb?: boolean, comedyCount?: number): void;
   previewComedyLiveForDev(): void;
   previewV140LiveForDev(): void;
+  previewSagaMapForDev(unlockedUpTo?: number): void;
+  previewDailyMissionsForDev(): void;
+  previewSagaVictoryForDev(stageId?: number, stars?: 1 | 2 | 3): void;
+  startSagaStageForDev(stageId: number): void;
 }
 
 const OUTER_MATTE_COLOR = '#1C120D';
@@ -170,6 +182,7 @@ export function startBatagorGame(
   const initialSave = loadSave((k) => platform.getStorage(k), defaultLocale);
 
   const engine = new GameEngine(initialSave);
+  ensureDailyMissionsFresh(engine.save);
   const vfx = new VfxSystem();
   const renderer = new GameRenderer((w, h) => platform.createOffscreenCanvas?.(w, h) ?? null);
   const assets: LoadedAssets = {
@@ -201,6 +214,13 @@ export function startBatagorGame(
   let lastTouchY = 0;
   let titleSwipeDistance = 0;
   let shopPadSwiping = false;
+  let sagaDragging = false;
+  let sagaDragMoved = false;
+  let sagaDragStartX = 0;
+  let sagaDragStartY = 0;
+  let sagaDragLastY = 0;
+  let sagaDragLastMs = 0;
+  let sagaDragVelocity = 0;
   let pressedButtonId: string | null = null;
   let lastWhooshMs = 0;
   let whooshToggle = false;
@@ -323,11 +343,186 @@ export function startBatagorGame(
     return null;
   };
 
+  const shareSnapshotCard = async (): Promise<void> => {
+    const s = getStrings(engine.save.locale);
+    const brandTitle = options?.titleDisplay ?? s.titleMain;
+    const isSaga =
+      engine.mode === 'saga' && engine.activeSagaStage && engine.sagaResult;
+    const rawTitle = isSaga
+      ? formatTemplate(s.sagaShareTemplate, {
+          stage: engine.activeSagaStage!.code,
+          stars: engine.sagaResult!.stars,
+        })
+      : formatTemplate(s.shareMessageTemplate, {
+          score: engine.score,
+          mode: engine.mode === 'arcade' ? s.modeArcade : s.modeClassic,
+        });
+    const title = options?.brandName
+      ? rawTitle.replace(/Batagor Master/g, options.brandName)
+      : rawTitle;
+    const payload: SharePayload = {
+      title,
+      query: isSaga
+        ? `mode=saga&stage=${engine.activeSagaStage!.id}&stars=${engine.sagaResult!.stars}`
+        : `mode=${engine.mode}&score=${engine.score}`,
+      score: engine.score,
+      mode: engine.mode,
+      ...(isSaga
+        ? {
+            stageLabel: engine.activeSagaStage!.code,
+            stars: engine.sagaResult!.stars,
+          }
+        : {}),
+    };
+
+    try {
+      const card = renderShareCard(
+        (w, h) => platform.createOffscreenCanvas?.(w, h) ?? null,
+        engine,
+        assets,
+        s,
+        brandTitle,
+        (c, cx, cy, sc, t) => renderer.drawPlatingForShareCard(c, engine, assets, cx, cy, sc, t),
+      );
+      const res =
+        card && typeof platform.shareImage === 'function'
+          ? await platform.shareImage(card, payload)
+          : await platform.shareScore(payload);
+      if (destroyed) return;
+      if (res.ok) {
+        const toastMsg = card && res.simulated ? s.shareCardSavedToast : res.simulated ? s.shareToastSim : s.shareToastOk;
+        vfx.showToast(toastMsg, '#8DF7B7', 2.4);
+      } else {
+        vfx.showToast(s.shareToastFail, '#FF9E9E', 2.2);
+      }
+    } catch {
+      if (!destroyed) vfx.showToast(s.shareToastFail, '#FF9E9E', 2.2);
+    }
+  };
+
   const handleUiAction = (buttonId: string): void => {
     const s = getStrings(engine.save.locale);
     startBgmIfNeeded();
+    if (buttonId === 'saga_sheet_panel') {
+      return;
+    }
     platform.playAudio('ui_tap', 0.72);
     platform.vibrate('light');
+
+    if (buttonId === 'open_saga_map') {
+      vfx.clearRound();
+      engine.openSagaMap();
+      return;
+    }
+    if (buttonId === 'saga_close') {
+      engine.goHome();
+      return;
+    }
+    if (buttonId === 'saga_prev_chapter') {
+      engine.jumpSagaMapToChapter(engine.getCurrentSagaChapterIndex() - 1);
+      return;
+    }
+    if (buttonId === 'saga_next_chapter') {
+      engine.jumpSagaMapToChapter(engine.getCurrentSagaChapterIndex() + 1);
+      return;
+    }
+    if (buttonId === 'saga_jump_active') {
+      engine.jumpSagaMapToActive();
+      return;
+    }
+    if (buttonId === 'saga_quick_play') {
+      engine.selectSagaStage(getNextUnfinishedStageId(engine.getSagaProgress()));
+      return;
+    }
+    if (buttonId === 'saga_sheet_close' || buttonId === 'saga_sheet_backdrop') {
+      engine.closeSagaSheet();
+      return;
+    }
+    if (buttonId === 'saga_start_stage') {
+      if (engine.sagaSelectedStageId !== null) {
+        vfx.clearRound();
+        engine.startSagaStage(engine.sagaSelectedStageId);
+      }
+      return;
+    }
+    if (buttonId === 'saga_next_stage') {
+      if (engine.activeSagaStage) {
+        const nextId = Math.min(
+          SAGA_REGIONS.bandung.stages.length,
+          engine.activeSagaStage.id + 1,
+        );
+        vfx.clearRound();
+        engine.startSagaStage(nextId);
+      }
+      return;
+    }
+    if (buttonId.startsWith('saga_node_')) {
+      const stageId = Number(buttonId.slice('saga_node_'.length));
+      if (Number.isInteger(stageId) && stageId >= 1) {
+        if (!engine.selectSagaStage(stageId)) {
+          vfx.showToast(
+            formatTemplate(s.sagaLockedToast, { n: Math.max(1, stageId - 1) }),
+            '#FFCC80',
+            2.1,
+          );
+        }
+      }
+      return;
+    }
+    if (buttonId.startsWith('saga_vault_')) {
+      const starsReq = Number(buttonId.slice('saga_vault_'.length));
+      const coins = engine.claimSagaVault(starsReq);
+      if (coins > 0) {
+        saveCurrent();
+        platform.playAudio('ui_unlock', 0.9);
+        platform.vibrate('medium');
+        vfx.showToast(
+          formatTemplate(s.sagaVaultClaimToast, { coins }),
+          '#FFE866',
+          2.6,
+        );
+      } else {
+        const claimed = engine.getSagaProgress().claimedVaults.includes(starsReq);
+        const total = getTotalSagaStars(engine.getSagaProgress());
+        vfx.showToast(
+          claimed
+            ? s.sagaVaultClaimed
+            : formatTemplate(s.sagaVaultNeedStars, { n: Math.max(0, starsReq - total) }),
+          '#FFD98A',
+          2.0,
+        );
+      }
+      return;
+    }
+    if (buttonId === 'open_daily_missions') {
+      engine.openDailyMissions(engine.screen);
+      return;
+    }
+    if (buttonId === 'close_daily_missions') {
+      engine.closeDailyMissions();
+      return;
+    }
+    if (buttonId === 'claim_daily_bonus') {
+      const c = engine.claimDailyAllBonusCoins();
+      if (c > 0) {
+        saveCurrent();
+        platform.playAudio('ui_unlock', 0.9);
+        platform.vibrate('medium');
+        vfx.showToast(formatTemplate(s.dailyToastClaimed, { coins: c }), '#FFE866', 2.4);
+      }
+      return;
+    }
+    if (buttonId.startsWith('claim_daily_')) {
+      const missionId = buttonId.slice('claim_daily_'.length);
+      const c = engine.claimDailyMissionById(missionId);
+      if (c > 0) {
+        saveCurrent();
+        platform.playAudio('ui_unlock', 0.9);
+        platform.vibrate('medium');
+        vfx.showToast(formatTemplate(s.dailyToastClaimed, { coins: c }), '#FFE866', 2.4);
+      }
+      return;
+    }
 
     if (buttonId === 'play_classic') {
       vfx.clearRound();
@@ -351,7 +546,11 @@ export function startBatagorGame(
     }
     if (buttonId === 'restart_game') {
       vfx.clearRound();
-      engine.startRun(engine.mode, { isReplay: true });
+      if (engine.mode === 'saga' && engine.activeSagaStage) {
+        engine.startSagaStage(engine.activeSagaStage.id, { isReplay: true });
+      } else {
+        engine.startRun(engine.mode, { isReplay: true });
+      }
       return;
     }
     if (buttonId === 'go_home') {
@@ -422,7 +621,9 @@ export function startBatagorGame(
       return;
     }
     if (buttonId === 'revive_ad') {
-      void runRewardedAd('classic_revive', () => {
+      const placement: RewardedAdPlacement =
+        engine.reviveReason === 'saga_continue' ? 'saga_continue' : 'classic_revive';
+      void runRewardedAd(placement, () => {
         if (engine.reviveFromAd()) {
           vfx.showToast(s.adRevivedToast, '#6BFFB0', 2.4);
           platform.playAudio('ui_unlock', 0.85);
@@ -454,33 +655,8 @@ export function startBatagorGame(
       });
       return;
     }
-    if (buttonId === 'share_score') {
-      const modeName = engine.mode === 'arcade' ? s.modeArcade : s.modeClassic;
-      const rawTitle = formatTemplate(s.shareMessageTemplate, {
-        score: engine.score,
-        mode: modeName,
-      });
-      const title = options?.brandName
-        ? rawTitle.replace(/Batagor Master/g, options.brandName)
-        : rawTitle;
-      void platform
-        .shareScore({
-          title,
-          query: `mode=${engine.mode}&score=${engine.score}`,
-          score: engine.score,
-          mode: engine.mode,
-        })
-        .then((res) => {
-          if (destroyed) return;
-          if (res.ok) {
-            vfx.showToast(res.simulated ? s.shareToastSim : s.shareToastOk, '#8DF7B7', 2.4);
-          } else {
-            vfx.showToast(s.shareToastFail, '#FF9E9E', 2.2);
-          }
-        })
-        .catch(() => {
-          if (!destroyed) vfx.showToast(s.shareToastFail, '#FF9E9E', 2.2);
-        });
+    if (buttonId === 'share_score' || buttonId === 'share_card') {
+      void shareSnapshotCard();
       return;
     }
     if (buttonId === 'toggle_plate_showcase') {
@@ -795,6 +971,30 @@ export function startBatagorGame(
         case 'spawn_whoosh': {
           break;
         }
+        case 'saga_phase': {
+          const text = ev.phase === 1 ? s.sagaBossPhase2 : s.sagaBossPhase3;
+          vfx.spawnCallout({
+            x: LOGICAL_WIDTH * 0.5,
+            y: 300,
+            text,
+            color: ev.phase === 1 ? '#FFE854' : '#FF8A65',
+            strokeColor: '#2B1002',
+            fontSize: 38,
+            duration: 1.35,
+            isBanner: true,
+          });
+          platform.playAudio(ev.phase === 1 ? 'fever_start' : 'combo_angklung', 0.92);
+          platform.vibrate('medium');
+          break;
+        }
+        case 'saga_vault_claimed': {
+          dirty = true;
+          break;
+        }
+        case 'daily_mission_ready': {
+          vfx.showToast(s.dailyToastComplete, '#8DF7B7', 2.8);
+          break;
+        }
       }
     }
 
@@ -802,6 +1002,16 @@ export function startBatagorGame(
       saveCurrent();
     }
   };
+
+  const SAGA_STATIC_BUTTONS = new Set<string>([
+    'saga_close',
+    'saga_jump_active',
+    'saga_prev_chapter',
+    'saga_next_chapter',
+    'open_shop',
+    'open_daily_missions',
+    'saga_quick_play',
+  ]);
 
   // Pointer listeners (adapter delivers coords already in logical 540×960)
   const onTouchStart = (pt: TouchPoint) => {
@@ -826,10 +1036,39 @@ export function startBatagorGame(
     }
 
     if (engine.screen === 'GAME_OVER' && engine.plateShowcaseMode) {
+      if (hitId === 'share_card') {
+        pressedButtonId = 'share_card';
+        activePointerId = pt.id;
+        return;
+      }
       engine.togglePlateShowcase(false);
       platform.playAudio('ui_tap', 0.45);
       activePointerId = null;
       pressedButtonId = null;
+      return;
+    }
+
+    if (engine.screen === 'SAGA_MAP') {
+      if (
+        engine.sagaSelectedStageId !== null ||
+        (hitId !== null && SAGA_STATIC_BUTTONS.has(hitId))
+      ) {
+        activePointerId = pt.id;
+        pressedButtonId = hitId;
+        sagaDragging = false;
+        sagaDragMoved = false;
+        return;
+      }
+      engine.releaseSagaMapDrag(0);
+      activePointerId = pt.id;
+      pressedButtonId = hitId;
+      sagaDragging = true;
+      sagaDragMoved = false;
+      sagaDragStartX = pt.x;
+      sagaDragStartY = pt.y;
+      sagaDragLastY = pt.y;
+      sagaDragLastMs = platform.now();
+      sagaDragVelocity = 0;
       return;
     }
 
@@ -885,6 +1124,27 @@ export function startBatagorGame(
   const onTouchMove = (pt: TouchPoint) => {
     if (destroyed || activePointerId === null || pt.id !== activePointerId) return;
 
+    // Vertical inertial scroll drag on Tur Kuliner Bandung Saga Map
+    if (engine.screen === 'SAGA_MAP' && sagaDragging) {
+      const totalDy = pt.y - sagaDragStartY;
+      const totalDx = pt.x - sagaDragStartX;
+      if (!sagaDragMoved && Math.hypot(totalDx, totalDy) >= 10) {
+        sagaDragMoved = true;
+        pressedButtonId = null;
+      }
+      if (sagaDragMoved) {
+        const nowMs = platform.now();
+        const dtSec = Math.max(0.008, (nowMs - sagaDragLastMs) / 1000);
+        const deltaScroll = -(pt.y - sagaDragLastY);
+        engine.scrollSagaMapBy(deltaScroll);
+        const instVel = deltaScroll / dtSec;
+        sagaDragVelocity = sagaDragVelocity * 0.55 + instVel * 0.45;
+        sagaDragLastY = pt.y;
+        sagaDragLastMs = nowMs;
+      }
+      return;
+    }
+
     const dx = pt.x - lastTouchX;
     const dy = pt.y - lastTouchY;
     const dist = Math.sqrt(dx * dx + dy * dy);
@@ -914,23 +1174,35 @@ export function startBatagorGame(
       }
       if (titleSwipeDistance >= 36) {
         const crossed = findHitButton(pt.x, pt.y);
-        if (crossed === 'play_classic' || crossed === 'play_arcade') {
+        if (
+          crossed === 'open_saga_map' ||
+          crossed === 'play_classic' ||
+          crossed === 'play_arcade'
+        ) {
           const angle = Math.atan2(dy, dx);
           vfx.clearRound();
           vfx.spawnSliceEffect(
-            crossed === 'play_classic' ? 'batagor_tahu' : 'jeruk_limau',
+            crossed === 'open_saga_map'
+              ? 'batagor_emas'
+              : crossed === 'play_classic'
+                ? 'batagor_tahu'
+                : 'jeruk_limau',
             pt.x,
             pt.y,
             angle,
-            false,
+            crossed === 'open_saga_map',
           );
-          platform.playAudio('slice_crunch', 0.8);
+          platform.playAudio(crossed === 'open_saga_map' ? 'golden_hit' : 'slice_crunch', 0.8);
           platform.vibrate('light');
           pressedButtonId = null;
           activePointerId = null;
           titleSwipeDistance = 0;
           vfx.clearTrail();
-          engine.startRun(crossed === 'play_classic' ? 'classic' : 'arcade');
+          if (crossed === 'open_saga_map') {
+            engine.openSagaMap();
+          } else {
+            engine.startRun(crossed === 'play_classic' ? 'classic' : 'arcade');
+          }
           return;
         }
       }
@@ -963,6 +1235,23 @@ export function startBatagorGame(
     shopPadSwiping = false;
     titleSwipeDistance = 0;
 
+    if (engine.screen === 'SAGA_MAP' && sagaDragging) {
+      const wasDrag = sagaDragMoved;
+      const target = pressedButtonId;
+      const vel = sagaDragVelocity;
+      sagaDragging = false;
+      sagaDragMoved = false;
+      sagaDragVelocity = 0;
+      pressedButtonId = null;
+      activePointerId = null;
+      if (wasDrag) {
+        engine.releaseSagaMapDrag(vel);
+      } else if (target !== null && findHitButton(pt.x, pt.y) === target) {
+        handleUiAction(target);
+      }
+      return;
+    }
+
     if (pressedButtonId !== null) {
       const hitAtRelease = findHitButton(pt.x, pt.y);
       const target = pressedButtonId;
@@ -982,6 +1271,9 @@ export function startBatagorGame(
       activePointerId = null;
       pressedButtonId = null;
       shopPadSwiping = false;
+      sagaDragging = false;
+      sagaDragMoved = false;
+      sagaDragVelocity = 0;
       titleSwipeDistance = 0;
       vfx.clearTrail();
     }
@@ -1000,6 +1292,9 @@ export function startBatagorGame(
     }
     activePointerId = null;
     pressedButtonId = null;
+    sagaDragging = false;
+    sagaDragMoved = false;
+    sagaDragVelocity = 0;
     vfx.clearTrail();
     platform.pauseAllAudio();
     saveCurrent();
@@ -1008,6 +1303,9 @@ export function startBatagorGame(
   platform.onShow(() => {
     if (destroyed) return;
     lastFrameMs = platform.now();
+    if (ensureDailyMissionsFresh(engine.save)) {
+      saveCurrent();
+    }
     if (!engine.save.muted) {
       platform.resumeBgm();
     }
@@ -1177,6 +1475,18 @@ export function startBatagorGame(
         engine.closeShop();
         return true;
       }
+      if (engine.screen === 'DAILY_MISSIONS') {
+        engine.closeDailyMissions();
+        return true;
+      }
+      if (engine.screen === 'SAGA_MAP') {
+        if (engine.sagaSelectedStageId !== null) {
+          engine.closeSagaSheet();
+          return true;
+        }
+        engine.goHome();
+        return true;
+      }
       if (engine.screen === 'STAGE_INTRO') {
         vfx.clearRound();
         engine.goHome();
@@ -1198,6 +1508,11 @@ export function startBatagorGame(
       }
       if (engine.screen === 'GAME_OVER' && engine.plateShowcaseMode) {
         engine.togglePlateShowcase(false);
+        return true;
+      }
+      if (engine.screen === 'GAME_OVER' && engine.mode === 'saga') {
+        vfx.clearRound();
+        engine.openSagaMap(engine.activeSagaStage?.id);
         return true;
       }
       if (engine.screen === 'GAME_OVER' || engine.screen === 'REVIVE_PROMPT') {
@@ -1228,6 +1543,22 @@ export function startBatagorGame(
     previewV140LiveForDev() {
       vfx.clearRound();
       engine.startV140DemoWave();
+    },
+    previewSagaMapForDev(unlockedUpTo = 8) {
+      vfx.clearRound();
+      engine.previewSagaMapForDev(unlockedUpTo);
+    },
+    previewDailyMissionsForDev() {
+      vfx.clearRound();
+      engine.previewDailyMissionsForDev();
+    },
+    previewSagaVictoryForDev(stageId = 5, stars: 1 | 2 | 3 = 3) {
+      vfx.clearRound();
+      engine.previewSagaVictoryForDev(stageId, stars);
+    },
+    startSagaStageForDev(stageId: number) {
+      vfx.clearRound();
+      engine.startSagaStage(stageId, { skipIntro: true });
     },
   };
 }

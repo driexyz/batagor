@@ -29,11 +29,26 @@ if (import.meta.env.DEV) {
   (window as unknown as Record<string, unknown>).__previewComedyLive = () =>
     app.previewComedyLiveForDev();
   (window as unknown as Record<string, unknown>).__getFps = () => app.getFps();
+  (window as unknown as Record<string, unknown>).__batagorPreview = {
+    v140Live: () => app.previewV140LiveForDev(),
+    comedyLive: () => app.previewComedyLiveForDev(),
+    plating: (count: number, bomb = false, comedy = 0) =>
+      app.previewPlatingForDev(count, bomb, comedy),
+    sagaMap: (unlockedUpTo = 8) => app.previewSagaMapForDev(unlockedUpTo),
+    dailyMissions: () => app.previewDailyMissionsForDev(),
+    sagaStage: (stageId = 8) => app.startSagaStageForDev(stageId),
+    sagaVictory: (stageId = 5, stars: 1 | 2 | 3 = 3) =>
+      app.previewSagaVictoryForDev(stageId, stars),
+  };
 
   const params = new URLSearchParams(window.location.search);
   const previewRaw = params.get('previewPlating');
   const comedyLive = params.get('previewComedyLive') === '1';
-  if (previewRaw !== null || comedyLive) {
+  if (params.get('previewSaga') === '1') {
+    window.setTimeout(() => app.previewSagaMapForDev(8), 180);
+  } else if (params.get('previewDaily') === '1') {
+    window.setTimeout(() => app.previewDailyMissionsForDev(), 180);
+  } else if (previewRaw !== null || comedyLive) {
     if (comedyLive) {
       window.setTimeout(() => {
         app.previewComedyLiveForDev();

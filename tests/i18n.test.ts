@@ -87,6 +87,13 @@ describe('i18n EN/ID bundle parity', () => {
       expect(getStrings('id').boardNames[id].length).toBeGreaterThan(0);
       expect(getStrings('en').landmarkTitles[id].length).toBeGreaterThan(0);
     }
+    expect(getStrings('id').modeSaga).toBe('TUR BANDUNG');
+    expect(getStrings('en').modeSaga).toBe('BANDUNG TOUR');
+    expect(getStrings('id').sagaSheetStart).toBe('GASKEUN, MANG!');
+    expect(getStrings('id').dailyTitle).toBe('MISI HARIAN');
+    expect(getStrings('en').dailyTitle).toBe('DAILY MISSIONS');
+    expect(getStrings('id').shareCardButton).toBe('KARTU PAMER');
+    expect(getStrings('en').shareCardButton).toBe('FLEX CARD');
     expect(JSON.stringify(TRANSLATIONS).toLowerCase()).not.toContain('surabi');
   });
 

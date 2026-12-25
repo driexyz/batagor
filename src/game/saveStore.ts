@@ -3,15 +3,25 @@ import type {
   BoardId,
   Locale,
   RevisitClaimState,
+  SagaRegionProgress,
+  SagaSaveState,
   SaveData,
 } from '../types/contracts';
 import { BLADE_DEFS, BOARD_DEFS } from './catalog';
+import {
+  generateDailyMissions,
+  getLocalDateKey,
+  sanitizeDailyMissions,
+} from './dailyMissions';
 
 export const SAVE_STORAGE_KEY = 'batagor_master_save_v1';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+const MAX_BANDUNG_STAGES = 35;
 
 const VALID_BLADE_IDS = Object.keys(BLADE_DEFS) as BladeId[];
 const VALID_BOARD_IDS = Object.keys(BOARD_DEFS) as BoardId[];
+const VALID_VAULT_STARS = new Set<number>([15, 35, 60, 85, 105]);
+const VALID_BOSS_STAGES = new Set<number>([5, 10, 15, 20, 25, 30, 35]);
 
 function isBladeId(value: unknown): value is BladeId {
   return typeof value === 'string' && (VALID_BLADE_IDS as string[]).includes(value);
@@ -50,7 +60,98 @@ function sanitizeClaims(raw: unknown): RevisitClaimState {
   return claims;
 }
 
-export function createDefaultSave(locale: Locale = 'en'): SaveData {
+export function createDefaultSagaRegionProgress(): SagaRegionProgress {
+  return {
+    highestUnlocked: 1,
+    stars: {},
+    claimedVaults: [],
+    claimedBossChests: [],
+  };
+}
+
+export function createDefaultSagaState(): SagaSaveState {
+  return {
+    activeRegion: 'bandung',
+    regions: {
+      bandung: createDefaultSagaRegionProgress(),
+    },
+  };
+}
+
+function sanitizeSagaRegionProgress(raw: unknown): SagaRegionProgress {
+  if (!raw || typeof raw !== 'object') {
+    return createDefaultSagaRegionProgress();
+  }
+  const obj = raw as Record<string, unknown>;
+  const highestRaw = safeNonNegativeInt(obj.highestUnlocked, 1);
+  const highestUnlocked = Math.max(1, Math.min(MAX_BANDUNG_STAGES, highestRaw));
+
+  const stars: Record<string, number> = {};
+  if (obj.stars && typeof obj.stars === 'object') {
+    const starRecord = obj.stars as Record<string, unknown>;
+    for (const key of Object.keys(starRecord)) {
+      const stageId = Number(key);
+      const val = starRecord[key];
+      if (
+        Number.isInteger(stageId) &&
+        stageId >= 1 &&
+        stageId <= MAX_BANDUNG_STAGES &&
+        typeof val === 'number' &&
+        Number.isFinite(val) &&
+        val >= 1
+      ) {
+        stars[String(stageId)] = Math.min(3, Math.floor(val));
+      }
+    }
+  }
+
+  const vaultSet = new Set<number>();
+  if (Array.isArray(obj.claimedVaults)) {
+    for (const v of obj.claimedVaults) {
+      if (typeof v === 'number' && VALID_VAULT_STARS.has(v)) {
+        vaultSet.add(v);
+      }
+    }
+  }
+
+  const bossSet = new Set<number>();
+  if (Array.isArray(obj.claimedBossChests)) {
+    for (const b of obj.claimedBossChests) {
+      if (typeof b === 'number' && VALID_BOSS_STAGES.has(b)) {
+        bossSet.add(b);
+      }
+    }
+  }
+
+  return {
+    highestUnlocked,
+    stars,
+    claimedVaults: Array.from(vaultSet).sort((a, b) => a - b),
+    claimedBossChests: Array.from(bossSet).sort((a, b) => a - b),
+  };
+}
+
+function sanitizeSagaState(raw: unknown): SagaSaveState {
+  if (!raw || typeof raw !== 'object') {
+    return createDefaultSagaState();
+  }
+  const obj = raw as Record<string, unknown>;
+  const regionsRaw =
+    obj.regions && typeof obj.regions === 'object'
+      ? (obj.regions as Record<string, unknown>)
+      : {};
+  return {
+    activeRegion: 'bandung',
+    regions: {
+      bandung: sanitizeSagaRegionProgress(regionsRaw.bandung),
+    },
+  };
+}
+
+export function createDefaultSave(
+  locale: Locale = 'en',
+  dateKey: string = getLocalDateKey(),
+): SaveData {
   return {
     version: SAVE_VERSION,
     coins: 0,
@@ -64,32 +165,35 @@ export function createDefaultSave(locale: Locale = 'en'): SaveData {
     muted: false,
     revisitClaims: {},
     totalSliced: 0,
+    saga: createDefaultSagaState(),
+    dailyMissions: generateDailyMissions(dateKey),
   };
 }
 
 export function loadSave(
   getStorage: (key: string) => string | null,
   defaultLocale: Locale,
+  dateKey: string = getLocalDateKey(),
 ): SaveData {
   let rawText: string | null = null;
   try {
     rawText = getStorage(SAVE_STORAGE_KEY);
   } catch {
-    return createDefaultSave(defaultLocale);
+    return createDefaultSave(defaultLocale, dateKey);
   }
   if (!rawText || typeof rawText !== 'string') {
-    return createDefaultSave(defaultLocale);
+    return createDefaultSave(defaultLocale, dateKey);
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
   } catch {
-    return createDefaultSave(defaultLocale);
+    return createDefaultSave(defaultLocale, dateKey);
   }
 
   if (!parsed || typeof parsed !== 'object') {
-    return createDefaultSave(defaultLocale);
+    return createDefaultSave(defaultLocale, dateKey);
   }
 
   const obj = parsed as Record<string, unknown>;
@@ -138,6 +242,8 @@ export function loadSave(
     muted: Boolean(obj.muted),
     revisitClaims: sanitizeClaims(obj.revisitClaims),
     totalSliced: safeNonNegativeInt(obj.totalSliced, 0),
+    saga: sanitizeSagaState(obj.saga),
+    dailyMissions: sanitizeDailyMissions(obj.dailyMissions, dateKey),
   };
 }
 

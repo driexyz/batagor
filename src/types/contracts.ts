@@ -1,10 +1,12 @@
 export const LOGICAL_WIDTH = 540;
 export const LOGICAL_HEIGHT = 960;
 
-export type GameMode = 'classic' | 'arcade';
+export type GameMode = 'classic' | 'arcade' | 'saga';
 
 export type GameScreen =
   | 'TITLE'
+  | 'SAGA_MAP'
+  | 'DAILY_MISSIONS'
   | 'STAGE_INTRO'
   | 'PLAYING'
   | 'PAUSED'
@@ -14,6 +16,8 @@ export type GameScreen =
   | 'SHOP';
 
 export type Locale = 'en' | 'id';
+
+export type RegionId = 'bandung';
 
 export type SlapstickAnimalId = 'cicak' | 'kecoa';
 
@@ -112,6 +116,44 @@ export type RevisitClaimState = {
   ADD_TO_DESKTOP?: number; // timestamp (ms) of once-ever claim
 };
 
+export interface SagaRegionProgress {
+  highestUnlocked: number;
+  stars: Record<string, number>;
+  claimedVaults: number[];
+  claimedBossChests: number[];
+}
+
+export interface SagaSaveState {
+  activeRegion: RegionId;
+  regions: Record<RegionId, SagaRegionProgress>;
+}
+
+export type DailyMissionKind =
+  | 'slice_any'
+  | 'slice_snack'
+  | 'combos'
+  | 'play_saga'
+  | 'plate_mountain'
+  | 'slice_golden'
+  | 'clean_run'
+  | 'earn_coins';
+
+export interface DailyMissionItem {
+  id: string;
+  kind: DailyMissionKind;
+  targetEntity?: SliceableEntityId;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  claimed: boolean;
+}
+
+export interface DailyMissionsState {
+  dateKey: string;
+  missions: DailyMissionItem[];
+  allBonusClaimed: boolean;
+}
+
 export interface SaveData {
   version: number;
   coins: number;
@@ -125,6 +167,8 @@ export interface SaveData {
   muted: boolean;
   revisitClaims: RevisitClaimState;
   totalSliced: number;
+  saga: SagaSaveState;
+  dailyMissions: DailyMissionsState;
 }
 
 export interface RevisitRewardInfo {
@@ -148,7 +192,8 @@ export interface RevisitRewardResult {
 export type RewardedAdPlacement =
   | 'classic_revive'
   | 'double_coins'
-  | 'shop_free_coins';
+  | 'shop_free_coins'
+  | 'saga_continue';
 
 export type RewardedAdStatus = 'completed' | 'closed_early' | 'unavailable' | 'error';
 
@@ -204,6 +249,8 @@ export interface SharePayload {
   query: string;
   score: number;
   mode: GameMode;
+  stageLabel?: string;
+  stars?: number;
 }
 
 export interface ShareResult {
@@ -252,6 +299,7 @@ export interface PlatformAdapter {
   checkRevisitMissionReward(): Promise<RevisitRewardInfo>;
   reportMissionRewardGranted(): void;
   shareScore(payload: SharePayload): Promise<ShareResult>;
+  shareImage?(canvas: PlatformCanvas, payload: SharePayload): Promise<ShareResult>;
   reportReady(): void; // calls reportScene({ sceneId: 9999 }) once
 }
 

@@ -30,6 +30,12 @@ import {
   type RankId,
 } from './catalog';
 import {
+  applyRunToDailyMissions,
+  claimDailyAllBonus,
+  claimDailyMission,
+  ensureDailyMissionsFresh,
+} from './dailyMissions';
+import {
   GRAVITY,
   PLAY_MAX_X,
   PLAY_MIN_X,
@@ -39,6 +45,16 @@ import {
   segmentIntersectsCircle,
   type WaveSpawnItem,
 } from './physics';
+import {
+  BANDUNG_STAGES,
+  SAGA_STAR_VAULTS,
+  getNextUnfinishedStageId,
+  getSagaMapLayout,
+  getSagaStage,
+  getTotalSagaStars,
+  type SagaStageDef,
+} from './sagaCatalog';
+import { SagaDirector } from './sagaDirector';
 
 export type ComboTier = 'mantap' | 'raoseun' | 'lada_pisan' | 'gaskeun';
 export type ShopTab = 'blades' | 'boards';
@@ -201,7 +217,22 @@ export type GameEvent =
       coinsEarned: number;
     }
   | { type: 'save_dirty' }
-  | { type: 'spawn_whoosh'; count: number };
+  | { type: 'spawn_whoosh'; count: number }
+  | { type: 'saga_phase'; phase: number }
+  | { type: 'saga_vault_claimed'; starsRequired: number; coins: number }
+  | { type: 'daily_mission_ready'; count: number };
+
+export interface SagaRunResult {
+  stageId: number;
+  won: boolean;
+  stars: number;
+  prevStars: number;
+  firstClearCoins: number;
+  bossChestCoins: number;
+  unlockedNextStage: boolean;
+  progressPct: number;
+  failReason?: 'time' | 'hazard' | 'comedy';
+}
 
 export interface ShopActionResult {
   action: 'unlocked' | 'equipped' | 'insufficient';
@@ -231,6 +262,9 @@ export const STAGE_INTRO_EXPRESS_SEC = 0.50;
 export const PLATING_OUTRO_FULL_SEC = 2.15;
 export const PLATING_OUTRO_EMPTY_SEC = 1.00;
 export const MAX_PLATED_PIECES = 2000;
+
+export const SAGA_VIEWPORT_TOP = 126;
+export const SAGA_VIEWPORT_BOTTOM = 876;
 
 const MAX_RUN_SLICED_BUFFER = 3000;
 
@@ -277,6 +311,7 @@ export class GameEngine {
   public kuahTimer = 0;
   public reviveTimer = 0;
   public reviveUsed = false;
+  public reviveReason: 'cabai' | 'saga_continue' = 'cabai';
   public invulnTimer = 0;
 
   public comboCount = 0;
@@ -290,11 +325,29 @@ export class GameEngine {
   public runComedyCount = 0;
   public runSlicedItems: HalvedEntityId[] = [];
   public runRimAnimals: SlapstickAnimalId[] = [];
+  public runEntityCounts: Partial<Record<SliceableEntityId, number>> = {};
+  public runCombosLanded = 0;
+  public runHazardHits = 0;
+  public runGoldenHits = 0;
   public doubleCoinsClaimed = false;
   public isNewBest = false;
   public lastRank: RankId = 'pemula';
   public gameOverReason: 'lives' | 'bomb' | 'time' = 'lives';
   private runFinalized = false;
+
+  // v1.5.0 Saga Map & Runtime State
+  public activeSagaStage: SagaStageDef | null = null;
+  public sagaDirector: SagaDirector | null = null;
+  public sagaResult: SagaRunResult | null = null;
+  public sagaFailReasonPending: 'time' | 'hazard' | 'comedy' = 'time';
+  public sagaScrollY = 0;
+  public sagaScrollTargetY: number | null = null;
+  public sagaScrollVelocity = 0;
+  public sagaSelectedStageId: number | null = null;
+  public sagaSheetAnim = 0;
+  public sagaLockedShakeStageId: number | null = null;
+  public sagaLockedShakeTimer = 0;
+  private previousScreenBeforeDaily: GameScreen = 'TITLE';
 
   public stageIntroTimer = 0;
   public stageIntroDuration = STAGE_INTRO_FULL_SEC;
@@ -326,6 +379,38 @@ export class GameEngine {
     this.save = initialSave;
     this.rng = rng;
     this.initTitleFloaters();
+    this.sagaScrollY = this.getDefaultSagaScrollY();
+  }
+
+  public getActiveBoardId(): BoardId {
+    if (this.mode === 'saga' && this.activeSagaStage) {
+      return this.activeSagaStage.boardId;
+    }
+    return this.save.equippedBoard;
+  }
+
+  public getSagaProgress() {
+    return this.save.saga.regions[this.save.saga.activeRegion];
+  }
+
+  public getSagaMaxScrollY(): number {
+    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const viewportH = SAGA_VIEWPORT_BOTTOM - SAGA_VIEWPORT_TOP;
+    return Math.max(0, layout.totalHeight - viewportH);
+  }
+
+  private getScrollYForWorldY(worldY: number, viewportFrac = 0.55): number {
+    const viewportH = SAGA_VIEWPORT_BOTTOM - SAGA_VIEWPORT_TOP;
+    const raw = worldY - viewportH * viewportFrac;
+    return Math.max(0, Math.min(this.getSagaMaxScrollY(), raw));
+  }
+
+  private getDefaultSagaScrollY(focusStageId?: number): number {
+    const progress = this.getSagaProgress();
+    const targetId = focusStageId ?? getNextUnfinishedStageId(progress);
+    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const node = layout.nodes.find((n) => n.stageId === targetId) ?? layout.nodes[0];
+    return this.getScrollYForWorldY(node.worldY, 0.58);
   }
 
   private initTitleFloaters(): void {
@@ -415,7 +500,16 @@ export class GameEngine {
   }
 
   public startRun(mode: GameMode, options?: StartRunOptions): void {
+    if (mode === 'saga') {
+      this.startSagaStage(this.activeSagaStage?.id ?? getNextUnfinishedStageId(this.getSagaProgress()), options);
+      return;
+    }
+    ensureDailyMissionsFresh(this.save);
     this.mode = mode;
+    this.activeSagaStage = null;
+    this.sagaDirector = null;
+    this.sagaResult = null;
+    this.reviveReason = 'cabai';
     this.score = 0;
     this.lives = CLASSIC_START_LIVES;
     this.timeRemaining = ARCADE_DURATION_SEC;
@@ -433,6 +527,10 @@ export class GameEngine {
     this.runComedyCount = 0;
     this.runSlicedItems = [];
     this.runRimAnimals = [];
+    this.runEntityCounts = {};
+    this.runCombosLanded = 0;
+    this.runHazardHits = 0;
+    this.runGoldenHits = 0;
     this.doubleCoinsClaimed = false;
     this.isNewBest = false;
     this.lastRank = 'pemula';
@@ -451,26 +549,234 @@ export class GameEngine {
     this.kuahCooldown = KUAH_MIN_ELAPSED_SEC;
     this.events = [];
 
+    const boardId = this.getActiveBoardId();
     if (options?.skipIntro) {
       this.screen = 'PLAYING';
-      this.lastIntroBoard = this.save.equippedBoard;
+      this.lastIntroBoard = boardId;
       this.spawnOpeningWave();
       return;
     }
 
-    const isExpress = Boolean(
-      options?.isReplay && this.lastIntroBoard === this.save.equippedBoard,
-    );
+    const isExpress = Boolean(options?.isReplay && this.lastIntroBoard === boardId);
     this.stageIntroExpress = isExpress;
     this.stageIntroDuration = isExpress ? STAGE_INTRO_EXPRESS_SEC : STAGE_INTRO_FULL_SEC;
     this.stageIntroTimer = 0;
-    this.lastIntroBoard = this.save.equippedBoard;
+    this.lastIntroBoard = boardId;
     this.screen = 'STAGE_INTRO';
     this.events.push({
       type: 'stage_intro_start',
-      boardId: this.save.equippedBoard,
+      boardId,
       express: isExpress,
     });
+  }
+
+  public startSagaStage(stageId: number, options?: StartRunOptions): void {
+    ensureDailyMissionsFresh(this.save);
+    const stage = getSagaStage(stageId, this.save.saga.activeRegion);
+    this.mode = 'saga';
+    this.activeSagaStage = stage;
+    this.sagaDirector = new SagaDirector(stage);
+    this.sagaResult = null;
+    this.sagaSelectedStageId = null;
+    this.sagaSheetAnim = 0;
+    this.reviveReason = 'saga_continue';
+    this.sagaFailReasonPending = 'time';
+
+    this.score = 0;
+    this.lives = CLASSIC_START_LIVES;
+    this.timeRemaining = stage.timeLimitSec > 0 ? stage.timeLimitSec : 0;
+    this.elapsedSec = 0;
+    this.frenzyTimer = 0;
+    this.kuahTimer = 0;
+    this.reviveTimer = 0;
+    this.reviveUsed = false;
+    this.invulnTimer = 0;
+    this.comboCount = 0;
+    this.comboWindowTimer = 0;
+    this.runBonusCoins = 0;
+    this.runCoinsEarned = 0;
+    this.runSlicedCount = 0;
+    this.runComedyCount = 0;
+    this.runSlicedItems = [];
+    this.runRimAnimals = [];
+    this.runEntityCounts = {};
+    this.runCombosLanded = 0;
+    this.runHazardHits = 0;
+    this.runGoldenHits = 0;
+    this.doubleCoinsClaimed = false;
+    this.isNewBest = false;
+    this.lastRank = 'pemula';
+    this.gameOverReason = 'time';
+    this.runFinalized = false;
+    this.platingTimer = 0;
+    this.platingDuration = PLATING_OUTRO_FULL_SEC;
+    this.plating = null;
+    this.plateShowcaseMode = false;
+    this.platingDropCueIdx = 0;
+    this.platingSauceCueEmitted = false;
+    this.entities = [];
+    this.pendingSpawns = [];
+    this.waveCooldown = 0.28;
+    this.frenzyBurstCooldown = 0.55;
+    this.kuahCooldown = KUAH_MIN_ELAPSED_SEC;
+    this.events = [];
+
+    // Try-Before-You-Buy: never mutate save.equippedBoard or save.unlockedBoards!
+    const boardId = stage.boardId;
+    if (options?.skipIntro) {
+      this.screen = 'PLAYING';
+      this.lastIntroBoard = boardId;
+      this.spawnOpeningWave();
+      return;
+    }
+
+    const isExpress = Boolean(options?.isReplay && this.lastIntroBoard === boardId);
+    this.stageIntroExpress = isExpress;
+    this.stageIntroDuration = isExpress ? STAGE_INTRO_EXPRESS_SEC : STAGE_INTRO_FULL_SEC;
+    this.stageIntroTimer = 0;
+    this.lastIntroBoard = boardId;
+    this.screen = 'STAGE_INTRO';
+    this.events.push({
+      type: 'stage_intro_start',
+      boardId,
+      express: isExpress,
+    });
+  }
+
+  public openSagaMap(focusStageId?: number): void {
+    this.plateShowcaseMode = false;
+    this.entities = [];
+    this.pendingSpawns = [];
+    this.sagaSelectedStageId = null;
+    this.sagaSheetAnim = 0;
+    this.sagaScrollVelocity = 0;
+    this.sagaScrollTargetY = null;
+    const progress = this.getSagaProgress();
+    const targetId = focusStageId ?? getNextUnfinishedStageId(progress);
+    this.sagaScrollY = this.getDefaultSagaScrollY(targetId);
+    this.screen = 'SAGA_MAP';
+  }
+
+  public selectSagaStage(stageId: number): boolean {
+    const progress = this.getSagaProgress();
+    if (stageId > progress.highestUnlocked) {
+      this.sagaLockedShakeStageId = stageId;
+      this.sagaLockedShakeTimer = 0.42;
+      return false;
+    }
+    this.sagaSelectedStageId = stageId;
+    this.sagaSheetAnim = 0;
+    this.sagaScrollVelocity = 0;
+    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const node = layout.nodes.find((n) => n.stageId === stageId);
+    if (node) {
+      // Position the selected node neatly above the bottom sheet (y≈235)
+      this.sagaScrollTargetY = this.getScrollYForWorldY(node.worldY, 0.22);
+    }
+    return true;
+  }
+
+  public closeSagaSheet(): void {
+    this.sagaSelectedStageId = null;
+    this.sagaSheetAnim = 0;
+  }
+
+  public scrollSagaMapBy(deltaY: number): void {
+    const maxScroll = this.getSagaMaxScrollY();
+    this.sagaScrollTargetY = null;
+    const next = this.sagaScrollY + deltaY;
+    // Soft rubber-band overscroll of up to 72px
+    this.sagaScrollY = Math.max(-72, Math.min(maxScroll + 72, next));
+  }
+
+  public releaseSagaMapDrag(velocityY: number): void {
+    const maxScroll = this.getSagaMaxScrollY();
+    if (this.sagaScrollY < 0 || this.sagaScrollY > maxScroll) {
+      this.sagaScrollVelocity = 0;
+      return;
+    }
+    this.sagaScrollVelocity = Math.max(-2200, Math.min(2200, velocityY));
+  }
+
+  public jumpSagaMapToActive(): void {
+    const activeId = getNextUnfinishedStageId(this.getSagaProgress());
+    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const node = layout.nodes.find((n) => n.stageId === activeId) ?? layout.nodes[0];
+    this.sagaScrollVelocity = 0;
+    this.sagaScrollTargetY = this.getScrollYForWorldY(node.worldY, 0.56);
+  }
+
+  public jumpSagaMapToChapter(chapterIndex: number): void {
+    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const clampedIdx = Math.max(0, Math.min(layout.chapterBounds.length - 1, chapterIndex));
+    const bounds = layout.chapterBounds[clampedIdx];
+    this.sagaScrollVelocity = 0;
+    this.sagaScrollTargetY = this.getScrollYForWorldY(bounds.midY, 0.5);
+  }
+
+  public getCurrentSagaChapterIndex(): number {
+    const layout = getSagaMapLayout(this.save.saga.activeRegion);
+    const centerWorldY = this.sagaScrollY + (SAGA_VIEWPORT_BOTTOM - SAGA_VIEWPORT_TOP) * 0.48;
+    let bestIdx = 0;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < layout.chapterBounds.length; i += 1) {
+      const b = layout.chapterBounds[i];
+      const dist = Math.abs(b.midY - centerWorldY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = b.chapterIndex;
+      }
+    }
+    return bestIdx;
+  }
+
+  public claimSagaVault(starsRequired: number): number {
+    const progress = this.getSagaProgress();
+    const vault = SAGA_STAR_VAULTS.find((v) => v.starsRequired === starsRequired);
+    if (!vault) return 0;
+    if (progress.claimedVaults.includes(starsRequired)) return 0;
+    const totalStars = getTotalSagaStars(progress);
+    if (totalStars < starsRequired) return 0;
+    progress.claimedVaults.push(starsRequired);
+    progress.claimedVaults.sort((a, b) => a - b);
+    this.save.coins += vault.coins;
+    this.events.push({ type: 'saga_vault_claimed', starsRequired, coins: vault.coins });
+    this.events.push({ type: 'save_dirty' });
+    return vault.coins;
+  }
+
+  public openDailyMissions(fromScreen?: GameScreen): void {
+    ensureDailyMissionsFresh(this.save);
+    this.plateShowcaseMode = false;
+    const src = fromScreen ?? this.screen;
+    this.previousScreenBeforeDaily = src === 'SAGA_MAP' ? 'SAGA_MAP' : 'TITLE';
+    this.screen = 'DAILY_MISSIONS';
+  }
+
+  public closeDailyMissions(): void {
+    if (this.screen === 'DAILY_MISSIONS') {
+      this.screen = this.previousScreenBeforeDaily === 'SAGA_MAP' ? 'SAGA_MAP' : 'TITLE';
+    }
+  }
+
+  public claimDailyMissionById(missionId: string): number {
+    ensureDailyMissionsFresh(this.save);
+    const coins = claimDailyMission(this.save.dailyMissions, missionId);
+    if (coins > 0) {
+      this.save.coins += coins;
+      this.events.push({ type: 'save_dirty' });
+    }
+    return coins;
+  }
+
+  public claimDailyAllBonusCoins(): number {
+    ensureDailyMissionsFresh(this.save);
+    const coins = claimDailyAllBonus(this.save.dailyMissions);
+    if (coins > 0) {
+      this.save.coins += coins;
+      this.events.push({ type: 'save_dirty' });
+    }
+    return coins;
   }
 
   public skipStageIntro(): void {
@@ -485,17 +791,20 @@ export class GameEngine {
     this.spawnOpeningWave();
     this.events.push({
       type: 'stage_intro_complete',
-      boardId: this.save.equippedBoard,
+      boardId: this.getActiveBoardId(),
     });
   }
 
   private spawnOpeningWave(): void {
-    // Immediately launch an inviting opening volley
-    const opener = generateWave(this.mode, 0, false, this.rng);
-    // Keep opening wave friendly (no hazards on very first second)
+    // Immediately launch an inviting opening volley (no hazards on first second!)
+    const profile =
+      this.mode === 'saga' && this.sagaDirector
+        ? this.sagaDirector.getActiveWaveProfile(false)
+        : undefined;
+    const opener = generateWave(this.mode, 0, false, this.rng, true, profile);
     const friendly = opener.filter((item) => !getEntityDef(item.entityId).isHazard);
     if (friendly.length === 0) {
-      const fallback = CORE_SNACK_IDS[0];
+      const fallback = profile?.allowedSnacks[0] ?? CORE_SNACK_IDS[0];
       this.spawnFromItem({
         entityId: fallback,
         startX: 220,
@@ -512,7 +821,7 @@ export class GameEngine {
         this.pendingSpawns.push({ ...friendly[i], timer: friendly[i].delay });
       }
     }
-    this.waveCooldown = this.mode === 'arcade' ? 1.45 : 1.75;
+    this.waveCooldown = this.mode === 'arcade' ? 1.45 : this.mode === 'saga' ? 1.35 : 1.75;
   }
 
   public pause(): void {
@@ -538,6 +847,10 @@ export class GameEngine {
     this.comboWindowTimer = 0;
     this.runComedyCount = 0;
     this.runRimAnimals = [];
+    this.activeSagaStage = null;
+    this.sagaDirector = null;
+    this.sagaSelectedStageId = null;
+    this.sagaSheetAnim = 0;
     this.plating = null;
     this.plateShowcaseMode = false;
     this.platingTimer = 0;
@@ -553,7 +866,8 @@ export class GameEngine {
       this.previousScreenBeforeShop === 'PAUSED' ||
       this.previousScreenBeforeShop === 'REVIVE_PROMPT' ||
       this.previousScreenBeforeShop === 'STAGE_INTRO' ||
-      this.previousScreenBeforeShop === 'PLATING_OUTRO'
+      this.previousScreenBeforeShop === 'PLATING_OUTRO' ||
+      this.previousScreenBeforeShop === 'DAILY_MISSIONS'
     ) {
       this.previousScreenBeforeShop = 'TITLE';
     }
@@ -572,7 +886,13 @@ export class GameEngine {
 
   public closeShop(): void {
     if (this.screen === 'SHOP') {
-      this.screen = this.previousScreenBeforeShop === 'GAME_OVER' ? 'GAME_OVER' : 'TITLE';
+      if (this.previousScreenBeforeShop === 'GAME_OVER') {
+        this.screen = 'GAME_OVER';
+      } else if (this.previousScreenBeforeShop === 'SAGA_MAP') {
+        this.screen = 'SAGA_MAP';
+      } else {
+        this.screen = 'TITLE';
+      }
     }
   }
 
@@ -668,6 +988,44 @@ export class GameEngine {
       return;
     }
 
+    if (this.screen === 'SAGA_MAP') {
+      if (this.sagaLockedShakeTimer > 0) {
+        this.sagaLockedShakeTimer = Math.max(0, this.sagaLockedShakeTimer - dt);
+        if (this.sagaLockedShakeTimer === 0) {
+          this.sagaLockedShakeStageId = null;
+        }
+      }
+      if (this.sagaSelectedStageId !== null && this.sagaSheetAnim < 1) {
+        this.sagaSheetAnim = Math.min(1, this.sagaSheetAnim + dt / 0.24);
+      }
+      const maxScroll = this.getSagaMaxScrollY();
+      if (this.sagaScrollTargetY !== null) {
+        const diff = this.sagaScrollTargetY - this.sagaScrollY;
+        if (Math.abs(diff) < 1.2) {
+          this.sagaScrollY = this.sagaScrollTargetY;
+          this.sagaScrollTargetY = null;
+        } else {
+          this.sagaScrollY += diff * Math.min(1, dt * 11);
+        }
+      } else if (Math.abs(this.sagaScrollVelocity) > 8) {
+        this.sagaScrollY += this.sagaScrollVelocity * dt;
+        this.sagaScrollVelocity *= Math.exp(-6.5 * dt);
+        if (this.sagaScrollY < -68 || this.sagaScrollY > maxScroll + 68) {
+          this.sagaScrollVelocity *= 0.4;
+        }
+      } else {
+        this.sagaScrollVelocity = 0;
+        if (this.sagaScrollY < 0) {
+          this.sagaScrollY += (0 - this.sagaScrollY) * Math.min(1, dt * 12);
+          if (Math.abs(this.sagaScrollY) < 0.8) this.sagaScrollY = 0;
+        } else if (this.sagaScrollY > maxScroll) {
+          this.sagaScrollY += (maxScroll - this.sagaScrollY) * Math.min(1, dt * 12);
+          if (Math.abs(maxScroll - this.sagaScrollY) < 0.8) this.sagaScrollY = maxScroll;
+        }
+      }
+      return;
+    }
+
     if (this.screen === 'STAGE_INTRO') {
       this.stageIntroTimer += dt;
       if (this.stageIntroTimer >= this.stageIntroDuration) {
@@ -698,7 +1056,12 @@ export class GameEngine {
       return;
     }
 
-    if (this.screen === 'PAUSED' || this.screen === 'GAME_OVER' || this.screen === 'SHOP') {
+    if (
+      this.screen === 'PAUSED' ||
+      this.screen === 'GAME_OVER' ||
+      this.screen === 'SHOP' ||
+      this.screen === 'DAILY_MISSIONS'
+    ) {
       return;
     }
 
@@ -706,7 +1069,11 @@ export class GameEngine {
       this.reviveTimer -= dt;
       if (this.reviveTimer <= 0) {
         this.reviveTimer = 0;
-        this.finalizeGameOver('bomb');
+        if (this.reviveReason === 'saga_continue') {
+          this.finalizeSagaRun(false, this.sagaFailReasonPending);
+        } else {
+          this.finalizeGameOver('bomb');
+        }
       }
       return;
     }
@@ -726,11 +1093,17 @@ export class GameEngine {
       }
     }
 
+    const sagaStage = this.mode === 'saga' ? this.activeSagaStage : null;
+    const sagaDir = this.mode === 'saga' ? this.sagaDirector : null;
+    const sagaBossFrenzy = Boolean(
+      sagaStage && sagaDir && sagaStage.archetype === 'tour_boss' && sagaDir.bossPhase === 1,
+    );
+
     if (this.frenzyTimer > 0) {
       this.frenzyTimer = Math.max(0, this.frenzyTimer - dt);
       this.frenzyBurstCooldown -= dt;
       if (this.frenzyBurstCooldown <= 0 && this.frenzyTimer > 0.6) {
-        const burst = generateFrenzySideBurst(this.rng);
+        const burst = generateFrenzySideBurst(this.rng, sagaStage?.allowedSnacks);
         for (let i = 0; i < burst.length; i += 1) {
           this.pendingSpawns.push({ ...burst[i], timer: burst[i].delay });
         }
@@ -739,9 +1112,10 @@ export class GameEngine {
       }
     }
 
+    const allowKuah = !sagaStage || sagaStage.allowedSpecials.includes('batagor_kuah');
     if (this.kuahTimer > 0) {
       this.kuahTimer = Math.max(0, this.kuahTimer - dt);
-    } else {
+    } else if (allowKuah) {
       this.kuahCooldown -= dt;
       if (this.elapsedSec >= KUAH_MIN_ELAPSED_SEC && this.kuahCooldown <= 0) {
         const kuahActive =
@@ -755,12 +1129,44 @@ export class GameEngine {
       }
     }
 
-    // In Arcade mode, Mode Kuah Hangat pauses the countdown timer!
+    // Countdown timer (Arcade & timed Saga stages pause during Mode Kuah Hangat!)
     if (this.mode === 'arcade' && this.kuahTimer <= 0) {
       this.timeRemaining -= dt;
       if (this.timeRemaining <= 0) {
         this.timeRemaining = 0;
         this.finalizeGameOver('time');
+        return;
+      }
+    } else if (this.mode === 'saga' && sagaStage && sagaStage.timeLimitSec > 0 && this.kuahTimer <= 0) {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    }
+
+    // Evaluate live Saga stage objectives / Boss phases / auto-win / near-miss continue
+    if (this.mode === 'saga' && sagaDir) {
+      const res = sagaDir.step(dt, this.score, this.timeRemaining);
+      if (res.phaseChanged !== undefined) {
+        this.events.push({ type: 'saga_phase', phase: res.phaseChanged });
+        if (res.phaseChanged === 1) {
+          this.frenzyTimer = Math.max(this.frenzyTimer, sagaStage?.bossPhases?.[1].durationSec ?? 12);
+          this.frenzyBurstCooldown = 0.4;
+          this.clearHazards();
+        }
+      }
+      if (res.status === 'won') {
+        this.finalizeSagaRun(true);
+        return;
+      }
+      if (res.status === 'failed') {
+        const failReason = res.failReason ?? 'time';
+        if (sagaDir.canOfferNearMissContinue(this.score, this.reviveUsed)) {
+          this.sagaFailReasonPending = failReason;
+          this.reviveReason = 'saga_continue';
+          this.reviveTimer = REVIVE_WINDOW_SEC;
+          this.clearHazards();
+          this.screen = 'REVIVE_PROMPT';
+          return;
+        }
+        this.finalizeSagaRun(false, failReason);
         return;
       }
     }
@@ -778,11 +1184,26 @@ export class GameEngine {
     // Schedule next wave (hazard/comedy spawning paused during Frenzy & Kuah Hangat!)
     this.waveCooldown -= dt;
     if (this.waveCooldown <= 0) {
-      const isFrenzy = this.frenzyTimer > 0;
+      const isFrenzy = this.frenzyTimer > 0 || sagaBossFrenzy;
       const suppressHazards = isFrenzy || this.kuahTimer > 0;
-      const wave = generateWave(this.mode, this.elapsedSec, isFrenzy, this.rng, suppressHazards);
+      const profile = sagaDir ? sagaDir.getActiveWaveProfile(isFrenzy) : undefined;
+      const wave = generateWave(
+        this.mode,
+        this.elapsedSec,
+        isFrenzy,
+        this.rng,
+        suppressHazards,
+        profile,
+      );
       for (let i = 0; i < wave.length; i += 1) {
         this.pendingSpawns.push({ ...wave[i], timer: wave[i].delay });
+      }
+      // Side-cannon bursts for high chapters (Pasupati / Lembang) & Golden Harvest
+      if (profile?.sideCannonChance && this.rng() < profile.sideCannonChance) {
+        const sideBurst = generateFrenzySideBurst(this.rng, profile.allowedSnacks);
+        for (let i = 0; i < sideBurst.length; i += 1) {
+          this.pendingSpawns.push({ ...sideBurst[i], timer: 0.28 + sideBurst[i].delay });
+        }
       }
       if (wave.length > 0) {
         this.events.push({ type: 'spawn_whoosh', count: wave.length });
@@ -792,14 +1213,20 @@ export class GameEngine {
         this.waveCooldown = 1.05 + this.rng() * 0.3;
       } else if (this.mode === 'arcade') {
         this.waveCooldown = Math.max(0.85, 1.55 - difficulty * 0.55) + this.rng() * 0.25;
+      } else if (this.mode === 'saga') {
+        const spd = sagaStage?.speedMultiplier ?? 1;
+        this.waveCooldown = Math.max(0.82, (1.42 - difficulty * 0.36) / spd) + this.rng() * 0.22;
       } else {
         this.waveCooldown = Math.max(1.05, 1.9 - difficulty * 0.65) + this.rng() * 0.35;
       }
     }
 
-    // Warm slow-motion while Mode Kuah Hangat is active
+    // Warm slow-motion while Mode Kuah Hangat is active + safe Saga speed multiplier on entityDt
+    const baseSpeedMult = sagaStage?.speedMultiplier ?? 1.0;
     const entityDt =
-      this.kuahTimer > 0 ? dt * (this.mode === 'arcade' ? 0.72 : 0.68) : dt;
+      dt *
+      baseSpeedMult *
+      (this.kuahTimer > 0 ? (this.mode === 'arcade' ? 0.72 : 0.68) : 1.0);
 
     // Advance entities
     let gameEnded = false;
@@ -956,6 +1383,8 @@ export class GameEngine {
         this.score = Math.max(0, this.score - 5);
         this.comboCount = 0;
         this.comboWindowTimer = 0;
+        this.runHazardHits += 1;
+        this.sagaDirector?.onHazardHit();
         this.events.push({
           type: 'gosong_hit',
           x: e.x,
@@ -972,8 +1401,12 @@ export class GameEngine {
         this.score = Math.max(0, this.score - PARE_PENALTY_PTS);
         this.comboCount = 0;
         this.comboWindowTimer = 0;
+        this.runHazardHits += 1;
+        this.sagaDirector?.onHazardHit();
         const timePenalty =
-          this.mode === 'arcade' ? PARE_ARCADE_TIME_PENALTY_SEC : 0;
+          this.mode === 'arcade' || (this.mode === 'saga' && (this.activeSagaStage?.timeLimitSec ?? 0) > 0)
+            ? PARE_ARCADE_TIME_PENALTY_SEC
+            : 0;
         if (timePenalty > 0) {
           this.timeRemaining = Math.max(0, this.timeRemaining - timePenalty);
         }
@@ -997,6 +1430,7 @@ export class GameEngine {
         this.comboCount = 0;
         this.comboWindowTimer = 0;
         this.runComedyCount += 1;
+        this.sagaDirector?.onComedyHit();
         if (isSlapstickAnimal(e.entityId)) {
           if (this.runRimAnimals.length < 16) {
             this.runRimAnimals.push(e.entityId);
@@ -1030,11 +1464,14 @@ export class GameEngine {
       this.score += pts;
       this.runBonusCoins += coins;
       this.runSlicedCount += 1;
+      this.runEntityCounts[e.entityId] = (this.runEntityCounts[e.entityId] ?? 0) + 1;
+      this.sagaDirector?.onSnackSliced(e.entityId);
       if (this.runSlicedItems.length < MAX_RUN_SLICED_BUFFER) {
         this.runSlicedItems.push(e.entityId);
       }
 
       if (e.entityId === 'batagor_emas') {
+        this.runGoldenHits += 1;
         e.hitCooldown = GOLDEN_HIT_COOLDOWN_SEC;
         e.goldenHits += 1;
         // Bouncy piñata lift on each slash while hovering
@@ -1197,6 +1634,8 @@ export class GameEngine {
       const bonusCoins = count - 1;
       this.score += bonusPoints;
       this.runBonusCoins += bonusCoins;
+      this.runCombosLanded += 1;
+      this.sagaDirector?.onCombo(count);
       this.events.push({
         type: 'combo',
         count,
@@ -1213,9 +1652,12 @@ export class GameEngine {
   private handleCabaiHit(bomb: ActiveEntity): void {
     this.comboCount = 0;
     this.comboWindowTimer = 0;
+    this.runHazardHits += 1;
+    this.sagaDirector?.onHazardHit();
 
     if (this.mode === 'classic') {
       if (!this.reviveUsed) {
+        this.reviveReason = 'cabai';
         this.screen = 'REVIVE_PROMPT';
         this.reviveTimer = REVIVE_WINDOW_SEC;
         this.clearHazards();
@@ -1242,7 +1684,7 @@ export class GameEngine {
       return;
     }
 
-    // Arcade Rush: penalty + shockwave clear nearby entities, never ends run
+    // Arcade Rush & Saga: penalty + shockwave clear nearby entities, never ends run abruptly
     this.score = Math.max(0, this.score - 10);
     this.invulnTimer = 0.6;
     for (let i = this.entities.length - 1; i >= 0; i -= 1) {
@@ -1284,10 +1726,22 @@ export class GameEngine {
       return false;
     }
     this.reviveUsed = true;
-    this.lives = Math.max(1, this.lives);
     this.invulnTimer = REVIVE_INVULN_SEC;
     this.reviveTimer = 0;
     this.clearHazards();
+
+    if (this.reviveReason === 'saga_continue' && this.sagaDirector) {
+      const rescue = this.sagaDirector.applyContinueRescue(this.sagaFailReasonPending);
+      if (rescue.addedTimeSec > 0) {
+        this.timeRemaining += rescue.addedTimeSec;
+      }
+      this.screen = 'PLAYING';
+      this.waveCooldown = Math.max(this.waveCooldown, 0.55);
+      this.events.push({ type: 'revive_success' });
+      return true;
+    }
+
+    this.lives = Math.max(1, this.lives);
     this.screen = 'PLAYING';
     this.waveCooldown = Math.max(this.waveCooldown, 0.75);
     this.events.push({ type: 'revive_success' });
@@ -1296,15 +1750,140 @@ export class GameEngine {
 
   public declineRevive(): void {
     if (this.screen === 'REVIVE_PROMPT') {
-      this.lives = 0;
-      this.finalizeGameOver('bomb');
+      if (this.reviveReason === 'saga_continue') {
+        this.finalizeSagaRun(false, this.sagaFailReasonPending);
+      } else {
+        this.lives = 0;
+        this.finalizeGameOver('bomb');
+      }
     }
+  }
+
+  private recordDailyMissionsForRun(sagaWon: boolean): void {
+    ensureDailyMissionsFresh(this.save);
+    const newlyDone = applyRunToDailyMissions(this.save.dailyMissions, {
+      mode: this.mode,
+      totalSliced: this.runSlicedCount,
+      entityCounts: this.runEntityCounts,
+      combosLanded: this.runCombosLanded,
+      goldenHits: this.runGoldenHits,
+      hazardHits: this.runHazardHits,
+      coinsEarned: this.runCoinsEarned,
+      sagaWon,
+    });
+    if (newlyDone > 0) {
+      this.events.push({ type: 'daily_mission_ready', count: newlyDone });
+    }
+  }
+
+  private finalizeSagaRun(
+    won: boolean,
+    failReason?: 'time' | 'hazard' | 'comedy',
+  ): void {
+    if (this.runFinalized) return;
+    this.runFinalized = true;
+    const stage = this.activeSagaStage;
+    const dir = this.sagaDirector;
+    if (!stage || !dir) {
+      this.finalizeGameOver('time');
+      return;
+    }
+
+    if (this.comboWindowTimer > 0 && this.comboCount >= 3) {
+      this.flushCombo();
+    }
+    this.comboCount = 0;
+    this.comboWindowTimer = 0;
+    this.frenzyTimer = 0;
+    this.kuahTimer = 0;
+
+    const reason: 'lives' | 'bomb' | 'time' =
+      failReason === 'hazard' ? 'bomb' : 'time';
+    this.gameOverReason = reason;
+
+    const progress = this.getSagaProgress();
+    const key = String(stage.id);
+    const prevStars = progress.stars[key] ?? 0;
+    const stars = dir.computeStars(won, this.score, this.timeRemaining);
+    const progressPct = Math.round(dir.getProgressFraction(this.score) * 100);
+
+    let firstClearCoins = 0;
+    let bossChestCoins = 0;
+    let unlockedNextStage = false;
+
+    if (won) {
+      if (stars > prevStars) {
+        progress.stars[key] = stars;
+      }
+      if (prevStars === 0) {
+        firstClearCoins = stage.firstClearCoins;
+      } else {
+        firstClearCoins = stage.replayCoins;
+      }
+      if (
+        stage.isBoss &&
+        stage.bossChestCoins &&
+        !progress.claimedBossChests.includes(stage.id)
+      ) {
+        bossChestCoins = stage.bossChestCoins;
+        progress.claimedBossChests.push(stage.id);
+        progress.claimedBossChests.sort((a, b) => a - b);
+      }
+      const nextId = Math.min(BANDUNG_STAGES.length, stage.id + 1);
+      if (stage.id < BANDUNG_STAGES.length && progress.highestUnlocked < nextId) {
+        progress.highestUnlocked = nextId;
+        unlockedNextStage = true;
+      }
+    }
+
+    const baseCoins = Math.floor(this.score / 5) + this.runBonusCoins;
+    this.runCoinsEarned = won
+      ? baseCoins + firstClearCoins + bossChestCoins
+      : Math.floor(baseCoins * 0.5);
+    this.save.coins += this.runCoinsEarned;
+    this.save.totalSliced += this.runSlicedCount;
+    this.lastRank = getRankForScore(this.score, 'arcade');
+    this.isNewBest = won && stars > prevStars;
+
+    this.sagaResult = {
+      stageId: stage.id,
+      won,
+      stars,
+      prevStars,
+      firstClearCoins,
+      bossChestCoins,
+      unlockedNextStage,
+      progressPct,
+      failReason,
+    };
+
+    this.recordDailyMissionsForRun(won);
+    this.events.push({ type: 'save_dirty' });
+
+    this.entities = [];
+    this.pendingSpawns = [];
+    this.plateShowcaseMode = false;
+    this.plating = this.buildPlatingState(reason);
+    this.platingTimer = 0;
+    this.platingDuration =
+      this.plating.tier === 'empty'
+        ? PLATING_OUTRO_EMPTY_SEC
+        : Math.min(2.1, this.plating.limeStartSec + 0.72);
+    this.platingDropCueIdx = 0;
+    this.platingSauceCueEmitted = false;
+    this.screen = 'PLATING_OUTRO';
+    this.events.push({
+      type: 'plating_start',
+      tier: this.plating.tier,
+      count: this.plating.totalSliced,
+    });
   }
 
   private finalizeGameOver(reason: 'lives' | 'bomb' | 'time' = 'lives'): void {
     if (this.runFinalized) return;
     this.runFinalized = true;
     this.gameOverReason = reason;
+    this.sagaResult = null;
 
     if (this.comboWindowTimer > 0 && this.comboCount >= 3) {
       this.flushCombo();
@@ -1330,6 +1909,8 @@ export class GameEngine {
     this.save.coins += this.runCoinsEarned;
     this.save.totalSliced += this.runSlicedCount;
     this.lastRank = getRankForScore(this.score, this.mode);
+
+    this.recordDailyMissionsForRun(false);
 
     // Persist immediately so coins & high scores are never lost if closed mid-outro
     this.events.push({ type: 'save_dirty' });
@@ -1934,7 +2515,55 @@ export class GameEngine {
 
   public resetSave(newSave: SaveData): void {
     this.save = newSave;
+    this.sagaScrollY = this.getDefaultSagaScrollY();
     this.goHome();
     this.events.push({ type: 'save_dirty' });
+  }
+
+  public previewSagaMapForDev(unlockedUpTo = 8): void {
+    const progress = this.getSagaProgress();
+    const maxUnlocked = Math.max(1, Math.min(BANDUNG_STAGES.length, unlockedUpTo));
+    progress.highestUnlocked = maxUnlocked;
+    for (let id = 1; id < maxUnlocked; id += 1) {
+      progress.stars[String(id)] = id % 3 === 0 ? 3 : id % 2 === 0 ? 2 : 1;
+    }
+    this.openSagaMap(maxUnlocked);
+  }
+
+  public previewDailyMissionsForDev(): void {
+    ensureDailyMissionsFresh(this.save);
+    if (this.save.dailyMissions.missions[0]) {
+      this.save.dailyMissions.missions[0].progress = this.save.dailyMissions.missions[0].target;
+    }
+    if (this.save.dailyMissions.missions[1]) {
+      this.save.dailyMissions.missions[1].progress = Math.ceil(
+        this.save.dailyMissions.missions[1].target * 0.6,
+      );
+    }
+    this.openDailyMissions('TITLE');
+  }
+
+  public previewSagaVictoryForDev(stageId = 5, stars: 1 | 2 | 3 = 3): void {
+    const stage = getSagaStage(stageId, this.save.saga.activeRegion);
+    this.startSagaStage(stage.id, { skipIntro: true });
+    this.score = Math.max(60, stage.starThresholds[2]);
+    this.timeRemaining = Math.max(18, stage.starThresholds[2]);
+    this.runSlicedCount = 42;
+    this.runSlicedItems = Array.from(
+      { length: 42 },
+      (_, i) => CORE_SNACK_IDS[i % CORE_SNACK_IDS.length],
+    );
+    if (this.sagaDirector) {
+      this.sagaDirector.snacksSliced = 42;
+      this.sagaDirector.platedPieces = 42;
+      this.sagaDirector.combosLanded = 6;
+      this.sagaDirector.bossPhase = 2;
+    }
+    this.finalizeSagaRun(true);
+    if (this.sagaResult) {
+      this.sagaResult.stars = stars;
+      this.getSagaProgress().stars[String(stage.id)] = stars;
+    }
+    this.skipPlatingOutro();
   }
 }
