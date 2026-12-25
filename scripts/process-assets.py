@@ -36,6 +36,15 @@ CONTACT_SHEET_PATH = Path(
     "8ccfe569-7658-46d8-91bf-cc17af5da500/scratch/asset_contact_sheet.png"
 )
 
+COMEDY_ENTITIES = [
+    "cicak",
+    "kecoa",
+    "pesawat_kertas",
+    "garpu_somay",
+    "telor_mentah",
+    "sendal_jepit",
+]
+
 ALL_ENTITIES = [
     "batagor_tahu",
     "siomay_goreng",
@@ -46,6 +55,7 @@ ALL_ENTITIES = [
     "batagor_emas",
     "cabai_bomb",
     "batagor_gosong",
+    *COMEDY_ENTITIES,
 ]
 
 SLICEABLE_ENTITIES = [
@@ -56,6 +66,11 @@ SLICEABLE_ENTITIES = [
     "kentang_goreng",
     "jeruk_limau",
     "batagor_emas",
+]
+
+HALVED_ENTITIES = [
+    *SLICEABLE_ENTITIES,
+    *COMEDY_ENTITIES,
 ]
 
 BOARDS = [
@@ -81,6 +96,13 @@ SLICE_STYLES = {
     "kentang_goreng": ((76, 38, 14), (190, 122, 36), (250, 224, 136)),
     "jeruk_limau": ((36, 72, 20), (232, 244, 186), (168, 224, 58)),
     "batagor_emas": ((94, 52, 10), (232, 154, 24), (255, 232, 94)),
+    # Comedy prank items (stylized, family-friendly, zero gore!)
+    "cicak": ((52, 74, 48), (168, 224, 152), (242, 248, 224)),
+    "kecoa": ((68, 34, 12), (236, 178, 38), (255, 244, 148)),
+    "pesawat_kertas": ((42, 62, 108), (178, 206, 244), (252, 253, 255)),
+    "garpu_somay": ((46, 56, 72), (170, 188, 210), (242, 248, 255)),
+    "telor_mentah": ((116, 62, 18), (250, 204, 21), (255, 250, 224)),
+    "sendal_jepit": ((24, 72, 118), (56, 189, 248), (248, 252, 255)),
 }
 
 
@@ -552,7 +574,7 @@ def make_split_checker(w: int, h: int, cell: int = 12) -> Image.Image:
 def build_contact_sheet() -> None:
     CONTACT_SHEET_PATH.parent.mkdir(parents=True, exist_ok=True)
     W = 1480
-    H = 1420
+    H = 1860
     sheet = Image.new("RGB", (W, H), (24, 22, 28))
     draw = ImageDraw.Draw(sheet)
 
@@ -565,12 +587,13 @@ def build_contact_sheet() -> None:
 
     draw.text((24, 16), "BATAGOR MASTER — ASSET QA CONTACT SHEET (split light/dark checkerboard)", fill=(255, 214, 102), font=font_title)
 
-    # Row 1: All 9 entity sprites (148px cells on split checker)
-    draw.text((24, 54), "ENTITIES (192x192 quantized RGBA PNG)", fill=(200, 210, 225), font=font)
+    # Row 1: 9 core/special/hazard entity sprites (148px cells on split checker)
+    draw.text((24, 54), "CORE/SPECIAL/HAZARD ENTITIES (192x192 quantized RGBA PNG)", fill=(200, 210, 225), font=font)
     cell = 148
     gap = 10
     y0 = 78
-    for idx, eid in enumerate(ALL_ENTITIES):
+    base_entities = [e for e in ALL_ENTITIES if e not in COMEDY_ENTITIES]
+    for idx, eid in enumerate(base_entities):
         x = 24 + idx * (cell + gap)
         bg = make_split_checker(cell, cell, cell=12)
         spr = Image.open(SPRITES_DIR / f"{eid}.png").convert("RGBA").resize((cell, cell), Image.Resampling.LANCZOS)
@@ -579,9 +602,9 @@ def build_contact_sheet() -> None:
         draw.rectangle([x, y0, x + cell, y0 + cell], outline=(90, 90, 105))
         draw.text((x + 2, y0 + cell + 4), eid, fill=(235, 235, 240), font=font_sm)
 
-    # Row 2: All 7 sliced half pairs (spread slightly so cut edges are clearly visible!)
+    # Row 2: All 7 food sliced half pairs (spread slightly so cut edges are clearly visible!)
     y1 = 266
-    draw.text((24, y1 - 24), "SLICED HALVES — 7 SLICEABLE ENTITIES (~30 deg cut + filling ribbon)", fill=(200, 210, 225), font=font)
+    draw.text((24, y1 - 24), "SLICED HALVES — 7 SLICEABLE FOOD ENTITIES (~30 deg cut + filling ribbon)", fill=(200, 210, 225), font=font)
     pw, ph = 196, 168
     pgap = 10
     for idx, eid in enumerate(SLICEABLE_ENTITIES):
@@ -635,36 +658,63 @@ def build_contact_sheet() -> None:
     draw.rectangle([828, y2, 1448, y2 + 240], outline=(90, 90, 105))
     draw.text((830, y2 + 244), "In-Game Contrast Preview (sprites on board_gerobak)", fill=(235, 235, 240), font=font_sm)
 
-    # Row 4: All 3 full boards (540x960 scaled to 342x608)
+    # Row 4: All 4 full boards (540x960 scaled to 250x444 to fit 4 across cleanly)
     y3 = 780
     draw.text((24, y3 - 24), "BOARDS (540x960 progressive JPEG q78)", fill=(200, 210, 225), font=font)
-    bw, bh = 342, 608
+    bw, bh = 250, 444
     for idx, (bname, bfile) in enumerate(BOARDS):
-        x = 24 + idx * (bw + 32)
+        x = 24 + idx * (bw + 24)
         bim = Image.open(BOARDS_DIR / bfile).convert("RGB").resize((bw, bh), Image.Resampling.LANCZOS)
-        # Overlay subtle sprite pair in center of last panel? No, keep boards clean to inspect text/clutter!
         sheet.paste(bim, (x, y3))
         draw.rectangle([x, y3, x + bw, y3 + bh], outline=(110, 110, 125))
         sz_kb = (BOARDS_DIR / bfile).stat().st_size / 1024.0
         draw.text((x + 2, y3 + bh + 6), f"{bfile} ({sz_kb:.1f} KB)", fill=(235, 235, 240), font=font_sm)
 
     # Summary box on bottom-right beside boards
-    sx, sy = 1148, 780
-    draw.rectangle([sx, sy, W - 24, sy + 608], fill=(32, 30, 38), outline=(90, 90, 105))
+    sx, sy = 1136, 780
+    draw.rectangle([sx, sy, W - 24, sy + 444], fill=(32, 30, 38), outline=(90, 90, 105))
     lines = ["ASSET SIZE AUDIT"]
     total_bytes = 0
-    for label, d in [("sprites/", SPRITES_DIR), ("boards/", BOARDS_DIR), ("icons/", ICONS_DIR)]:
+    for label, d in [("sprites/", SPRITES_DIR), ("boards/", BOARDS_DIR), ("landmarks/", LANDMARKS_DIR), ("icons/", ICONS_DIR)]:
         files = sorted(p for p in d.iterdir() if p.is_file())
         b = sum(p.stat().st_size for p in files)
         total_bytes += b
         lines.append(f"  {label:10s} {len(files):2d} files  {b/1024:6.1f} KB")
     lines.append("")
     lines.append(f"TOTAL: {total_bytes/1024:.1f} KB ({total_bytes/(1024*1024):.2f} MB)")
-    lines.append("BUDGET: < 1.50 MB")
-    lines.append("STATUS: " + ("PASS" if total_bytes < 1.5 * 1024 * 1024 else "OVER!"))
+    lines.append("BUDGET: < 1.80 MB")
+    lines.append("STATUS: " + ("PASS" if total_bytes < 1.8 * 1024 * 1024 else "OVER!"))
     for i, ln in enumerate(lines):
-        col = (120, 240, 140) if "PASS" in ln else ((255, 214, 102) if i in (0, 5) else (220, 224, 232))
-        draw.text((sx + 18, sy + 24 + i * 28), ln, fill=col, font=font if i in (0, 5, 7) else font_sm)
+        col = (120, 240, 140) if "PASS" in ln else ((255, 214, 102) if i in (0, 6) else (220, 224, 232))
+        draw.text((sx + 18, sy + 24 + i * 28), ln, fill=col, font=font if i in (0, 6, 8) else font_sm)
+
+    # Row 5: 6 Comedy Prank Sprites (v1.3.0)
+    y4 = 1296
+    draw.text((24, y4 - 24), "COMEDY PRANK ITEMS (v1.3.0 — 192x192 quantized RGBA PNG)", fill=(255, 190, 240), font=font)
+    ccell = 224
+    cgap = 16
+    for idx, eid in enumerate(COMEDY_ENTITIES):
+        x = 24 + idx * (ccell + cgap)
+        bg = make_split_checker(ccell, 180, cell=12)
+        spr = Image.open(SPRITES_DIR / f"{eid}.png").convert("RGBA").resize((172, 172), Image.Resampling.LANCZOS)
+        bg.paste(spr, ((ccell - 172) // 2, 4), spr)
+        sheet.paste(bg, (x, y4))
+        draw.rectangle([x, y4, x + ccell, y4 + 180], outline=(160, 110, 180))
+        draw.text((x + 4, y4 + 184), eid, fill=(255, 218, 248), font=font_sm)
+
+    # Row 6: 6 Comedy Prank Sliced Half Pairs (v1.3.0)
+    y5 = 1540
+    draw.text((24, y5 - 24), "COMEDY SLICED HALVES (v1.3.0 — stylized zero-gore L/R halves)", fill=(255, 190, 240), font=font)
+    for idx, eid in enumerate(COMEDY_ENTITIES):
+        x = 24 + idx * (ccell + cgap)
+        bg = make_split_checker(ccell, 180, cell=12)
+        hl = Image.open(SPRITES_DIR / f"{eid}_half_l.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
+        hr = Image.open(SPRITES_DIR / f"{eid}_half_r.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
+        bg.paste(hl, (10, 12), hl)
+        bg.paste(hr, (58, 12), hr)
+        sheet.paste(bg, (x, y5))
+        draw.rectangle([x, y5, x + ccell, y5 + 180], outline=(160, 110, 180))
+        draw.text((x + 4, y5 + 184), f"{eid} (L/R)", fill=(255, 218, 248), font=font_sm)
 
     sheet.save(CONTACT_SHEET_PATH, "PNG")
     print(f"Contact sheet saved to {CONTACT_SHEET_PATH}")
@@ -681,7 +731,7 @@ def main() -> None:
     LANDMARKS_DIR.mkdir(parents=True, exist_ok=True)
     ICONS_DIR.mkdir(parents=True, exist_ok=True)
 
-    print("=== Processing 9 Entity Sprites + 7 Sliced Half Pairs ===")
+    print(f"=== Processing {len(ALL_ENTITIES)} Entity Sprites + {len(HALVED_ENTITIES)} Sliced Half Pairs ===")
     for eid in ALL_ENTITIES:
         raw_path = RAW_DIR / f"{eid}.png"
         src = Image.open(raw_path)
@@ -695,7 +745,7 @@ def main() -> None:
             f"size={out_path.stat().st_size/1024:5.1f} KB"
         )
 
-        if eid in SLICEABLE_ENTITIES:
+        if eid in HALVED_ENTITIES:
             hl, hr = build_sliced_halves(sprite, eid)
             pl = SPRITES_DIR / f"{eid}_half_l.png"
             pr = SPRITES_DIR / f"{eid}_half_r.png"

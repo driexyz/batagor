@@ -3,9 +3,11 @@ import {
   LOGICAL_WIDTH,
   type BladeId,
   type BoardId,
+  type ComedyEntityId,
   type EntityId,
   type GameMode,
   type GameScreen,
+  type HalvedEntityId,
   type Locale,
   type RevisitRewardResult,
   type SaveData,
@@ -14,9 +16,11 @@ import {
 import {
   BLADE_DEFS,
   BOARD_DEFS,
+  COMEDY_ENTITY_IDS,
   CORE_SNACK_IDS,
   getEntityDef,
   getRankForScore,
+  isComedyEntity,
   isCoreSnack,
   isSliceableEntity,
   type RankId,
@@ -34,7 +38,7 @@ export type ShopTab = 'blades' | 'boards';
 export type PortionTier = 'empty' | 'hemat' | 'spesial' | 'juragan' | 'gunung';
 
 export interface PlatedPiece {
-  entityId: SliceableEntityId;
+  entityId: HalvedEntityId;
   side: 'left' | 'right';
   targetX: number; // plate-local offset (px at plateScale=1.0)
   targetY: number; // plate-local offset (px at plateScale=1.0)
@@ -50,6 +54,7 @@ export interface PlatingState {
   pieces: PlatedPiece[];
   tier: PortionTier;
   totalSliced: number;
+  comedyCount: number;
   hasLime: boolean;
   hasGolden: boolean;
   endedByBomb: boolean;
@@ -140,6 +145,14 @@ export type GameEvent =
       reviveOffered: boolean;
     }
   | { type: 'gosong_hit'; x: number; y: number; penalty: number }
+  | {
+      type: 'comedy_hit';
+      entityId: ComedyEntityId;
+      x: number;
+      y: number;
+      angle: number;
+      penalty: number;
+    }
   | { type: 'miss'; x: number; y: number; livesLeft: number }
   | { type: 'revive_success' }
   | { type: 'plating_start'; tier: PortionTier; count: number }
@@ -170,6 +183,7 @@ export const GOLDEN_HOVER_SEC = 2.2;
 export const GOLDEN_HIT_COOLDOWN_SEC = 0.1;
 export const COMBO_WINDOW_SEC = 0.22;
 export const REVIVE_INVULN_SEC = 1.5;
+export const COMEDY_PENALTY_PTS = 3;
 
 export const STAGE_INTRO_FULL_SEC = 2.15;
 export const STAGE_INTRO_EXPRESS_SEC = 0.50;
@@ -229,7 +243,8 @@ export class GameEngine {
   public runBonusCoins = 0;
   public runCoinsEarned = 0;
   public runSlicedCount = 0;
-  public runSlicedItems: SliceableEntityId[] = [];
+  public runComedyCount = 0;
+  public runSlicedItems: HalvedEntityId[] = [];
   public doubleCoinsClaimed = false;
   public isNewBest = false;
   public lastRank: RankId = 'pemula';
@@ -368,6 +383,7 @@ export class GameEngine {
     this.runBonusCoins = 0;
     this.runCoinsEarned = 0;
     this.runSlicedCount = 0;
+    this.runComedyCount = 0;
     this.runSlicedItems = [];
     this.doubleCoinsClaimed = false;
     this.isNewBest = false;
@@ -469,6 +485,7 @@ export class GameEngine {
     this.reviveTimer = 0;
     this.comboCount = 0;
     this.comboWindowTimer = 0;
+    this.runComedyCount = 0;
     this.plating = null;
     this.plateShowcaseMode = false;
     this.platingTimer = 0;
@@ -705,10 +722,31 @@ export class GameEngine {
         }
       }
 
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
-      e.vy += GRAVITY * dt;
-      e.rotation += e.spin * dt;
+      if (e.entityId === 'pesawat_kertas') {
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        if (e.vy > -180) {
+          e.vy += GRAVITY * 0.56 * dt;
+        } else {
+          e.vy += GRAVITY * dt;
+        }
+        e.rotation = Math.atan2(e.vy, e.vx) + 0.35;
+      } else if (e.entityId === 'kecoa') {
+        e.x += (e.vx + Math.sin(e.pulsePhase * 3.2) * 145) * dt;
+        e.y += e.vy * dt;
+        e.vy += GRAVITY * dt;
+        e.rotation += (e.spin * 0.5 + Math.sin(e.pulsePhase * 4.0) * 1.4) * dt;
+      } else if (e.entityId === 'cicak') {
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        e.vy += GRAVITY * dt;
+        e.rotation += (e.spin + Math.sin(e.pulsePhase * 2.8) * 2.2) * dt;
+      } else {
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        e.vy += GRAVITY * dt;
+        e.rotation += e.spin * dt;
+      }
 
       if (
         !e.enteredPlay &&
@@ -796,6 +834,30 @@ export class GameEngine {
           x: e.x,
           y: e.y,
           penalty: 5,
+        });
+        hits += 1;
+        continue;
+      }
+
+      // Non-fatal comedy prank distractors (-3 pts, breaks combo, joins Chaos Mode mountain!)
+      if (isComedyEntity(e.entityId)) {
+        if (this.invulnTimer > 0) continue;
+        e.sliced = true;
+        this.score = Math.max(0, this.score - COMEDY_PENALTY_PTS);
+        this.comboCount = 0;
+        this.comboWindowTimer = 0;
+        this.runComedyCount += 1;
+        this.runSlicedCount += 1;
+        if (this.runSlicedItems.length < MAX_RUN_SLICED_BUFFER) {
+          this.runSlicedItems.push(e.entityId);
+        }
+        this.events.push({
+          type: 'comedy_hit',
+          entityId: e.entityId,
+          x: e.x,
+          y: e.y,
+          angle: sliceAngle,
+          penalty: COMEDY_PENALTY_PTS,
         });
         hits += 1;
         continue;
@@ -974,12 +1036,14 @@ export class GameEngine {
 
   private clearHazards(): void {
     for (let i = this.entities.length - 1; i >= 0; i -= 1) {
-      if (getEntityDef(this.entities[i].entityId).isHazard) {
+      const def = getEntityDef(this.entities[i].entityId);
+      if (def.isHazard || def.isComedy) {
         this.entities.splice(i, 1);
       }
     }
     for (let i = this.pendingSpawns.length - 1; i >= 0; i -= 1) {
-      if (getEntityDef(this.pendingSpawns[i].entityId).isHazard) {
+      const def = getEntityDef(this.pendingSpawns[i].entityId);
+      if (def.isHazard || def.isComedy) {
         this.pendingSpawns.splice(i, 1);
       }
     }
@@ -1075,9 +1139,14 @@ export class GameEngine {
     return this.plateShowcaseMode;
   }
 
-  public startPlatingPreview(sliceCount: number, endedByBomb = false): void {
+  public startPlatingPreview(
+    sliceCount: number,
+    endedByBomb = false,
+    comedyCount = 0,
+  ): void {
     const safeCount = Math.max(0, Math.min(MAX_PLATED_PIECES, Math.floor(sliceCount)));
-    const mix: SliceableEntityId[] = [];
+    const safeComedy = Math.min(safeCount, Math.max(0, Math.floor(comedyCount)));
+    const mix: HalvedEntityId[] = [];
     for (let i = 0; i < safeCount; i += 1) {
       if (i % 19 === 11) {
         mix.push('batagor_emas');
@@ -1087,8 +1156,18 @@ export class GameEngine {
         mix.push(CORE_SNACK_IDS[i % CORE_SNACK_IDS.length]);
       }
     }
+    if (safeComedy > 0 && safeCount > 0) {
+      for (let c = 0; c < safeComedy; c += 1) {
+        const idx = Math.min(
+          safeCount - 1,
+          Math.floor(((c + 0.5) * safeCount) / safeComedy),
+        );
+        mix[idx] = COMEDY_ENTITY_IDS[c % COMEDY_ENTITY_IDS.length];
+      }
+    }
     this.mode = 'arcade';
     this.runSlicedCount = safeCount;
+    this.runComedyCount = safeComedy;
     this.runSlicedItems = mix;
     this.score = Math.max(safeCount, Math.round(safeCount * 1.4));
     this.runCoinsEarned = Math.floor(this.score / 4);
@@ -1116,6 +1195,26 @@ export class GameEngine {
     });
   }
 
+  public startComedyDemoWave(): void {
+    this.startRun('classic', { skipIntro: true });
+    this.score = 30;
+    this.entities = [];
+    this.pendingSpawns = [];
+    this.waveCooldown = 3.2;
+    const xs = [85, 160, 235, 310, 385, 455];
+    const ys = [470, 390, 320, 440, 360, 460];
+    for (let i = 0; i < COMEDY_ENTITY_IDS.length; i += 1) {
+      this.spawnEntityForTest({
+        entityId: COMEDY_ENTITY_IDS[i],
+        x: xs[i],
+        y: ys[i],
+        vx: (270 - xs[i]) * 0.14,
+        vy: -260 - (i % 2) * 35,
+        spin: i % 2 === 0 ? 1.4 : -1.4,
+      });
+    }
+  }
+
   private completePlatingOutro(): void {
     this.platingTimer = this.platingDuration;
     this.plateShowcaseMode = false;
@@ -1133,6 +1232,7 @@ export class GameEngine {
 
   private buildPlatingState(reason: 'lives' | 'bomb' | 'time'): PlatingState {
     const totalSliced = this.runSlicedCount;
+    const comedyCount = this.runComedyCount;
     const endedByBomb = reason === 'bomb';
     const hasLime = this.runSlicedItems.includes('jeruk_limau');
     const hasGolden = this.runSlicedItems.includes('batagor_emas');
@@ -1143,6 +1243,7 @@ export class GameEngine {
         pieces: [],
         tier: 'empty',
         totalSliced: 0,
+        comedyCount: 0,
         hasLime: false,
         hasGolden: false,
         endedByBomb,
@@ -1167,10 +1268,10 @@ export class GameEngine {
       tier = 'spesial';
     }
 
-    const sourceItems =
+    const sourceItems: HalvedEntityId[] =
       this.runSlicedItems.length > 0
         ? this.runSlicedItems
-        : (['batagor_tahu'] as SliceableEntityId[]);
+        : (['batagor_tahu'] as HalvedEntityId[]);
 
     // Dynamic cascade duration: snappy for small piles, sweeping epic rain for 600-slice mountains
     const rainSpan =
@@ -1206,6 +1307,7 @@ export class GameEngine {
                 sourceItems.length - 1,
                 Math.floor((i * sourceItems.length) / chosenSlots.length),
               );
+        const entityId = sourceItems[srcIdx];
         const jitterX = Math.sin(seed * 1.13 + i * 7.31) * 3.8;
         const jitterY = Math.cos(seed * 0.87 + i * 5.19) * 2.5;
         const rotJitter = Math.sin(seed * 2.1 + i * 4.7) * 0.22;
@@ -1218,12 +1320,12 @@ export class GameEngine {
             : 0.10 + (i / (chosenSlots.length - 1)) * rainSpan;
 
         pieces.push({
-          entityId: sourceItems[srcIdx],
+          entityId,
           side: i % 2 === 0 ? 'left' : 'right',
           targetX: slot.x + jitterX,
           targetY,
           rotation: slot.baseRot + rotJitter,
-          scale: slot.scale,
+          scale: slot.scale * (isComedyEntity(entityId) ? 1.14 : 1.0),
           dropDelay,
           dropDuration,
           startOffsetX: Math.sin(seed + i * 2.9) * 26,
@@ -1231,6 +1333,20 @@ export class GameEngine {
         });
       }
     } else {
+      // Split food vs comedy items so Chaos Mode biases comedy props onto front-facing cone slots!
+      const comedyPool: ComedyEntityId[] = [];
+      const foodPool: HalvedEntityId[] = [];
+      for (let i = 0; i < sourceItems.length; i += 1) {
+        const id = sourceItems[i];
+        if (isComedyEntity(id)) {
+          comedyPool.push(id);
+        } else {
+          foodPool.push(id);
+        }
+      }
+      const baseFood: HalvedEntityId[] =
+        foodPool.length > 0 ? foodPool : sourceItems;
+
       // True 3D conical Vogel Golden-Angle Spiral mountain packing ALL visualCount pieces 1-to-1!
       const baseRx = Math.min(116, 86 + Math.sqrt(visualCount) * 2.4);
       const baseCap = Math.min(24, Math.max(10, Math.round(baseRx / 5.0)));
@@ -1272,6 +1388,7 @@ export class GameEngine {
       const layerDy = visualCount >= 200 ? 12.5 : visualCount >= 60 ? 14.0 : 15.5;
       const goldenAngle = 2.3999632;
       let placedIdx = 0;
+      const frontSlotIndices: number[] = [];
 
       for (let L = 0; L < numLayers; L += 1) {
         const k = layerCounts[L];
@@ -1324,8 +1441,8 @@ export class GameEngine {
             visualCount === 1
               ? 0
               : Math.min(
-                  sourceItems.length - 1,
-                  Math.floor((placedIdx * sourceItems.length) / visualCount),
+                  baseFood.length - 1,
+                  Math.floor((placedIdx * baseFood.length) / visualCount),
                 );
           if (pt.targetY < peakY) peakY = pt.targetY;
 
@@ -1334,8 +1451,13 @@ export class GameEngine {
               ? 0.10
               : 0.10 + (placedIdx / (visualCount - 1)) * rainSpan;
 
+          // Largest targetY in each layer faces the camera (foreground of the cone!)
+          if (j >= Math.floor(layerPoints.length * 0.55)) {
+            frontSlotIndices.push(placedIdx);
+          }
+
           pieces.push({
-            entityId: sourceItems[srcIdx],
+            entityId: baseFood[srcIdx],
             side: placedIdx % 2 === 0 ? 'left' : 'right',
             targetX: pt.targetX,
             targetY: pt.targetY,
@@ -1349,6 +1471,32 @@ export class GameEngine {
           placedIdx += 1;
         }
       }
+
+      // Bias comedy prank halves onto front-facing slots distributed evenly up the mountain!
+      if (comedyPool.length > 0 && foodPool.length > 0) {
+        const comedyToPlace = Math.min(comedyPool.length, pieces.length);
+        const used = new Set<number>();
+        const candidatePool =
+          frontSlotIndices.length >= comedyToPlace
+            ? frontSlotIndices
+            : Array.from({ length: pieces.length }, (_, idx) => idx);
+        for (let m = 0; m < comedyToPlace; m += 1) {
+          let pickPos = Math.min(
+            candidatePool.length - 1,
+            Math.floor(((m + 0.5) * candidatePool.length) / comedyToPlace),
+          );
+          while (used.has(candidatePool[pickPos]) && pickPos < candidatePool.length - 1) {
+            pickPos += 1;
+          }
+          while (used.has(candidatePool[pickPos]) && pickPos > 0) {
+            pickPos -= 1;
+          }
+          const slotIdx = candidatePool[pickPos];
+          used.add(slotIdx);
+          pieces[slotIdx].entityId = comedyPool[m];
+          pieces[slotIdx].scale *= 1.14;
+        }
+      }
     }
 
     const heightCm = Math.round(Math.max(4, (26 - peakY) * 0.34));
@@ -1357,6 +1505,7 @@ export class GameEngine {
       pieces,
       tier,
       totalSliced,
+      comedyCount,
       hasLime,
       hasGolden,
       endedByBomb,

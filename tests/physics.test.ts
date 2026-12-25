@@ -193,7 +193,35 @@ describe('generateWave', () => {
       const earlyArcade = generateWave('arcade', 2, false, createMulberry32(seed));
       expect(earlyArcade.every((w) => !getEntityDef(w.entityId).isHazard)).toBe(true);
       expect(earlyArcade.every((w) => !getEntityDef(w.entityId).isSpecial)).toBe(true);
+      expect(earlyArcade.every((w) => !getEntityDef(w.entityId).isComedy)).toBe(true);
+      expect(frenzyWave.every((w) => !getEntityDef(w.entityId).isComedy)).toBe(true);
+      expect(earlyClassic.every((w) => !getEntityDef(w.entityId).isComedy)).toBe(true);
     }
+  });
+
+  it('spawns rare comedy items mid-game with valid arcs and hazard-safe separation', () => {
+    let comedyCount = 0;
+    for (let seed = 1; seed <= 250; seed += 1) {
+      const wave = generateWave('arcade', 25, false, createMulberry32(seed * 73));
+      for (let i = 0; i < wave.length; i += 1) {
+        const item = wave[i];
+        if (!getEntityDef(item.entityId).isComedy) continue;
+        comedyCount += 1;
+        expect(item.startX).toBeGreaterThanOrEqual(PLAY_MIN_X);
+        expect(item.startX).toBeLessThanOrEqual(PLAY_MAX_X);
+        expect(item.apexX).toBeGreaterThanOrEqual(PLAY_MIN_X);
+        expect(item.apexX).toBeLessThanOrEqual(PLAY_MAX_X);
+        expect(item.apexY).toBeGreaterThanOrEqual(APEX_MIN_Y);
+        expect(item.apexY).toBeLessThanOrEqual(APEX_MAX_Y);
+        for (let j = 0; j < i; j += 1) {
+          const other = wave[j];
+          expect(Math.abs(item.startX - other.startX)).toBeGreaterThanOrEqual(
+            MIN_HAZARD_SEPARATION - 1e-6,
+          );
+        }
+      }
+    }
+    expect(comedyCount).toBeGreaterThan(10);
   });
 });
 

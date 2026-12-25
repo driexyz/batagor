@@ -1303,6 +1303,140 @@ def gen_sauce_pour() -> List[float]:
     return buf
 
 
+def gen_comedy_boing() -> List[float]:
+    """Cartoon rubber-slap PLAK + springy pitch-swept boing (cicak / sendal jepit)."""
+    rng = random.Random(1301)
+    dur = 0.34
+    n = int(SR * dur)
+    buf = [0.0] * n
+    ph = 0.0
+    ph2 = 0.0
+    svf = SVF(1600.0, 1.4)
+    for i in range(n):
+        t = i / SR
+        # Sharp slap transient (PLAK!) in first 35ms
+        _, bp, _ = svf.process(rng.uniform(-1.0, 1.0))
+        slap = bp * math.exp(-t / 0.014) * 0.85
+        # Wobbly spring boing (195 -> 510 Hz with vibrato wobble)
+        sweep = 195.0 + 315.0 * (1.0 - math.exp(-t / 0.065))
+        wobble = 1.0 + 0.22 * math.sin(TWO_PI * 19.0 * t) * math.exp(-t / 0.24)
+        freq = sweep * wobble
+        ph += TWO_PI * freq / SR
+        ph2 += TWO_PI * (freq * 2.0) / SR
+        env = min(1.0, t / 0.006) * math.exp(-t / 0.16)
+        boing = (math.sin(ph) * 0.65 + math.sin(ph2) * 0.22) * env
+        buf[i] = slap + boing
+    add_bamboo_room(buf, wet=0.14)
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.55)
+    apply_edge_fade(buf, fade_in_ms=1.5, fade_out_ms=20.0)
+    normalize_peak(buf, -1.6)
+    return buf
+
+
+def gen_comedy_splat() -> List[float]:
+    """Goofy wet cartoon SPLORCH / BONK + quick downward slide whistle (kecoa / telor mentah)."""
+    rng = random.Random(1302)
+    dur = 0.36
+    n = int(SR * dur)
+    buf = [0.0] * n
+    ph_w = 0.0
+    ph_b = 0.0
+    svf = SVF(750.0, 2.2)
+    for i in range(n):
+        t = i / SR
+        # Wet squelch burst with falling bandpass
+        fc = 260.0 + 1850.0 * math.exp(-t / 0.055)
+        svf.set_params(fc, 2.0)
+        lp, bp, _ = svf.process(rng.uniform(-1.0, 1.0))
+        splat = (bp * 0.95 + lp * 0.35) * math.exp(-t / 0.055) * 0.9
+        # Cartoon bonk thump
+        fb = 95.0 + 210.0 * math.exp(-t / 0.025)
+        ph_b += TWO_PI * fb / SR
+        bonk = math.sin(ph_b) * math.exp(-t / 0.048) * 0.62
+        # Quick descending gag whistle
+        if t >= 0.03:
+            tw = t - 0.03
+            fw = 980.0 * math.exp(-tw / 0.14) + 280.0
+            ph_w += TWO_PI * fw / SR
+            whistle = math.sin(ph_w) * math.exp(-tw / 0.18) * min(1.0, tw / 0.012) * 0.34
+        else:
+            whistle = 0.0
+        buf[i] = splat + bonk + whistle
+    add_bamboo_room(buf, wet=0.14)
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.55)
+    apply_edge_fade(buf, fade_in_ms=1.5, fade_out_ms=22.0)
+    normalize_peak(buf, -1.6)
+    return buf
+
+
+def gen_comedy_clang() -> List[float]:
+    """Bright inharmonic aluminum fork TING-KLONTANG ring (garpu somay)."""
+    rng = random.Random(1303)
+    dur = 0.38
+    n = int(SR * dur)
+    buf = [0.0] * n
+    partials = [
+        (1180.0, 0.36, 0.24),
+        (2145.0, 0.30, 0.18),
+        (3410.0, 0.26, 0.14),
+        (4890.0, 0.18, 0.09),
+        (6520.0, 0.11, 0.05),
+    ]
+    phases = [0.0] * len(partials)
+    svf = SVF(4200.0, 1.5)
+    for i in range(n):
+        t = i / SR
+        ring = 0.0
+        for idx, (freq, amp, dec) in enumerate(partials):
+            phases[idx] += TWO_PI * freq / SR
+            ring += math.sin(phases[idx]) * math.exp(-t / dec) * amp
+        # Secondary mini-clink at 0.07s for fork rattle
+        if t >= 0.07:
+            t2 = t - 0.07
+            ring += math.sin(TWO_PI * 2680.0 * t2) * math.exp(-t2 / 0.11) * 0.24
+        _, bp, _ = svf.process(rng.uniform(-1.0, 1.0))
+        strike = bp * math.exp(-t / 0.008) * 0.45
+        buf[i] = (ring * min(1.0, t / 0.002)) + strike
+    add_bamboo_room(buf, wet=0.18)
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.45)
+    apply_edge_fade(buf, fade_in_ms=1.0, fade_out_ms=24.0)
+    normalize_peak(buf, -1.7)
+    return buf
+
+
+def gen_comedy_paper() -> List[float]:
+    """Crisp paper-rip transient + playful brief glider whoosh (pesawat kertas)."""
+    rng = random.Random(1304)
+    dur = 0.30
+    n = int(SR * dur)
+    buf = [0.0] * n
+    svf_rip = SVF(3200.0, 1.1)
+    svf_air = SVF(1200.0, 2.5)
+    ph = 0.0
+    for i in range(n):
+        t = i / SR
+        # Ripping notebook paper texture (modulated high-band noise)
+        crackle = 0.55 + 0.45 * math.sin(TWO_PI * 46.0 * t)
+        _, bp_rip, hp_rip = svf_rip.process(rng.uniform(-1.0, 1.0))
+        rip = (bp_rip * 0.65 + hp_rip * 0.55) * crackle * math.exp(-t / 0.085) * 0.85
+        # Soft falling glider whistle
+        fc_air = 1850.0 * math.exp(-t / 0.16) + 520.0
+        svf_air.set_params(fc_air, 2.8)
+        _, bp_air, _ = svf_air.process(rng.uniform(-1.0, 1.0))
+        ph += TWO_PI * (960.0 - 420.0 * (t / dur)) / SR
+        whoosh = bp_air * math.exp(-t / 0.14) * 0.45 + math.sin(ph) * math.exp(-t / 0.18) * 0.14
+        buf[i] = rip + whoosh
+    add_bamboo_room(buf, wet=0.14)
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.45)
+    apply_edge_fade(buf, fade_in_ms=1.5, fade_out_ms=20.0)
+    normalize_peak(buf, -1.8)
+    return buf
+
+
 GENERATORS: List[Tuple[str, Callable[[], List[float]]]] = [
     ("swipe_1.mp3", gen_swipe_1),
     ("swipe_2.mp3", gen_swipe_2),
@@ -1319,6 +1453,10 @@ GENERATORS: List[Tuple[str, Callable[[], List[float]]]] = [
     ("stage_intro.mp3", gen_stage_intro),
     ("plate_drop.mp3", gen_plate_drop),
     ("sauce_pour.mp3", gen_sauce_pour),
+    ("comedy_boing.mp3", gen_comedy_boing),
+    ("comedy_splat.mp3", gen_comedy_splat),
+    ("comedy_clang.mp3", gen_comedy_clang),
+    ("comedy_paper.mp3", gen_comedy_paper),
     ("bgm_gerobak.mp3", gen_bgm_gerobak),
 ]
 

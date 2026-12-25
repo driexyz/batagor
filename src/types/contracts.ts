@@ -15,6 +15,14 @@ export type GameScreen =
 
 export type Locale = 'en' | 'id';
 
+export type ComedyEntityId =
+  | 'cicak'
+  | 'kecoa'
+  | 'pesawat_kertas'
+  | 'garpu_somay'
+  | 'telor_mentah'
+  | 'sendal_jepit';
+
 export type EntityId =
   | 'batagor_tahu'
   | 'siomay_goreng'
@@ -24,7 +32,8 @@ export type EntityId =
   | 'jeruk_limau'
   | 'batagor_emas'
   | 'cabai_bomb'
-  | 'batagor_gosong';
+  | 'batagor_gosong'
+  | ComedyEntityId;
 
 export type SliceableEntityId =
   | 'batagor_tahu'
@@ -34,6 +43,8 @@ export type SliceableEntityId =
   | 'kentang_goreng'
   | 'jeruk_limau'
   | 'batagor_emas';
+
+export type HalvedEntityId = SliceableEntityId | ComedyEntityId;
 
 export type BladeId =
   | 'pisau_dapur'
@@ -63,6 +74,10 @@ export type AudioId =
   | 'stage_intro'
   | 'plate_drop'
   | 'sauce_pour'
+  | 'comedy_boing'
+  | 'comedy_splat'
+  | 'comedy_clang'
+  | 'comedy_paper'
   | 'bgm_gerobak';
 
 export type RevisitRewardScene = 'REVISIT_EDUCATION' | 'ADD_TO_DESKTOP';
@@ -213,7 +228,7 @@ export interface PlatformAdapter {
 
 export interface AssetManifest {
   sprites: Record<EntityId, string>;
-  halves: Record<SliceableEntityId, { left: string; right: string }>;
+  halves: Record<HalvedEntityId, { left: string; right: string }>;
   boards: Record<BoardId, string>;
   landmarks: Record<BoardId, string>;
   props: {

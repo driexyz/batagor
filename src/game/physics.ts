@@ -4,7 +4,7 @@ import {
   type EntityId,
   type GameMode,
 } from '../types/contracts';
-import { CORE_SNACK_IDS, getEntityDef } from './catalog';
+import { COMEDY_ENTITY_IDS, CORE_SNACK_IDS, getEntityDef } from './catalog';
 
 export const GRAVITY = 980;
 export const PLAY_MIN_X = 55;
@@ -242,6 +242,61 @@ export function generateWave(
       if (chosen) {
         items.push(chosen);
       }
+    }
+  }
+
+  // Rare comedy prank cameo (non-fatal -3 pt distractor, never during Frenzy or opening seconds)
+  const allowComedy = !isFrenzy && elapsedSec > (mode === 'arcade' ? 5 : 6);
+  if (allowComedy && rng() < (mode === 'arcade' ? 0.24 : 0.20)) {
+    const comedyId = pickRandom(COMEDY_ENTITY_IDS, rng);
+    const requiredSep = MIN_HAZARD_SEPARATION;
+    let chosen: WaveSpawnItem | null = null;
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      const startX = PLAY_MIN_X + 4 + rng() * (PLAY_MAX_X - PLAY_MIN_X - 8);
+      const apexX = clamp(
+        startX + (rng() - 0.5) * 110,
+        PLAY_MIN_X + 18,
+        PLAY_MAX_X - 18,
+      );
+      const apexY = APEX_MIN_Y + 24 + rng() * (APEX_MAX_Y - APEX_MIN_Y - 30);
+      if (!hazardTooClose(startX, apexX, apexY, items, requiredSep)) {
+        chosen = makeLaunchItem(
+          comedyId,
+          startX,
+          apexX,
+          apexY,
+          0.16 + rng() * 0.24,
+          rng,
+        );
+        break;
+      }
+    }
+    if (!chosen) {
+      // Deterministic edge/gap scan so comedy still fits cleanly when space exists
+      const candidates = [PLAY_MIN_X + 2, PLAY_MAX_X - 2, 138, 224, 316, 402];
+      for (let c = 0; c < candidates.length; c += 1) {
+        const startX = candidates[c];
+        const apexX = clamp(
+          startX + (startX < LOGICAL_WIDTH * 0.5 ? 28 : -28),
+          PLAY_MIN_X + 18,
+          PLAY_MAX_X - 18,
+        );
+        const apexY = APEX_MIN_Y + 40 + (c % 3) * 70;
+        if (!hazardTooClose(startX, apexX, apexY, items, requiredSep)) {
+          chosen = makeLaunchItem(
+            comedyId,
+            startX,
+            apexX,
+            apexY,
+            0.22 + rng() * 0.20,
+            rng,
+          );
+          break;
+        }
+      }
+    }
+    if (chosen) {
+      items.push(chosen);
     }
   }
 

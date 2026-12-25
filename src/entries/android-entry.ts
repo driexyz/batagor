@@ -24,17 +24,28 @@ if (import.meta.env.DEV) {
   (window as unknown as Record<string, unknown>).__previewPlating = (
     count: number,
     bomb = false,
-  ) => app.previewPlatingForDev(count, bomb);
+    comedyCount = 0,
+  ) => app.previewPlatingForDev(count, bomb, comedyCount);
+  (window as unknown as Record<string, unknown>).__previewComedyLive = () =>
+    app.previewComedyLiveForDev();
   (window as unknown as Record<string, unknown>).__getFps = () => app.getFps();
 
   const params = new URLSearchParams(window.location.search);
   const previewRaw = params.get('previewPlating');
-  if (previewRaw !== null) {
-    const count = Math.max(0, Math.min(2000, Number(previewRaw) || 0));
-    const bomb = params.get('previewBomb') === '1';
-    window.setTimeout(() => {
-      app.previewPlatingForDev(count, bomb);
-    }, 150);
+  const comedyLive = params.get('previewComedyLive') === '1';
+  if (previewRaw !== null || comedyLive) {
+    if (comedyLive) {
+      window.setTimeout(() => {
+        app.previewComedyLiveForDev();
+      }, 220);
+    } else {
+      const count = Math.max(0, Math.min(2000, Number(previewRaw) || 0));
+      const bomb = params.get('previewBomb') === '1';
+      const comedyCount = Math.max(0, Number(params.get('previewComedy')) || 0);
+      window.setTimeout(() => {
+        app.previewPlatingForDev(count, bomb, comedyCount);
+      }, 150);
+    }
 
     const fpsEl = document.createElement('div');
     fpsEl.id = 'dev-fps-badge';

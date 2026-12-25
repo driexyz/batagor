@@ -1,4 +1,4 @@
-import type { BladeId, BoardId, Locale } from '../types/contracts';
+import type { BladeId, BoardId, ComedyEntityId, Locale } from '../types/contracts';
 
 export interface TranslationBundle {
   localeCode: string;
@@ -72,6 +72,10 @@ export interface TranslationBundle {
   cabaiTitle: string;
   cabaiSub: string;
   missCallout: string;
+  comedyTitles: Record<ComedyEntityId, string>;
+  comedySubs: Record<ComedyEntityId, string>;
+  platingComedyBadge: string;
+  platingComedyShort: string;
   revisitToastEducation: string;
   revisitToastDesktop: string;
   shareToastOk: string;
@@ -184,6 +188,24 @@ const EN_BUNDLE: TranslationBundle = {
   cabaiTitle: 'KADÉ LADA!',
   cabaiSub: '-10 PTS',
   missCallout: 'MISS!',
+  comedyTitles: {
+    cicak: 'GECKO TAIL!',
+    kecoa: 'FLYING ROACH!!',
+    pesawat_kertas: 'PAPER PLANE!',
+    garpu_somay: 'SIOMAY FORK!',
+    telor_mentah: 'RAW EGG!',
+    sendal_jepit: "KID'S FLIP-FLOP!",
+  },
+  comedySubs: {
+    cicak: 'Still wiggling! -3 PTS',
+    kecoa: 'EEK! PANIC! -3 PTS',
+    pesawat_kertas: 'Stray note! -3 PTS',
+    garpu_somay: 'CLANG! Dull blade! -3 PTS',
+    telor_mentah: 'SPLAT! Yolk mess! -3 PTS',
+    sendal_jepit: 'SLAP! Whose sandal?! -3 PTS',
+  },
+  platingComedyBadge: '{n} RANDOM PROPS!',
+  platingComedyShort: '+{n} PROPS',
   revisitToastEducation: 'Revisit Bonus: +{coins} Koin Kacang!',
   revisitToastDesktop: 'Shortcut Bonus: +{coins} Koin Kacang!',
   shareToastOk: 'Score shared!',
@@ -326,6 +348,24 @@ const ID_BUNDLE: TranslationBundle = {
   cabaiTitle: 'KADÉ LADA!',
   cabaiSub: '-10 POIN',
   missCallout: 'LEWAT!',
+  comedyTitles: {
+    cicak: 'BUNTUT CICAK!',
+    kecoa: 'KECOA TERBANG!!',
+    pesawat_kertas: 'PESAWAT KERTAS!',
+    garpu_somay: 'GARPU SOMAY!',
+    telor_mentah: 'TELOR MENTAH!',
+    sendal_jepit: 'SENDAL BOCIL!',
+  },
+  comedySubs: {
+    cicak: 'Goyang sorangan! -3 POIN',
+    kecoa: 'HIYAAA! GELI! -3 POIN',
+    pesawat_kertas: 'Surat nyasar! -3 POIN',
+    garpu_somay: 'TING! Pisau tumpul! -3 POIN',
+    telor_mentah: 'CEPLOK! Amis, Mang! -3 POIN',
+    sendal_jepit: 'PLAK! Sendal siapa?! -3 POIN',
+  },
+  platingComedyBadge: 'ADA {n} BARANG NYASAR!',
+  platingComedyShort: '+{n} NYASAR',
   revisitToastEducation: 'Bonus Kembali: +{coins} Koin Kacang!',
   revisitToastDesktop: 'Bonus Pintasan: +{coins} Koin Kacang!',
   shareToastOk: 'Skor dibagikan!',

@@ -18,7 +18,7 @@ import {
   BLADE_LIST,
   BOARD_LIST,
   ENTITY_IDS,
-  SLICEABLE_ENTITY_IDS,
+  HALVED_ENTITY_IDS,
 } from './catalog';
 import { hitTestRect, type HitRegion } from './drawUtils';
 import { GameEngine, type GameEvent } from './engine';
@@ -40,7 +40,8 @@ export interface BatagorAppHandle {
   handleBackButton(): boolean;
   resetSave(): void;
   getFps(): number;
-  previewPlatingForDev(sliceCount: number, endedByBomb?: boolean): void;
+  previewPlatingForDev(sliceCount: number, endedByBomb?: boolean, comedyCount?: number): void;
+  previewComedyLiveForDev(): void;
 }
 
 const OUTER_MATTE_COLOR = '#1C120D';
@@ -93,7 +94,7 @@ function preloadAssets(
     });
   }
 
-  for (const id of SLICEABLE_ENTITY_IDS) {
+  for (const id of HALVED_ENTITY_IDS) {
     const pair = ASSET_MANIFEST.halves[id];
     if (!pair) continue;
     assets.halves[id] = {};
@@ -625,6 +626,39 @@ export function startBatagorGame(
           platform.vibrate('medium');
           break;
         }
+        case 'comedy_hit': {
+          vfx.spawnComedyEffect(ev.entityId, ev.x, ev.y, ev.angle);
+          const colorMap = {
+            cicak: '#A3E635',
+            kecoa: '#FDE047',
+            pesawat_kertas: '#BAE6FD',
+            garpu_somay: '#E2E8F0',
+            telor_mentah: '#FACC15',
+            sendal_jepit: '#38BDF8',
+          } as const;
+          const sfxMap = {
+            cicak: 'comedy_boing',
+            sendal_jepit: 'comedy_boing',
+            kecoa: 'comedy_splat',
+            telor_mentah: 'comedy_splat',
+            garpu_somay: 'comedy_clang',
+            pesawat_kertas: 'comedy_paper',
+          } as const;
+          vfx.spawnCallout({
+            x: Math.max(155, Math.min(LOGICAL_WIDTH - 155, ev.x)),
+            y: Math.max(200, ev.y - 26),
+            text: s.comedyTitles[ev.entityId],
+            subText: s.comedySubs[ev.entityId],
+            color: colorMap[ev.entityId],
+            strokeColor: '#2E0938',
+            fontSize: 30,
+            duration: 1.15,
+            isBanner: true,
+          });
+          platform.playAudio(sfxMap[ev.entityId], 0.90);
+          platform.vibrate('medium');
+          break;
+        }
         case 'miss': {
           vfx.triggerLifeLost();
           vfx.spawnCallout({
@@ -1054,9 +1088,13 @@ export function startBatagorGame(
     getFps() {
       return Math.round(smoothedFps);
     },
-    previewPlatingForDev(sliceCount: number, endedByBomb = false) {
+    previewPlatingForDev(sliceCount: number, endedByBomb = false, comedyCount = 0) {
       vfx.clearRound();
-      engine.startPlatingPreview(sliceCount, endedByBomb);
+      engine.startPlatingPreview(sliceCount, endedByBomb, comedyCount);
+    },
+    previewComedyLiveForDev() {
+      vfx.clearRound();
+      engine.startComedyDemoWave();
     },
   };
 }

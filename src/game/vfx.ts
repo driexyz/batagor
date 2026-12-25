@@ -1,4 +1,9 @@
-import type { BladeId, SliceableEntityId } from '../types/contracts';
+import type {
+  BladeId,
+  ComedyEntityId,
+  HalvedEntityId,
+  SliceableEntityId,
+} from '../types/contracts';
 import { getBladeDef, getEntityDef } from './catalog';
 import { GRAVITY } from './physics';
 
@@ -31,7 +36,7 @@ export interface SlashFlash {
 
 export interface FlyingHalf {
   active: boolean;
-  entityId: SliceableEntityId;
+  entityId: HalvedEntityId;
   side: 'left' | 'right';
   x: number;
   y: number;
@@ -369,6 +374,42 @@ export class VfxSystem {
           gravityScale: -0.06,
           shape: 'diamond',
         });
+      } else if (e.entityId === 'kecoa' && this.rng() > 0.45) {
+        this.spawnParticle({
+          x: e.x + (this.rng() - 0.5) * 44,
+          y: e.y + (this.rng() - 0.5) * 32,
+          vx: (this.rng() - 0.5) * 80,
+          vy: (this.rng() - 0.5) * 50,
+          size: 3 + this.rng() * 2.5,
+          color: this.rng() > 0.5 ? '#FDE047' : '#D97706',
+          maxLife: 0.18 + this.rng() * 0.12,
+          gravityScale: 0,
+          shape: 'diamond',
+        });
+      } else if (e.entityId === 'garpu_somay' && this.rng() > 0.55) {
+        this.spawnParticle({
+          x: e.x + (this.rng() - 0.5) * 36,
+          y: e.y + (this.rng() - 0.5) * 36,
+          vx: (this.rng() - 0.5) * 22,
+          vy: -18 - this.rng() * 18,
+          size: 4 + this.rng() * 3.5,
+          color: '#E0F2FE',
+          maxLife: 0.26 + this.rng() * 0.14,
+          gravityScale: -0.04,
+          shape: 'star',
+        });
+      } else if (e.entityId === 'pesawat_kertas' && this.rng() > 0.4) {
+        this.spawnParticle({
+          x: e.x + (this.rng() - 0.5) * 18,
+          y: e.y + (this.rng() - 0.5) * 18,
+          vx: (this.rng() - 0.5) * 25,
+          vy: 10 + this.rng() * 20,
+          size: 3 + this.rng() * 2.5,
+          color: '#F1F5F9',
+          maxLife: 0.28 + this.rng() * 0.16,
+          gravityScale: 0.05,
+          shape: 'circle',
+        });
       }
     }
   }
@@ -637,6 +678,136 @@ export class VfxSystem {
     }
   }
 
+  public spawnComedyEffect(
+    entityId: ComedyEntityId,
+    x: number,
+    y: number,
+    angle: number,
+  ): void {
+    const def = getEntityDef(entityId);
+    const perpX = -Math.sin(angle);
+    const perpY = Math.cos(angle);
+    const speed = 175 + this.rng() * 95;
+
+    // Launch stylized zero-gore sliced halves apart cleanly
+    this.spawnHalf(entityId, 'left', x, y, -perpX * speed, -Math.abs(perpY * speed) - 180, angle, -5.2 - this.rng() * 3.0, def.radius);
+    this.spawnHalf(entityId, 'right', x, y, perpX * speed, -Math.abs(perpY * speed) - 165, angle, 5.2 + this.rng() * 3.0, def.radius);
+    this.spawnSlashFlash(x, y, angle, 150, def.splashSecondary);
+
+    if (entityId === 'telor_mentah') {
+      // Oversized runny golden egg-yolk splatter + glossy yolk droplets
+      this.spawnSplatter(x, y, '#FACC15', '#FFFBEB', 62, angle);
+      this.spawnRing(x, y, 108, '#FDE047', 6, 0.30);
+      this.triggerShake(7, 0.18);
+      this.triggerHitStop(0.026);
+      for (let i = 0; i < 18; i += 1) {
+        const a = this.rng() * Math.PI * 2;
+        const spd = 120 + this.rng() * 240;
+        this.spawnParticle({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd - 65,
+          size: 5 + this.rng() * 7,
+          color: i % 3 === 0 ? '#FFFBEB' : i % 2 === 0 ? '#FACC15' : '#F59E0B',
+          maxLife: 0.44 + this.rng() * 0.28,
+          gravityScale: 0.65,
+          shape: 'circle',
+        });
+      }
+      return;
+    }
+
+    if (entityId === 'pesawat_kertas') {
+      // Fluttering lined-paper confetti burst (no wet splatter)
+      this.spawnRing(x, y, 88, '#93C5FD', 4, 0.24);
+      this.triggerShake(4, 0.12);
+      for (let i = 0; i < 16; i += 1) {
+        const a = this.rng() * Math.PI * 2;
+        const spd = 85 + this.rng() * 195;
+        this.spawnParticle({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd - 90,
+          size: 5 + this.rng() * 6,
+          color: i % 4 === 0 ? '#FCA5A5' : i % 2 === 0 ? '#F8FAFC' : '#BAE6FD',
+          maxLife: 0.56 + this.rng() * 0.34,
+          gravityScale: 0.18,
+          shape: 'diamond',
+        });
+      }
+      return;
+    }
+
+    if (entityId === 'garpu_somay') {
+      // Sharp metallic TING sparks + tight flash ring
+      this.spawnRing(x, y, 118, '#E0F2FE', 6, 0.26);
+      this.triggerShake(7, 0.18);
+      this.triggerHitStop(0.035);
+      this.triggerFlash('#E0F2FE', 0.18);
+      for (let i = 0; i < 16; i += 1) {
+        const a = this.rng() * Math.PI * 2;
+        const spd = 175 + this.rng() * 270;
+        this.spawnParticle({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd - 45,
+          size: 5 + this.rng() * 6,
+          color: i % 2 === 0 ? '#FFFFFF' : '#7DD3FC',
+          maxLife: 0.30 + this.rng() * 0.20,
+          gravityScale: 0.40,
+          shape: 'star',
+        });
+      }
+      return;
+    }
+
+    if (entityId === 'sendal_jepit') {
+      // Cyan/white rubber bounce dust + cartoon slap ring
+      this.spawnRing(x, y, 108, '#38BDF8', 7, 0.28);
+      this.triggerShake(8, 0.20);
+      this.triggerHitStop(0.028);
+      for (let i = 0; i < 14; i += 1) {
+        const a = this.rng() * Math.PI * 2;
+        const spd = 110 + this.rng() * 210;
+        this.spawnParticle({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd - 65,
+          size: 5 + this.rng() * 6,
+          color: i % 3 === 0 ? '#FDE047' : i % 2 === 0 ? '#38BDF8' : '#F8FAFC',
+          maxLife: 0.42 + this.rng() * 0.22,
+          gravityScale: 0.32,
+          shape: i % 3 === 0 ? 'star' : 'circle',
+        });
+      }
+      return;
+    }
+
+    // cicak & kecoa: goofy dizzy yellow stars + cartoon puff cloud (zero gore!)
+    this.spawnRing(x, y, 112, '#FDE047', 6, 0.30);
+    this.triggerShake(8, 0.22);
+    this.triggerHitStop(0.028);
+    for (let i = 0; i < 16; i += 1) {
+      const a = this.rng() * Math.PI * 2;
+      const spd = 100 + this.rng() * 215;
+      this.spawnParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 70,
+        size: 6 + this.rng() * 6,
+        color: i % 3 === 0 ? def.splashPrimary : i % 2 === 0 ? '#FEF08A' : '#FFFFFF',
+        maxLife: 0.46 + this.rng() * 0.26,
+        gravityScale: 0.16,
+        shape: i % 2 === 0 ? 'star' : 'circle',
+      });
+    }
+  }
+
   public spawnCallout(opts: {
     x: number;
     y: number;
@@ -734,7 +905,7 @@ export class VfxSystem {
   }
 
   private spawnHalf(
-    entityId: SliceableEntityId,
+    entityId: HalvedEntityId,
     side: 'left' | 'right',
     x: number,
     y: number,

@@ -66,6 +66,17 @@ describe('i18n EN/ID bundle parity', () => {
     expect(formatTemplate(getStrings('id').mountainHeightM, { m: '2.6' })).toContain('2.6');
     expect(formatTemplate(getStrings('en').mountainHeightCm, { cm: 85 })).toContain('85');
     expect(formatTemplate(getStrings('en').mountainHeightM, { m: '2.6' })).toContain('2.6');
+    expect(getStrings('id').comedyTitles.cicak).toBe('BUNTUT CICAK!');
+    expect(getStrings('id').comedyTitles.kecoa).toBe('KECOA TERBANG!!');
+    expect(getStrings('id').comedyTitles.pesawat_kertas).toBe('PESAWAT KERTAS!');
+    expect(getStrings('id').comedyTitles.garpu_somay).toBe('GARPU SOMAY!');
+    expect(getStrings('id').comedyTitles.telor_mentah).toBe('TELOR MENTAH!');
+    expect(getStrings('id').comedyTitles.sendal_jepit).toBe('SENDAL BOCIL!');
+    expect(getStrings('en').comedyTitles.kecoa).toBe('FLYING ROACH!!');
+    expect(formatTemplate(getStrings('id').platingComedyBadge, { n: 24 })).toBe(
+      'ADA 24 BARANG NYASAR!',
+    );
+    expect(formatTemplate(getStrings('en').platingComedyShort, { n: 5 })).toBe('+5 PROPS');
   });
 
   it('auto-detects locale correctly (id/in/ms/su -> id, others -> en)', () => {

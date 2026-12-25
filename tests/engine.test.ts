@@ -723,5 +723,89 @@ describe('Stage Intro & Plating Outro transitions', () => {
     engine.startRun('classic', { skipIntro: true });
     expect(engine.plateShowcaseMode).toBe(false);
   });
+
+  it('treats all 6 comedy items as non-fatal -3 pt pranks that break combo and join Chaos Mode plating', () => {
+    const comedyIds = [
+      'cicak',
+      'kecoa',
+      'pesawat_kertas',
+      'garpu_somay',
+      'telor_mentah',
+      'sendal_jepit',
+    ] as const;
+
+    const engine = makeEngine();
+    engine.startRun('classic', { skipIntro: true });
+    engine.entities = [];
+    engine.score = 25;
+    engine.comboCount = 2;
+    engine.comboWindowTimer = 0.2;
+
+    // Dropping comedy items past bottom never costs lives
+    for (const id of comedyIds) {
+      dropEntityPastBottom(engine, id);
+    }
+    expect(engine.lives).toBe(CLASSIC_START_LIVES);
+    expect(engine.screen).toBe('PLAYING');
+
+    // Ignored during invulnerability window
+    engine.invulnTimer = 0.5;
+    engine.spawnEntityForTest({ entityId: 'cicak', x: 260, y: 360 });
+    expect(engine.sliceSegment(200, 360, 320, 360)).toBe(0);
+    expect(engine.score).toBe(25);
+    expect(engine.runComedyCount).toBe(0);
+    engine.entities = [];
+    engine.invulnTimer = 0;
+
+    // Slicing all 6 comedy items deals -3 pts each (25 -> 7), breaks combo, emits comedy_hit, keeps 3 lives
+    engine.drainEvents();
+    for (const id of comedyIds) {
+      engine.spawnEntityForTest({ entityId: id, x: 260, y: 360 });
+      expect(engine.sliceSegment(200, 360, 320, 360)).toBe(1);
+    }
+    expect(engine.score).toBe(7);
+    expect(engine.comboCount).toBe(0);
+    expect(engine.comboWindowTimer).toBe(0);
+    expect(engine.lives).toBe(CLASSIC_START_LIVES);
+    expect(engine.screen).toBe('PLAYING');
+    expect(engine.runComedyCount).toBe(6);
+
+    const hits = engine.drainEvents().filter((e) => e.type === 'comedy_hit');
+    expect(hits).toHaveLength(6);
+    for (const id of comedyIds) {
+      expect(hits).toContainEqual(
+        expect.objectContaining({ type: 'comedy_hit', entityId: id, penalty: 3 }),
+      );
+    }
+
+    // Score clamps at 0 (7 -> 4 -> 1 -> 0)
+    engine.spawnEntityForTest({ entityId: 'telor_mentah', x: 200, y: 320 });
+    engine.spawnEntityForTest({ entityId: 'sendal_jepit', x: 300, y: 320 });
+    engine.spawnEntityForTest({ entityId: 'garpu_somay', x: 400, y: 320 });
+    engine.sliceSegment(140, 320, 460, 320);
+    expect(engine.score).toBe(0);
+    expect(engine.lives).toBe(CLASSIC_START_LIVES);
+
+    // End run -> Chaos Mode plating keeps all sliced comedy items!
+    for (let i = 0; i < 3; i += 1) {
+      dropEntityPastBottom(engine, 'batagor_tahu');
+    }
+    expect(engine.screen).toBe('PLATING_OUTRO');
+    expect(engine.plating?.comedyCount).toBe(9);
+    const platedIds = new Set((engine.plating?.pieces ?? []).map((p) => p.entityId));
+    for (const id of comedyIds) {
+      expect(platedIds.has(id)).toBe(true);
+    }
+
+    // Preview Chaos Mode 600-slice mountain places all 24 comedy items inside
+    const preview = makeEngine();
+    preview.startPlatingPreview(600, false, 24);
+    expect(preview.plating?.pieces).toHaveLength(600);
+    expect(preview.plating?.comedyCount).toBe(24);
+    const previewComedyCount = (preview.plating?.pieces ?? []).filter((p) =>
+      (comedyIds as readonly string[]).includes(p.entityId),
+    ).length;
+    expect(previewComedyCount).toBe(24);
+  });
 });
 

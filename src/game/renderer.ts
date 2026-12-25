@@ -4,8 +4,8 @@ import {
   type BladeId,
   type BoardId,
   type EntityId,
+  type HalvedEntityId,
   type PlatformImage,
-  type SliceableEntityId,
   type SystemMetrics,
 } from '../types/contracts';
 import {
@@ -44,7 +44,7 @@ import type { TrailPoint, VfxSystem } from './vfx';
 
 export interface LoadedAssets {
   sprites: Partial<Record<EntityId, PlatformImage>>;
-  halves: Partial<Record<SliceableEntityId, { left?: PlatformImage; right?: PlatformImage }>>;
+  halves: Partial<Record<HalvedEntityId, { left?: PlatformImage; right?: PlatformImage }>>;
   boards: Partial<Record<BoardId, PlatformImage>>;
   landmarks: Partial<Record<BoardId, PlatformImage>>;
   props: {
@@ -536,7 +536,14 @@ export class GameRenderer {
       }
 
       // Draw actual entity sprite or kawaii vector fallback
-      this.drawEntitySprite(ctx, e.entityId, e.x, e.y, e.radius, e.rotation, assets, t);
+      let drawRot = e.rotation;
+      let drawRadius = e.radius;
+      if (e.entityId === 'kecoa') {
+        drawRadius = e.radius * (1 + Math.sin(t * 40 + e.pulsePhase) * 0.05);
+      } else if (e.entityId === 'cicak') {
+        drawRot = e.rotation + Math.sin(t * 18 + e.pulsePhase) * 0.14;
+      }
+      this.drawEntitySprite(ctx, e.entityId, e.x, e.y, drawRadius, drawRot, assets, t);
 
       // Golden piñata prompt ribbon while hovering
       if (e.entityId === 'batagor_emas' && e.hoverTimer > 0) {
@@ -731,6 +738,124 @@ export class GameRenderer {
       drawStarPath(ctx, r * 0.55, -r * 1.05, 5, 10 + Math.sin(t * 22) * 3, 5);
       ctx.fillStyle = '#FFD43B';
       ctx.fill();
+    } else if (entityId === 'cicak') {
+      // Cartoon gecko silhouette
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = '#365314';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.1, r * 0.36, r * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.68, r * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, r * 0.55);
+      ctx.quadraticCurveTo(r * 0.35, r * 0.9, -r * 0.1, r * 1.05);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    } else if (entityId === 'kecoa') {
+      // Cartoon flying roach with spread wings
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.78)';
+      ctx.strokeStyle = '#451A03';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.52, 0, r * 0.48, r * 0.24, -0.45, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.52, 0, r * 0.48, r * 0.24, 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = def.fallbackFill;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.34, r * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    } else if (entityId === 'pesawat_kertas') {
+      // Crisp white notebook paper plane
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = '#1E3A8A';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.96, -r * 0.55);
+      ctx.lineTo(-r * 0.9, -r * 0.05);
+      ctx.lineTo(-r * 0.1, r * 0.25);
+      ctx.lineTo(0.15 * r, r * 0.85);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#93C5FD';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.9, -r * 0.52);
+      ctx.lineTo(-r * 0.1, r * 0.25);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    } else if (entityId === 'garpu_somay') {
+      // Aluminum street-vendor fork
+      ctx.rotate(-0.65);
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 3.5;
+      roundedRectPath(ctx, -r * 0.14, -r * 0.1, r * 0.28, r * 1.0, r * 0.1);
+      ctx.fill();
+      ctx.stroke();
+      roundedRectPath(ctx, -r * 0.32, -r * 0.42, r * 0.64, r * 0.38, r * 0.14);
+      ctx.fill();
+      ctx.stroke();
+      for (const px of [-0.22, 0, 0.22]) {
+        roundedRectPath(ctx, px * r - 4, -r * 0.95, 8, r * 0.58, 4);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    } else if (entityId === 'telor_mentah') {
+      // Brown raw egg with crack + blue sweat drop
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = '#451A03';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.72, r * 0.92, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#2C1408';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-10, -14);
+      ctx.lineTo(-2, -6);
+      ctx.lineTo(6, -15);
+      ctx.lineTo(12, -5);
+      ctx.stroke();
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(r * 0.78, -r * 0.45, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    } else if (entityId === 'sendal_jepit') {
+      // Kid's cyan-strap flip-flop
+      ctx.rotate(-0.35);
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = '#0C4A6E';
+      ctx.lineWidth = 3.5;
+      roundedRectPath(ctx, -r * 0.44, -r * 0.88, r * 0.88, r * 1.76, r * 0.42);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = def.fallbackAccent;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.42);
+      ctx.lineTo(-r * 0.34, r * 0.14);
+      ctx.moveTo(0, -r * 0.42);
+      ctx.lineTo(r * 0.34, r * 0.14);
+      ctx.stroke();
+      ctx.restore();
+      return;
     }
 
     // Kawaii face (eyes + rosy cheeks / angry brows / dizzy X eyes)
@@ -2581,7 +2706,8 @@ export class GameRenderer {
     const localW = 435;
     const localH = localBottom - targetPeak;
 
-    const viewTop = safeTop + 174;
+    const hasComedy = plating.comedyCount > 0;
+    const viewTop = safeTop + (hasComedy ? 200 : 174);
     const viewBottom = LOGICAL_HEIGHT - safeBottom - 108;
     const viewH = Math.max(240, viewBottom - viewTop);
     const viewW = LOGICAL_WIDTH - 32;
@@ -2664,6 +2790,13 @@ export class GameRenderer {
       '#240D02',
       2.5,
     );
+
+    if (hasComedy) {
+      const cText = formatTemplate(s.platingComedyBadge, { n: plating.comedyCount });
+      const cW = Math.min(340, Math.max(200, cText.length * 9.5 + 32));
+      drawRoundedRect(ctx, 270 - cW * 0.5, topY + 98, cW, 28, 14, '#701A75', '#F0ABFC', 2.2);
+      drawOutlinedText(ctx, cText, 270, topY + 113, `900 12px ${FONT_FAMILY}`, '#FDF4FF', '#3B0764', 2.5);
+    }
 
     // Real 1-to-1 Batagor Mountain + Piring Ayam Jago + Mangkok Bumbu Kacang + Jeruk Nipis!
     this.drawPlatedBatagor(
@@ -2826,6 +2959,18 @@ export class GameRenderer {
         t,
       );
 
+      if (plating.comedyCount > 0) {
+        drawStampBadge(
+          ctx,
+          formatTemplate(s.platingComedyBadge, { n: plating.comedyCount }),
+          132,
+          viewTop + 56,
+          -0.11,
+          '#A21CAF',
+          0.66,
+        );
+      }
+
       // Clean watermark greeting pill + tap-to-return hint
       const subW = Math.min(340, Math.max(220, s.serveSubtitle.length * 11 + 42));
       drawRoundedRect(
@@ -2962,6 +3107,15 @@ export class GameRenderer {
         const hStr = `${plating.totalSliced}× • ${this.formatMountainHeight(plating.heightCm, s)}`;
         drawRoundedRect(ctx, 16, headTop + 94, Math.min(184, hStr.length * 8.2 + 22), 28, 14, 'rgba(42, 20, 8, 0.88)', '#F5C14A', 2);
         drawOutlinedText(ctx, hStr, 16 + Math.min(184, hStr.length * 8.2 + 22) * 0.5, headTop + 109, `800 11px ${FONT_FAMILY}`, '#FFE87A', '#1E0B02', 2);
+      }
+
+      // Compact chaos comedy pill directly below height badge
+      if (!isEmpty && plating.comedyCount > 0) {
+        const cShort = formatTemplate(s.platingComedyShort, { n: plating.comedyCount });
+        const cw = Math.min(148, Math.max(96, cShort.length * 8.2 + 22));
+        const cy = plating.totalSliced >= 15 ? headTop + 126 : headTop + 94;
+        drawRoundedRect(ctx, 16, cy, cw, 24, 12, '#701A75', '#F0ABFC', 1.8);
+        drawOutlinedText(ctx, cShort, 16 + cw * 0.5, cy + 13, `800 10px ${FONT_FAMILY}`, '#FDF4FF', '#3B0764', 2);
       }
 
       // Compact "PAMER PIRING" / "FLEX VIEW" pill button at top-right of showcase area

@@ -1,12 +1,24 @@
 import type {
   BladeId,
   BoardId,
+  ComedyEntityId,
   EntityId,
   GameMode,
+  HalvedEntityId,
   SliceableEntityId,
 } from '../types/contracts';
 
-export type SauceStyle = 'peanut' | 'kecap' | 'lime' | 'gold' | 'chili' | 'smoke';
+export type SauceStyle =
+  | 'peanut'
+  | 'kecap'
+  | 'lime'
+  | 'gold'
+  | 'chili'
+  | 'smoke'
+  | 'comedy_egg'
+  | 'comedy_paper'
+  | 'comedy_metal'
+  | 'comedy_pop';
 
 export interface EntityDef {
   id: EntityId;
@@ -16,6 +28,7 @@ export interface EntityDef {
   coins: number;
   isHazard: boolean;
   isSpecial: boolean;
+  isComedy: boolean;
   splashPrimary: string;
   splashSecondary: string;
   sauceStyle: SauceStyle;
@@ -66,10 +79,25 @@ export const SLICEABLE_ENTITY_IDS: readonly SliceableEntityId[] = [
   'batagor_emas',
 ];
 
+export const COMEDY_ENTITY_IDS: readonly ComedyEntityId[] = [
+  'cicak',
+  'kecoa',
+  'pesawat_kertas',
+  'garpu_somay',
+  'telor_mentah',
+  'sendal_jepit',
+];
+
+export const HALVED_ENTITY_IDS: readonly HalvedEntityId[] = [
+  ...SLICEABLE_ENTITY_IDS,
+  ...COMEDY_ENTITY_IDS,
+];
+
 export const ENTITY_IDS: readonly EntityId[] = [
   ...SLICEABLE_ENTITY_IDS,
   'cabai_bomb',
   'batagor_gosong',
+  ...COMEDY_ENTITY_IDS,
 ];
 
 export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
@@ -81,6 +109,7 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     coins: 0,
     isHazard: false,
     isSpecial: false,
+    isComedy: false,
     splashPrimary: '#C8823B',
     splashSecondary: '#4D2612',
     sauceStyle: 'peanut',
@@ -95,6 +124,7 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     coins: 0,
     isHazard: false,
     isSpecial: false,
+    isComedy: false,
     splashPrimary: '#C8823B',
     splashSecondary: '#E7B26B',
     sauceStyle: 'peanut',
@@ -109,6 +139,7 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     coins: 0,
     isHazard: false,
     isSpecial: false,
+    isComedy: false,
     splashPrimary: '#D49547',
     splashSecondary: '#4D2612',
     sauceStyle: 'kecap',
@@ -123,6 +154,7 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     coins: 0,
     isHazard: false,
     isSpecial: false,
+    isComedy: false,
     splashPrimary: '#F6C84C',
     splashSecondary: '#C8823B',
     sauceStyle: 'peanut',
@@ -137,6 +169,7 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     coins: 0,
     isHazard: false,
     isSpecial: false,
+    isComedy: false,
     splashPrimary: '#C8823B',
     splashSecondary: '#E59F3D',
     sauceStyle: 'peanut',
@@ -151,6 +184,7 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     coins: 1,
     isHazard: false,
     isSpecial: true,
+    isComedy: false,
     splashPrimary: '#7FD83B',
     splashSecondary: '#D8F878',
     sauceStyle: 'lime',
@@ -165,6 +199,7 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     coins: 2,
     isHazard: false,
     isSpecial: true,
+    isComedy: false,
     splashPrimary: '#FFD43B',
     splashSecondary: '#FFF3A3',
     sauceStyle: 'gold',
@@ -179,6 +214,7 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     coins: 0,
     isHazard: true,
     isSpecial: false,
+    isComedy: false,
     splashPrimary: '#E63946',
     splashSecondary: '#FF9F1C',
     sauceStyle: 'chili',
@@ -193,11 +229,102 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     coins: 0,
     isHazard: true,
     isSpecial: false,
+    isComedy: false,
     splashPrimary: '#3A3535',
     splashSecondary: '#6F6868',
     sauceStyle: 'smoke',
     fallbackFill: '#3A3535',
     fallbackAccent: '#7C7272',
+  },
+  cicak: {
+    id: 'cicak',
+    radius: 38,
+    spriteScale: 2.42,
+    points: 0,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: true,
+    splashPrimary: '#A3E635',
+    splashSecondary: '#FEF08A',
+    sauceStyle: 'comedy_pop',
+    fallbackFill: '#DCECC6',
+    fallbackAccent: '#84CC16',
+  },
+  kecoa: {
+    id: 'kecoa',
+    radius: 39,
+    spriteScale: 2.44,
+    points: 0,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: true,
+    splashPrimary: '#F59E0B',
+    splashSecondary: '#FEF08A',
+    sauceStyle: 'comedy_pop',
+    fallbackFill: '#7C3A16',
+    fallbackAccent: '#FBBF24',
+  },
+  pesawat_kertas: {
+    id: 'pesawat_kertas',
+    radius: 40,
+    spriteScale: 2.44,
+    points: 0,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: true,
+    splashPrimary: '#E0F2FE',
+    splashSecondary: '#60A5FA',
+    sauceStyle: 'comedy_paper',
+    fallbackFill: '#F8FAFC',
+    fallbackAccent: '#93C5FD',
+  },
+  garpu_somay: {
+    id: 'garpu_somay',
+    radius: 37,
+    spriteScale: 2.42,
+    points: 0,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: true,
+    splashPrimary: '#E2E8F0',
+    splashSecondary: '#38BDF8',
+    sauceStyle: 'comedy_metal',
+    fallbackFill: '#CBD5E1',
+    fallbackAccent: '#F8FAFC',
+  },
+  telor_mentah: {
+    id: 'telor_mentah',
+    radius: 38,
+    spriteScale: 2.34,
+    points: 0,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: true,
+    splashPrimary: '#FACC15',
+    splashSecondary: '#FFFBEB',
+    sauceStyle: 'comedy_egg',
+    fallbackFill: '#C2743B',
+    fallbackAccent: '#FACC15',
+  },
+  sendal_jepit: {
+    id: 'sendal_jepit',
+    radius: 40,
+    spriteScale: 2.42,
+    points: 0,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: true,
+    splashPrimary: '#38BDF8',
+    splashSecondary: '#F8FAFC',
+    sauceStyle: 'comedy_pop',
+    fallbackFill: '#F8FAFC',
+    fallbackAccent: '#0EA5E9',
   },
 };
 
@@ -298,7 +425,12 @@ export const BOARD_DEFS: Record<BoardId, BoardDef> = {
 };
 
 export function isSliceableEntity(id: EntityId): id is SliceableEntityId {
-  return id !== 'cabai_bomb' && id !== 'batagor_gosong';
+  const def = ENTITY_DEFS[id];
+  return !def.isHazard && !def.isComedy;
+}
+
+export function isComedyEntity(id: EntityId): id is ComedyEntityId {
+  return ENTITY_DEFS[id].isComedy;
 }
 
 export function isCoreSnack(id: EntityId): boolean {

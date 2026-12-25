@@ -11,6 +11,12 @@ export const ASSET_MANIFEST: AssetManifest = {
     batagor_emas: 'assets/sprites/batagor_emas.png',
     cabai_bomb: 'assets/sprites/cabai_bomb.png',
     batagor_gosong: 'assets/sprites/batagor_gosong.png',
+    cicak: 'assets/sprites/cicak.png',
+    kecoa: 'assets/sprites/kecoa.png',
+    pesawat_kertas: 'assets/sprites/pesawat_kertas.png',
+    garpu_somay: 'assets/sprites/garpu_somay.png',
+    telor_mentah: 'assets/sprites/telor_mentah.png',
+    sendal_jepit: 'assets/sprites/sendal_jepit.png',
   },
   halves: {
     batagor_tahu: {
@@ -40,6 +46,30 @@ export const ASSET_MANIFEST: AssetManifest = {
     batagor_emas: {
       left: 'assets/sprites/batagor_emas_half_l.png',
       right: 'assets/sprites/batagor_emas_half_r.png',
+    },
+    cicak: {
+      left: 'assets/sprites/cicak_half_l.png',
+      right: 'assets/sprites/cicak_half_r.png',
+    },
+    kecoa: {
+      left: 'assets/sprites/kecoa_half_l.png',
+      right: 'assets/sprites/kecoa_half_r.png',
+    },
+    pesawat_kertas: {
+      left: 'assets/sprites/pesawat_kertas_half_l.png',
+      right: 'assets/sprites/pesawat_kertas_half_r.png',
+    },
+    garpu_somay: {
+      left: 'assets/sprites/garpu_somay_half_l.png',
+      right: 'assets/sprites/garpu_somay_half_r.png',
+    },
+    telor_mentah: {
+      left: 'assets/sprites/telor_mentah_half_l.png',
+      right: 'assets/sprites/telor_mentah_half_r.png',
+    },
+    sendal_jepit: {
+      left: 'assets/sprites/sendal_jepit_half_l.png',
+      right: 'assets/sprites/sendal_jepit_half_r.png',
     },
   },
   boards: {
@@ -80,6 +110,10 @@ export const ASSET_MANIFEST: AssetManifest = {
     stage_intro: 'assets/audio/stage_intro.mp3',
     plate_drop: 'assets/audio/plate_drop.mp3',
     sauce_pour: 'assets/audio/sauce_pour.mp3',
+    comedy_boing: 'assets/audio/comedy_boing.mp3',
+    comedy_splat: 'assets/audio/comedy_splat.mp3',
+    comedy_clang: 'assets/audio/comedy_clang.mp3',
+    comedy_paper: 'assets/audio/comedy_paper.mp3',
     bgm_gerobak: 'assets/audio/bgm_gerobak.mp3',
   },
 };
