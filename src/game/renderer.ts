@@ -2084,6 +2084,13 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  private formatMountainHeight(heightCm: number, s: TranslationBundle): string {
+    if (heightCm >= 100) {
+      return formatTemplate(s.mountainHeightM, { m: (heightCm / 100).toFixed(1) });
+    }
+    return formatTemplate(s.mountainHeightCm, { cm: heightCm });
+  }
+
   private drawPlatedBatagor(
     ctx: CanvasRenderingContext2D,
     plating: PlatingState,
@@ -2099,6 +2106,9 @@ export class GameRenderer {
     // Offset plate slightly left when non-empty so Plate + Sauce Bowl + Lime balance around centerX
     const plateX = plating.tier === 'empty' ? centerX : centerX - 24 * plateScale;
     const plateY = centerY;
+    const pieceCount = plating.pieces.length;
+    const densePile = pieceCount > 60;
+    const summitY = Math.min(-32, plating.peakY);
 
     // 1. Soft grounded drop shadow under Piring Ayam Jago
     ctx.save();
@@ -2148,20 +2158,68 @@ export class GameRenderer {
       return;
     }
 
-    // 4. Stacked crispy sliced batagor halves resting cleanly unobstructed in the plate basin
-    for (let i = 0; i < plating.pieces.length; i += 1) {
+    // Single ambient-occlusion cone shadow behind dense mountains (skips 600+ ellipse fills/frame!)
+    if (densePile && progressSec >= 0.14) {
+      const aoAlpha = Math.min(0.24, (progressSec - 0.14) * 0.22);
+      const aoRise = Math.max(
+        0,
+        Math.min(1, (progressSec - 0.10) / Math.max(0.25, plating.rainEndSec - 0.10)),
+      );
+      const aoTopY = 18 + (summitY - 18) * aoRise;
+      ctx.save();
+      ctx.globalAlpha = aoAlpha;
+      ctx.fillStyle = '#2A1205';
+      ctx.beginPath();
+      ctx.moveTo(plateX - 110 * plateScale, plateY + 18 * plateScale);
+      ctx.lineTo(plateX, plateY + aoTopY * plateScale);
+      ctx.lineTo(plateX + 110 * plateScale, plateY + 18 * plateScale);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 4. Stacked crispy sliced batagor halves resting cleanly unobstructed (true 1-to-1!)
+    for (let i = 0; i < pieceCount; i += 1) {
       const p = plating.pieces[i];
       const localT = progressSec - p.dropDelay;
       if (localT <= 0) continue;
 
+      const pair = assets.halves[p.entityId];
+      const halfImg = pair ? (p.side === 'left' ? pair.left : pair.right) : undefined;
+      const drawSize = 78 * p.scale * plateScale;
+      const halfSize = drawSize * 0.5;
+
+      // Fast path for already-settled pieces (zero squash/scale math -> silky 60 FPS for 600+ pieces!)
+      if (localT >= p.dropDuration + 0.16) {
+        const sx = plateX + p.targetX * plateScale;
+        const sy = plateY + p.targetY * plateScale;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(p.rotation);
+        if (isImageReady(halfImg)) {
+          ctx.drawImage(halfImg as unknown as CanvasImageSource, -halfSize, -halfSize, drawSize, drawSize);
+        } else {
+          const def = getEntityDef(p.entityId);
+          ctx.fillStyle = def.fallbackFill;
+          ctx.strokeStyle = '#3B1A08';
+          ctx.lineWidth = Math.max(1, 3 * plateScale);
+          ctx.beginPath();
+          ctx.arc(0, 0, drawSize * 0.34, p.side === 'left' ? Math.PI * 0.5 : -Math.PI * 0.5, p.side === 'left' ? Math.PI * 1.5 : Math.PI * 0.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+        continue;
+      }
+
       const fallFrac = Math.min(1, localT / Math.max(0.01, p.dropDuration));
-      const easedFall = fallFrac * fallFrac; // crisp gravity acceleration
+      const easedFall = fallFrac * fallFrac;
       const sinceLand = Math.max(0, localT - p.dropDuration);
 
-      // Gentle landing bounce squash & stretch
       let squashX = 1;
       let squashY = 1;
-      if (fallFrac >= 1 && sinceLand < 0.16) {
+      if (fallFrac >= 1) {
         const b = Math.sin((sinceLand / 0.16) * Math.PI);
         squashX = 1 + b * 0.16;
         squashY = 1 - b * 0.14;
@@ -2169,11 +2227,9 @@ export class GameRenderer {
 
       const drawX =
         plateX + (p.targetX + p.startOffsetX * (1 - easedFall)) * plateScale;
-      const drawY = plateY + (p.targetY - 230 * (1 - easedFall)) * plateScale;
-      const drawSize = 78 * p.scale * plateScale;
+      const drawY = plateY + (p.targetY - 200 * (1 - easedFall)) * plateScale;
 
-      // Soft contact shadow right below settled piece
-      if (fallFrac > 0.55) {
+      if (!densePile && fallFrac > 0.55) {
         ctx.save();
         ctx.globalAlpha = Math.min(0.32, (fallFrac - 0.55) * 0.72);
         ctx.fillStyle = '#2A1205';
@@ -2191,26 +2247,18 @@ export class GameRenderer {
         ctx.restore();
       }
 
-      const pair = assets.halves[p.entityId];
-      const halfImg = pair ? (p.side === 'left' ? pair.left : pair.right) : undefined;
       ctx.save();
       ctx.translate(drawX, drawY);
       ctx.rotate(p.rotation + (1 - easedFall) * (p.side === 'left' ? -0.9 : 0.9));
       ctx.scale(squashX, squashY);
 
       if (isImageReady(halfImg)) {
-        ctx.drawImage(
-          halfImg as unknown as CanvasImageSource,
-          -drawSize * 0.5,
-          -drawSize * 0.5,
-          drawSize,
-          drawSize,
-        );
+        ctx.drawImage(halfImg as unknown as CanvasImageSource, -halfSize, -halfSize, drawSize, drawSize);
       } else {
         const def = getEntityDef(p.entityId);
         ctx.fillStyle = def.fallbackFill;
         ctx.strokeStyle = '#3B1A08';
-        ctx.lineWidth = 3 * plateScale;
+        ctx.lineWidth = Math.max(1, 3 * plateScale);
         ctx.beginPath();
         ctx.arc(0, 0, drawSize * 0.34, p.side === 'left' ? Math.PI * 0.5 : -Math.PI * 0.5, p.side === 'left' ? Math.PI * 1.5 : Math.PI * 0.5);
         ctx.closePath();
@@ -2220,12 +2268,24 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 5. Golden shimmer stars when Batagor Emas sliced or Juragan Mountain achieved
-    if ((plating.hasGolden || plating.tier === 'juragan') && progressSec >= 1.25) {
+    // 5. Golden shimmer stars crowning the actual summit when Batagor Emas / Juragan / Gunung achieved
+    if (
+      (plating.hasGolden || plating.tier === 'juragan' || plating.tier === 'gunung') &&
+      progressSec >= Math.max(0.95, plating.rainEndSec - 0.25)
+    ) {
+      const starCount = plating.tier === 'gunung' ? 5 : 4;
+      const starScale = Math.max(plateScale, 0.55);
       ctx.save();
-      for (let i = 0; i < 4; i += 1) {
-        const sx = plateX + (-54 + i * 36) * plateScale;
-        const sy = plateY + (-42 - (i % 2) * 18) * plateScale;
+      for (let i = 0; i < starCount; i += 1) {
+        const spread = plating.tier === 'gunung' ? 42 : 52;
+        const sx =
+          plateX +
+          ((i - (starCount - 1) * 0.5) * (spread * 0.9)) *
+            Math.max(plateScale, 0.6);
+        const sy =
+          plateY +
+          summitY * plateScale +
+          (-18 - (i % 2) * 20) * starScale;
         const pulse = 0.45 + 0.55 * Math.abs(Math.sin(animClock * 4.2 + i * 1.4));
         ctx.save();
         ctx.globalAlpha = pulse;
@@ -2233,8 +2293,8 @@ export class GameRenderer {
         ctx.rotate(animClock * 0.8 + i);
         ctx.fillStyle = '#FFE45C';
         ctx.strokeStyle = '#7A4300';
-        ctx.lineWidth = 1.2 * plateScale;
-        drawStarPath(ctx, 0, 0, 4, 10 * plateScale * pulse, 3.2 * plateScale * pulse);
+        ctx.lineWidth = 1.2 * starScale;
+        drawStarPath(ctx, 0, 0, 4, 11 * starScale * pulse, 3.5 * starScale * pulse);
         ctx.fill();
         ctx.stroke();
         ctx.restore();
@@ -2242,44 +2302,46 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 6. Bomb-death garnish: smoking cabai_bomb plops onto top peak
-    if (plating.endedByBomb && progressSec >= 1.52) {
-      const bp = Math.min(1, (progressSec - 1.52) / 0.22);
-      const bx = plateX + 10 * plateScale;
-      const by = plateY + (-48 - (1 - bp * bp) * 170) * plateScale;
+    // 6. Bomb-death garnish: smoking cabai_bomb plops onto the actual mountain peak
+    const bombStartSec = Math.max(0.9, plating.limeStartSec - 0.14);
+    if (plating.endedByBomb && progressSec >= bombStartSec) {
+      const bp = Math.min(1, (progressSec - bombStartSec) / 0.22);
+      const bx = plateX;
+      const by = plateY + (summitY - 10) * plateScale - (1 - bp * bp) * 120 * Math.max(plateScale, 0.5);
       const cabaiImg = assets.sprites.cabai_bomb;
+      const cs = 62 * Math.max(plateScale, 0.52);
       if (bp > 0.78) {
         ctx.save();
         ctx.fillStyle = '#DC2626';
         const spl = [
-          [-24, -28, 6],
-          [34, -24, 5],
-          [4, -12, 5.5],
-          [28, -42, 4],
+          [-24, 14, 6],
+          [28, 12, 5],
+          [4, 22, 5.5],
+          [22, -4, 4],
         ];
         for (let i = 0; i < spl.length; i += 1) {
           ctx.beginPath();
-          ctx.arc(plateX + spl[i][0] * plateScale, plateY + spl[i][1] * plateScale, spl[i][2] * plateScale, 0, Math.PI * 2);
+          ctx.arc(bx + spl[i][0] * Math.max(plateScale, 0.5), by + spl[i][1] * Math.max(plateScale, 0.5), spl[i][2] * Math.max(plateScale, 0.5), 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
       }
       ctx.save();
       ctx.translate(bx, by);
-      ctx.rotate(-0.28 + Math.sin(animClock * 7) * 0.05);
-      const cs = 62 * plateScale;
+      ctx.rotate(-0.24 + Math.sin(animClock * 7) * 0.05);
       if (isImageReady(cabaiImg)) {
         ctx.drawImage(cabaiImg as unknown as CanvasImageSource, -cs * 0.5, -cs * 0.5, cs, cs);
       }
       ctx.restore();
 
       ctx.save();
+      const smokeScale = Math.max(plateScale, 0.5);
       for (let k = 0; k < 2; k += 1) {
         const sp = (animClock * 0.9 + k * 0.5) % 1;
         ctx.globalAlpha = (1 - sp) * 0.45;
         ctx.fillStyle = '#4B4343';
         ctx.beginPath();
-        ctx.arc(bx + Math.sin(animClock * 3 + k) * 10 * plateScale, by - 26 * plateScale - sp * 36 * plateScale, (6 + sp * 9) * plateScale, 0, Math.PI * 2);
+        ctx.arc(bx + Math.sin(animClock * 3 + k) * 10 * smokeScale, by - 26 * smokeScale - sp * 34 * smokeScale, (6 + sp * 9) * smokeScale, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -2288,28 +2350,29 @@ export class GameRenderer {
     // 7. Separate ceramic Mangkok Bumbu Kacang + fresh Jeruk Nipis side presentation!
     this.drawSideSauceBowlAndLime(ctx, plating, assets, progressSec, centerX, centerY, plateScale, animClock);
 
-    // 8. Warm rising steam curls over crispy batagor mound (continuous)
-    if (progressSec >= 1.1) {
-      const steamFade = Math.min(1, (progressSec - 1.1) / 0.45);
+    // 8. Warm rising steam curls crowning the mountain summit (continuous)
+    if (progressSec >= Math.max(0.85, plating.rainEndSec * 0.72)) {
+      const steamFade = Math.min(1, (progressSec - Math.max(0.85, plating.rainEndSec * 0.72)) / 0.45);
+      const stScale = Math.max(plateScale, 0.52);
       ctx.save();
       ctx.lineCap = 'round';
       for (let sIdx = 0; sIdx < 3; sIdx += 1) {
         const cycle = (animClock * 0.42 + sIdx * 0.33) % 1;
         const alpha = steamFade * Math.sin(cycle * Math.PI) * 0.30;
-        const baseX = plateX + (-36 + sIdx * 36) * plateScale;
-        const baseY = plateY - 26 * plateScale - cycle * 58 * plateScale;
+        const baseX = plateX + (-32 + sIdx * 32) * stScale;
+        const baseY = plateY + summitY * plateScale - cycle * 52 * stScale;
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = '#FFF8EE';
-        ctx.lineWidth = (4.2 - cycle * 1.4) * plateScale;
+        ctx.lineWidth = (4.0 - cycle * 1.4) * stScale;
         ctx.beginPath();
         ctx.moveTo(baseX, baseY);
         ctx.bezierCurveTo(
-          baseX - 9 * plateScale,
-          baseY - 12 * plateScale,
-          baseX + 9 * plateScale,
-          baseY - 26 * plateScale,
-          baseX + Math.sin(animClock * 2.2 + sIdx) * 7 * plateScale,
-          baseY - 36 * plateScale,
+          baseX - 9 * stScale,
+          baseY - 12 * stScale,
+          baseX + 9 * stScale,
+          baseY - 26 * stScale,
+          baseX + Math.sin(animClock * 2.2 + sIdx) * 7 * stScale,
+          baseY - 36 * stScale,
         );
         ctx.stroke();
       }
@@ -2334,26 +2397,30 @@ export class GameRenderer {
       return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
     };
 
-    // 1. Mangkok Bumbu Kacang dipping bowl slides in smoothly from right (0.90s..1.35s)
-    if (progressSec >= 0.88) {
-      const bowlP = Math.max(0, Math.min(1, (progressSec - 0.88) / 0.44));
-      const slide = easeOutBack(bowlP);
-      const targetX = centerX + 132 * plateScale;
-      const targetY = centerY + 36 * plateScale;
-      const bowlX = targetX + (1 - slide) * 165 * plateScale;
-      const bowlY = targetY;
-      const bowlSize = 124 * plateScale;
+    const bowlStart = plating.bowlStartSec || 0.88;
+    const limeStart = plating.limeStartSec || 1.26;
+    // Keep side bowl & lime comfortably legible while staying proportional at compact GAME_OVER fitScale
+    const propScale = Math.min(plateScale * 1.45, Math.max(plateScale, 0.42));
 
-      // Grounded shadow beneath ceramic bowl
+    // 1. Mangkok Bumbu Kacang dipping bowl slides in smoothly from right
+    if (progressSec >= bowlStart) {
+      const bowlP = Math.max(0, Math.min(1, (progressSec - bowlStart) / 0.42));
+      const slide = easeOutBack(bowlP);
+      const targetX = centerX + 132 * plateScale + (propScale - plateScale) * 58;
+      const targetY = centerY + 36 * plateScale;
+      const bowlX = targetX + (1 - slide) * 165 * propScale;
+      const bowlY = targetY;
+      const bowlSize = 124 * propScale;
+
       ctx.save();
       ctx.globalAlpha = Math.min(1, bowlP * 1.4);
-      ctx.translate(bowlX, bowlY + 46 * plateScale);
-      const shGrad = ctx.createRadialGradient(0, 0, 8 * plateScale, 0, 0, bowlSize * 0.48);
+      ctx.translate(bowlX, bowlY + 46 * propScale);
+      const shGrad = ctx.createRadialGradient(0, 0, 8 * propScale, 0, 0, bowlSize * 0.48);
       shGrad.addColorStop(0, 'rgba(18, 8, 2, 0.56)');
       shGrad.addColorStop(1, 'rgba(18, 8, 2, 0)');
       ctx.fillStyle = shGrad;
       ctx.beginPath();
-      ctx.ellipse(0, 0, bowlSize * 0.48, 20 * plateScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, bowlSize * 0.48, 20 * propScale, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
@@ -2369,43 +2436,41 @@ export class GameRenderer {
           bowlSize,
         );
       } else {
-        // Clean ceramic dipping bowl fallback
         ctx.translate(bowlX, bowlY);
         ctx.fillStyle = '#F7F1E5';
         ctx.strokeStyle = '#3B1E12';
-        ctx.lineWidth = 3 * plateScale;
+        ctx.lineWidth = 3 * propScale;
         ctx.beginPath();
-        ctx.ellipse(0, 4 * plateScale, bowlSize * 0.44, bowlSize * 0.36, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 4 * propScale, bowlSize * 0.44, bowlSize * 0.36, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#B86420';
         ctx.beginPath();
-        ctx.ellipse(0, -6 * plateScale, bowlSize * 0.36, bowlSize * 0.23, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, -6 * propScale, bowlSize * 0.36, bowlSize * 0.23, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
 
-      // Gentle warm steam curl rising above the peanut sauce bowl
       if (bowlP >= 0.9) {
-        const steamFade = Math.min(1, (progressSec - 1.28) / 0.35);
+        const steamFade = Math.min(1, (progressSec - (bowlStart + 0.38)) / 0.35);
         ctx.save();
         ctx.lineCap = 'round';
         for (let k = 0; k < 2; k += 1) {
           const cycle = (animClock * 0.48 + k * 0.5) % 1;
           ctx.globalAlpha = steamFade * Math.sin(cycle * Math.PI) * 0.28;
-          const sx = bowlX + (-14 + k * 28) * plateScale;
-          const sy = bowlY - 22 * plateScale - cycle * 40 * plateScale;
+          const sx = bowlX + (-14 + k * 28) * propScale;
+          const sy = bowlY - 22 * propScale - cycle * 40 * propScale;
           ctx.strokeStyle = '#FFF8EE';
-          ctx.lineWidth = (3.4 - cycle * 1.1) * plateScale;
+          ctx.lineWidth = (3.4 - cycle * 1.1) * propScale;
           ctx.beginPath();
           ctx.moveTo(sx, sy);
           ctx.bezierCurveTo(
-            sx - 7 * plateScale,
-            sy - 10 * plateScale,
-            sx + 7 * plateScale,
-            sy - 20 * plateScale,
-            sx + Math.sin(animClock * 2.6 + k) * 5 * plateScale,
-            sy - 28 * plateScale,
+            sx - 7 * propScale,
+            sy - 10 * propScale,
+            sx + 7 * propScale,
+            sy - 20 * propScale,
+            sx + Math.sin(animClock * 2.6 + k) * 5 * propScale,
+            sy - 28 * propScale,
           );
           ctx.stroke();
         }
@@ -2413,23 +2478,23 @@ export class GameRenderer {
       }
     }
 
-    // 2. Fresh halved Jeruk Nipis drops/pops beside the bowl (1.26s..1.66s)
-    if (progressSec >= 1.26) {
-      const limeP = Math.max(0, Math.min(1, (progressSec - 1.26) / 0.36));
+    // 2. Fresh halved Jeruk Nipis drops/pops beside the bowl
+    if (progressSec >= limeStart) {
+      const limeP = Math.max(0, Math.min(1, (progressSec - limeStart) / 0.36));
       const pop = easeOutBack(limeP);
-      const limeX = centerX + 66 * plateScale;
-      const limeY = centerY + 76 * plateScale;
-      const limeSize = 74 * plateScale;
+      const limeX = centerX + 66 * plateScale + (propScale - plateScale) * 26;
+      const limeY = centerY + 76 * plateScale + (propScale - plateScale) * 14;
+      const limeSize = 74 * propScale;
 
       ctx.save();
       ctx.globalAlpha = Math.min(1, limeP * 1.8);
-      ctx.translate(limeX, limeY + 24 * plateScale);
-      const lsh = ctx.createRadialGradient(0, 0, 5 * plateScale, 0, 0, limeSize * 0.42);
+      ctx.translate(limeX, limeY + 24 * propScale);
+      const lsh = ctx.createRadialGradient(0, 0, 5 * propScale, 0, 0, limeSize * 0.42);
       lsh.addColorStop(0, 'rgba(18, 8, 2, 0.52)');
       lsh.addColorStop(1, 'rgba(18, 8, 2, 0)');
       ctx.fillStyle = lsh;
       ctx.beginPath();
-      ctx.ellipse(0, 0, limeSize * 0.42, 13 * plateScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, limeSize * 0.42, 13 * propScale, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
@@ -2450,7 +2515,7 @@ export class GameRenderer {
       } else {
         ctx.fillStyle = '#6CCF2D';
         ctx.strokeStyle = '#2B5B10';
-        ctx.lineWidth = 3 * plateScale;
+        ctx.lineWidth = 3 * propScale;
         ctx.beginPath();
         ctx.arc(0, 0, limeSize * 0.38, 0, Math.PI * 2);
         ctx.fill();
@@ -2458,21 +2523,26 @@ export class GameRenderer {
       }
       ctx.restore();
 
-      // Subtle fresh citrus sparkle burst when landing (extra vibrant if player sliced Jeruk Limau!)
-      const sparkFade = progressSec < 1.85 ? 1 - Math.max(0, (progressSec - 1.48) / 0.37) : plating.hasLime ? 0.55 : 0;
+      const sparkEnd = limeStart + 0.60;
+      const sparkFade =
+        progressSec < sparkEnd
+          ? 1 - Math.max(0, (progressSec - (limeStart + 0.22)) / 0.38)
+          : plating.hasLime
+            ? 0.55
+            : 0;
       if (sparkFade > 0.05) {
         const count = plating.hasLime ? 5 : 3;
         ctx.save();
         ctx.fillStyle = '#BEF264';
         for (let i = 0; i < count; i += 1) {
           const ang = -Math.PI * 0.85 + (i / Math.max(1, count - 1)) * Math.PI * 1.1;
-          const dist = (30 + Math.min(1, (progressSec - 1.26) / 0.35) * 14) * plateScale;
+          const dist = (30 + Math.min(1, (progressSec - limeStart) / 0.35) * 14) * propScale;
           const px = limeX + Math.cos(ang) * dist;
           const py = limeY + Math.sin(ang) * dist;
           const twinkle = 0.5 + 0.5 * Math.sin(animClock * 6 + i * 1.7);
           ctx.globalAlpha = sparkFade * twinkle;
           ctx.beginPath();
-          ctx.arc(px, py, (plating.hasLime ? 3.8 : 2.8) * plateScale, 0, Math.PI * 2);
+          ctx.arc(px, py, (plating.hasLime ? 3.8 : 2.8) * propScale, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
@@ -2494,29 +2564,74 @@ export class GameRenderer {
     const plating = engine.plating;
     if (!plating) return;
 
-    // Warm golden spotlight over serving area
-    const spotGrad = ctx.createRadialGradient(270, 505, 24, 270, 505, 265);
-    spotGrad.addColorStop(0, 'rgba(255, 214, 110, 0.34)');
+    // Live count & live summit tracking for dynamic pull-back camera!
+    let landedCount = 0;
+    let activePeakY = 0;
+    for (let i = 0; i < plating.pieces.length; i += 1) {
+      const p = plating.pieces[i];
+      if (engine.platingTimer >= p.dropDelay + p.dropDuration * 0.5) {
+        landedCount += 1;
+      }
+      if (engine.platingTimer >= p.dropDelay && p.targetY < activePeakY) {
+        activePeakY = p.targetY;
+      }
+    }
+    const targetPeak = Math.min(-95, activePeakY - 58);
+    const localBottom = 115;
+    const localW = 435;
+    const localH = localBottom - targetPeak;
+
+    const viewTop = safeTop + 174;
+    const viewBottom = LOGICAL_HEIGHT - safeBottom - 108;
+    const viewH = Math.max(240, viewBottom - viewTop);
+    const viewW = LOGICAL_WIDTH - 32;
+
+    const camScale =
+      plating.tier === 'empty'
+        ? 1.0
+        : Math.max(0.24, Math.min(1.0, viewW / localW, viewH / localH));
+
+    // For short piles stay centered near 520; as mountain grows tall, anchor plate bottom near viewBottom
+    const growT = Math.max(0, Math.min(1, (localH - 270) / 140));
+    const anchorY =
+      (1 - growT) * 520 + growT * (viewBottom - localBottom * camScale);
+
+    // Warm golden spotlight stretching dynamically behind plate & mountain
+    const spotCenterY = Math.max(viewTop + 90, anchorY + targetPeak * 0.35 * camScale);
+    const spotGrad = ctx.createRadialGradient(270, spotCenterY, 28, 270, spotCenterY, 290);
+    spotGrad.addColorStop(0, 'rgba(255, 214, 110, 0.38)');
     spotGrad.addColorStop(1, 'rgba(255, 160, 40, 0)');
     ctx.save();
     ctx.fillStyle = spotGrad;
-    ctx.fillRect(0, 200, LOGICAL_WIDTH, 580);
+    ctx.fillRect(0, 120, LOGICAL_WIDTH, LOGICAL_HEIGHT - 160);
     ctx.restore();
 
-    // Top portion ribbon badge
+    // Top portion ribbon badge with LIVE ticking count + height badge once landed
     const headerTitle =
       plating.tier === 'empty'
         ? s.serveEmptyTitle
-        : plating.tier === 'juragan'
-          ? s.portionJuragan
-          : plating.tier === 'spesial'
-            ? s.portionSpesial
-            : s.portionHemat;
+        : plating.tier === 'gunung'
+          ? s.portionGunung
+          : plating.tier === 'juragan'
+            ? s.portionJuragan
+            : plating.tier === 'spesial'
+              ? s.portionSpesial
+              : s.portionHemat;
 
-    const topY = safeTop + 68;
-    const ribW = 392;
+    const topY = safeTop + 56;
+    const ribW = 420;
     const ribX = (LOGICAL_WIDTH - ribW) * 0.5;
-    drawRoundedRect(ctx, ribX, topY, ribW, 84, 22, 'rgba(42, 20, 8, 0.94)', '#F5C14A', 3.5);
+    drawRoundedRect(
+      ctx,
+      ribX,
+      topY,
+      ribW,
+      90,
+      22,
+      'rgba(42, 20, 8, 0.94)',
+      plating.tier === 'gunung' ? '#FFE45C' : '#F5C14A',
+      plating.tier === 'gunung' ? 4 : 3.5,
+    );
     drawOutlinedText(
       ctx,
       headerTitle.toUpperCase(),
@@ -2527,32 +2642,50 @@ export class GameRenderer {
       '#240D02',
       5,
     );
-    const subText =
-      plating.tier === 'empty'
-        ? s.serveEmptySub
-        : formatTemplate(s.platedCountLabel, { n: plating.totalSliced });
+
+    const rainSettled = engine.platingTimer >= plating.rainEndSec - 0.05;
+    let subText = s.serveEmptySub;
+    if (plating.tier !== 'empty') {
+      if (!rainSettled && plating.totalSliced > 8) {
+        subText = `${landedCount} / ${formatTemplate(s.platedCountLabel, { n: plating.totalSliced })}`;
+      } else if (plating.totalSliced >= 15) {
+        subText = `${formatTemplate(s.platedCountLabel, { n: plating.totalSliced })}  •  ${this.formatMountainHeight(plating.heightCm, s)}`;
+      } else {
+        subText = formatTemplate(s.platedCountLabel, { n: plating.totalSliced });
+      }
+    }
     drawOutlinedText(
       ctx,
       subText,
       270,
-      topY + 64,
+      topY + 67,
       `800 15px ${FONT_FAMILY}`,
       '#FFF3DA',
       '#240D02',
       2.5,
     );
 
-    // Full-scale Piring Ayam Jago + Mangkok Bumbu Kacang + Jeruk Nipis ensemble
-    this.drawPlatedBatagor(ctx, plating, assets, engine.platingTimer, 270, 520, 1.0, t);
+    // Real 1-to-1 Batagor Mountain + Piring Ayam Jago + Mangkok Bumbu Kacang + Jeruk Nipis!
+    this.drawPlatedBatagor(
+      ctx,
+      plating,
+      assets,
+      engine.platingTimer,
+      270,
+      anchorY,
+      camScale,
+      t,
+    );
 
     // Ending beat callout once dipping bowl & lime settle
-    if (plating.endedByBomb && engine.platingTimer >= 1.56) {
-      drawStampBadge(ctx, s.serveBombTag, 386, 405, 0.16, '#DC2626', 1.05);
-    } else if (plating.tier !== 'empty' && engine.platingTimer >= 1.62) {
-      const p = Math.min(1, (engine.platingTimer - 1.62) / 0.25);
+    const calloutStart = plating.limeStartSec + 0.34;
+    if (plating.endedByBomb && engine.platingTimer >= Math.max(1.0, plating.limeStartSec + 0.14)) {
+      drawStampBadge(ctx, s.serveBombTag, 386, Math.max(viewTop + 40, anchorY + plating.peakY * camScale + 20), 0.16, '#DC2626', 1.0);
+    } else if (plating.tier !== 'empty' && engine.platingTimer >= calloutStart) {
+      const p = Math.min(1, (engine.platingTimer - calloutStart) / 0.25);
       const pop = 0.8 + Math.sin(p * Math.PI * 0.7) * 0.25;
       ctx.save();
-      ctx.translate(270, 696);
+      ctx.translate(270, LOGICAL_HEIGHT - safeBottom - 80);
       ctx.scale(pop, pop);
       drawOutlinedText(ctx, s.serveSubtitle, 0, 0, `900 28px ${FONT_FAMILY}`, '#FFE87A', '#3A1603', 6);
       ctx.restore();
@@ -2562,12 +2695,12 @@ export class GameRenderer {
     const pulse = 0.60 + Math.sin(t * 5) * 0.18;
     ctx.save();
     ctx.globalAlpha = pulse;
-    drawRoundedRect(ctx, 180, LOGICAL_HEIGHT - safeBottom - 54, 180, 30, 15, 'rgba(20, 10, 4, 0.68)', 'rgba(255, 224, 138, 0.65)', 1.5);
+    drawRoundedRect(ctx, 180, LOGICAL_HEIGHT - safeBottom - 50, 180, 30, 15, 'rgba(20, 10, 4, 0.68)', 'rgba(255, 224, 138, 0.65)', 1.5);
     drawOutlinedText(
       ctx,
       s.tapToSkipHint,
       270,
-      LOGICAL_HEIGHT - safeBottom - 38,
+      LOGICAL_HEIGHT - safeBottom - 34,
       `800 11px ${FONT_FAMILY}`,
       '#FFF2CC',
       '#140802',
@@ -2590,10 +2723,153 @@ export class GameRenderer {
     screenAge: number,
     modalScale: number,
   ): void {
-    this.drawModalBackdrop(ctx, 'rgba(22, 10, 5, 0.72)');
-    const hasRunCoins = engine.runCoinsEarned > 0;
     const plating = engine.plating;
     const isEmpty = !plating || plating.tier === 'empty';
+
+    // Branch A: Full-Screen "PAMER PIRING" / "FLEX VIEW" screenshot mode!
+    if (engine.plateShowcaseMode && plating && !isEmpty) {
+      this.drawModalBackdrop(ctx, 'rgba(20, 9, 4, 0.78)');
+
+      const headY = safeTop + 34;
+      const headline =
+        plating.tier === 'gunung' ? s.portionGunung : s.serveHeadline;
+      drawOutlinedText(
+        ctx,
+        headline,
+        270,
+        headY,
+        `900 34px ${FONT_FAMILY}`,
+        '#FFE04D',
+        '#3A1403',
+        8,
+      );
+
+      // Golden trophy stats pill
+      const statStr = `${formatTemplate(s.platedCountLabel, { n: plating.totalSliced })}  •  ${this.formatMountainHeight(plating.heightCm, s)}`;
+      const pillW = Math.min(440, Math.max(250, statStr.length * 10.5 + 42));
+      drawRoundedRect(
+        ctx,
+        270 - pillW * 0.5,
+        headY + 26,
+        pillW,
+        34,
+        17,
+        '#4E230B',
+        '#FFD43B',
+        2.5,
+      );
+      drawOutlinedText(
+        ctx,
+        statStr,
+        270,
+        headY + 44,
+        `900 15px ${FONT_FAMILY}`,
+        '#FFF5CC',
+        '#240D02',
+        2.5,
+      );
+
+      drawOutlinedText(
+        ctx,
+        `${s.finalScoreLabel} ${engine.score}`,
+        166,
+        headY + 86,
+        `900 20px ${FONT_FAMILY}`,
+        '#FFF3DA',
+        '#240D02',
+        4,
+      );
+      const rankColor =
+        engine.lastRank === 'master'
+          ? '#D97706'
+          : engine.lastRank === 'juragan'
+            ? '#0F766E'
+            : '#B91C1C';
+      drawStampBadge(
+        ctx,
+        getRankTitle(engine.lastRank, s).toUpperCase(),
+        356,
+        headY + 86,
+        -0.08,
+        rankColor,
+        0.78,
+      );
+
+      // Full-height showcase bounds maximizing the towering Batagor Mountain!
+      const viewTop = headY + 124;
+      const viewBottom = LOGICAL_HEIGHT - safeBottom - 104;
+      const viewH = Math.max(300, viewBottom - viewTop);
+      const viewW = LOGICAL_WIDTH - 28;
+      const localBottom = 115;
+      const localTop = Math.min(-95, plating.peakY - 56);
+      const localH = localBottom - localTop;
+      const flexScale = Math.max(0.26, Math.min(1.0, viewW / 435, viewH / localH));
+      const plateAnchorY = viewBottom - localBottom * flexScale;
+
+      const spotCenterY = Math.max(viewTop + 110, plateAnchorY + localTop * 0.35 * flexScale);
+      const spotGrad = ctx.createRadialGradient(270, spotCenterY, 26, 270, spotCenterY, 290);
+      spotGrad.addColorStop(0, 'rgba(255, 224, 128, 0.38)');
+      spotGrad.addColorStop(1, 'rgba(255, 168, 52, 0)');
+      ctx.save();
+      ctx.fillStyle = spotGrad;
+      ctx.fillRect(0, viewTop - 20, LOGICAL_WIDTH, viewH + 40);
+      ctx.restore();
+
+      this.drawPlatedBatagor(
+        ctx,
+        plating,
+        assets,
+        engine.platingDuration,
+        270,
+        plateAnchorY,
+        flexScale,
+        t,
+      );
+
+      // Clean watermark greeting pill + tap-to-return hint
+      const subW = Math.min(340, Math.max(220, s.serveSubtitle.length * 11 + 42));
+      drawRoundedRect(
+        ctx,
+        270 - subW * 0.5,
+        LOGICAL_HEIGHT - safeBottom - 84,
+        subW,
+        34,
+        17,
+        'rgba(66, 30, 10, 0.90)',
+        '#FFD43B',
+        2.2,
+      );
+      drawOutlinedText(
+        ctx,
+        s.serveSubtitle,
+        270,
+        LOGICAL_HEIGHT - safeBottom - 66,
+        `900 16px ${FONT_FAMILY}`,
+        '#FFE98A',
+        '#240D02',
+        3,
+      );
+
+      const pulse = 0.65 + Math.sin(t * 5) * 0.18;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      drawOutlinedText(
+        ctx,
+        s.flexViewBackHint,
+        270,
+        LOGICAL_HEIGHT - safeBottom - 26,
+        `800 12px ${FONT_FAMILY}`,
+        '#FFF2CC',
+        '#140802',
+        2.5,
+      );
+      ctx.restore();
+      return;
+    }
+
+    // Branch B: Normal Result Card with auto-fitted mountain + PAMER PIRING pill button
+    this.drawModalBackdrop(ctx, 'rgba(22, 10, 5, 0.72)');
+    const hasRunCoins = engine.runCoinsEarned > 0;
 
     const pw = 452;
     const ph = hasRunCoins ? 386 : 448;
@@ -2641,15 +2917,28 @@ export class GameRenderer {
       2.5,
     );
 
-    // 2. Warm golden spotlight + completed Piring Ayam Jago showcase
-    const plateCenterY = headTop + 210;
-    const spotGrad = ctx.createRadialGradient(270, plateCenterY, 18, 270, plateCenterY, 175);
+    // 2. Auto-fitted spotlight showcase holding even a 600-slice mountain cleanly below header!
+    const boxTop = headTop + 94;
+    const boxBottom = headTop + 318;
+    const boxH = boxBottom - boxTop;
+    const localBottom = 115;
+    const localTop = plating && !isEmpty ? Math.min(-95, plating.peakY - 46) : -95;
+    const fitScale =
+      plating && !isEmpty
+        ? Math.max(0.22, Math.min(0.76, (LOGICAL_WIDTH - 36) / 435, boxH / (localBottom - localTop)))
+        : 0.76;
+    const plateCenterY =
+      plating && !isEmpty && localBottom - localTop > 220
+        ? boxBottom - 104 * fitScale
+        : headTop + 210;
+
+    const spotGrad = ctx.createRadialGradient(270, (boxTop + boxBottom) * 0.5, 18, 270, (boxTop + boxBottom) * 0.5, 175);
     spotGrad.addColorStop(0, 'rgba(255, 220, 122, 0.36)');
     spotGrad.addColorStop(1, 'rgba(255, 168, 52, 0)');
     ctx.save();
     ctx.fillStyle = spotGrad;
     ctx.beginPath();
-    ctx.arc(270, plateCenterY, 175, 0, Math.PI * 2);
+    ctx.arc(270, (boxTop + boxBottom) * 0.5, 175, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -2661,11 +2950,30 @@ export class GameRenderer {
         engine.platingDuration,
         270,
         plateCenterY,
-        0.76,
+        fitScale,
         t,
       );
       if (plating.endedByBomb) {
-        drawStampBadge(ctx, s.serveBombTag, 392, plateCenterY - 62, 0.16, '#DC2626', 0.92);
+        drawStampBadge(ctx, s.serveBombTag, 392, headTop + 150, 0.16, '#DC2626', 0.88);
+      }
+
+      // Compact height badge on left for big mountains
+      if (!isEmpty && plating.totalSliced >= 15) {
+        const hStr = `${plating.totalSliced}× • ${this.formatMountainHeight(plating.heightCm, s)}`;
+        drawRoundedRect(ctx, 16, headTop + 94, Math.min(184, hStr.length * 8.2 + 22), 28, 14, 'rgba(42, 20, 8, 0.88)', '#F5C14A', 2);
+        drawOutlinedText(ctx, hStr, 16 + Math.min(184, hStr.length * 8.2 + 22) * 0.5, headTop + 109, `800 11px ${FONT_FAMILY}`, '#FFE87A', '#1E0B02', 2);
+      }
+
+      // Compact "PAMER PIRING" / "FLEX VIEW" pill button at top-right of showcase area
+      if (!isEmpty) {
+        const flexRect = { x: LOGICAL_WIDTH - 134, y: headTop + 94, w: 118, h: 30 };
+        drawButton(ctx, flexRect, s.flexViewButton, {
+          theme: 'gold',
+          fontSize: 11,
+          radius: 15,
+          pressed: pressedId === 'toggle_plate_showcase',
+        });
+        registry.add('toggle_plate_showcase', flexRect);
       }
     }
 

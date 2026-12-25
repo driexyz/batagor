@@ -97,6 +97,11 @@ export interface TranslationBundle {
   portionHemat: string;
   portionSpesial: string;
   portionJuragan: string;
+  portionGunung: string;
+  mountainHeightCm: string;
+  mountainHeightM: string;
+  flexViewButton: string;
+  flexViewBackHint: string;
   platedCountLabel: string;
   tapToSkipHint: string;
   introReadyCallout: string;
@@ -234,6 +239,11 @@ const EN_BUNDLE: TranslationBundle = {
   portionHemat: 'Snack Portion',
   portionSpesial: 'Special Portion',
   portionJuragan: 'Juragan Mountain!',
+  portionGunung: 'BATAGOR EVEREST!',
+  mountainHeightCm: '{cm} cm TALL',
+  mountainHeightM: '{m} m TALL',
+  flexViewButton: 'FLEX VIEW',
+  flexViewBackHint: 'TAP ANYWHERE TO RETURN',
   platedCountLabel: '{n} SLICED',
   tapToSkipHint: 'TAP TO SKIP',
   introReadyCallout: 'READY? SLICE!',
@@ -371,6 +381,11 @@ const ID_BUNDLE: TranslationBundle = {
   portionHemat: 'Porsi Hemat',
   portionSpesial: 'Porsi Spesial',
   portionJuragan: 'Porsi Juragan!',
+  portionGunung: 'GUNUNG BATAGOR!',
+  mountainHeightCm: 'TINGGI {cm} cm',
+  mountainHeightM: 'TINGGI {m} m',
+  flexViewButton: 'PAMER PIRING',
+  flexViewBackHint: 'KETUK UNTUK KEMBALI',
   platedCountLabel: '{n} POTONG',
   tapToSkipHint: 'KETUK UNTUK LEWATI',
   introReadyCallout: 'SIAP? GASKEUN!',

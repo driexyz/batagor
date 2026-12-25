@@ -58,6 +58,14 @@ describe('i18n EN/ID bundle parity', () => {
     expect(getStrings('id').serveSubtitle.toLowerCase()).toContain('wilujeng tuang');
     expect(getStrings('en').serveHeadline).toBe('BON APPÉTIT!');
     expect(getStrings('en').serveSubtitle).toBe('Wilujeng Tuang!');
+    expect(getStrings('en').portionGunung).toBe('BATAGOR EVEREST!');
+    expect(getStrings('id').portionGunung).toBe('GUNUNG BATAGOR!');
+    expect(getStrings('en').flexViewButton).toBe('FLEX VIEW');
+    expect(getStrings('id').flexViewButton).toBe('PAMER PIRING');
+    expect(formatTemplate(getStrings('id').mountainHeightCm, { cm: 85 })).toContain('85');
+    expect(formatTemplate(getStrings('id').mountainHeightM, { m: '2.6' })).toContain('2.6');
+    expect(formatTemplate(getStrings('en').mountainHeightCm, { cm: 85 })).toContain('85');
+    expect(formatTemplate(getStrings('en').mountainHeightM, { m: '2.6' })).toContain('2.6');
   });
 
   it('auto-detects locale correctly (id/in/ms/su -> id, others -> en)', () => {

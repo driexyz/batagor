@@ -40,6 +40,7 @@ export interface BatagorAppHandle {
   handleBackButton(): boolean;
   resetSave(): void;
   getFps(): number;
+  previewPlatingForDev(sliceCount: number, endedByBomb?: boolean): void;
 }
 
 const OUTER_MATTE_COLOR = '#1C120D';
@@ -453,6 +454,10 @@ export function startBatagorGame(
         });
       return;
     }
+    if (buttonId === 'toggle_plate_showcase') {
+      engine.togglePlateShowcase(true);
+      return;
+    }
 
     if (buttonId.startsWith('blade_')) {
       const bladeId = buttonId.slice('blade_'.length) as BladeId;
@@ -698,6 +703,14 @@ export function startBatagorGame(
 
     if (engine.screen === 'PLATING_OUTRO') {
       engine.skipPlatingOutro();
+      platform.playAudio('ui_tap', 0.45);
+      activePointerId = null;
+      pressedButtonId = null;
+      return;
+    }
+
+    if (engine.screen === 'GAME_OVER' && engine.plateShowcaseMode) {
+      engine.togglePlateShowcase(false);
       platform.playAudio('ui_tap', 0.45);
       activePointerId = null;
       pressedButtonId = null;
@@ -1020,6 +1033,10 @@ export function startBatagorGame(
         engine.resume();
         return true;
       }
+      if (engine.screen === 'GAME_OVER' && engine.plateShowcaseMode) {
+        engine.togglePlateShowcase(false);
+        return true;
+      }
       if (engine.screen === 'GAME_OVER' || engine.screen === 'REVIVE_PROMPT') {
         vfx.clearRound();
         engine.goHome();
@@ -1036,6 +1053,10 @@ export function startBatagorGame(
     },
     getFps() {
       return Math.round(smoothedFps);
+    },
+    previewPlatingForDev(sliceCount: number, endedByBomb = false) {
+      vfx.clearRound();
+      engine.startPlatingPreview(sliceCount, endedByBomb);
     },
   };
 }

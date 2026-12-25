@@ -31,7 +31,7 @@ import {
 
 export type ComboTier = 'mantap' | 'raoseun' | 'lada_pisan' | 'gaskeun';
 export type ShopTab = 'blades' | 'boards';
-export type PortionTier = 'empty' | 'hemat' | 'spesial' | 'juragan';
+export type PortionTier = 'empty' | 'hemat' | 'spesial' | 'juragan' | 'gunung';
 
 export interface PlatedPiece {
   entityId: SliceableEntityId;
@@ -43,7 +43,7 @@ export interface PlatedPiece {
   dropDelay: number;
   dropDuration: number;
   startOffsetX: number;
-  layer: 0 | 1 | 2;
+  layer: number;
 }
 
 export interface PlatingState {
@@ -54,6 +54,13 @@ export interface PlatingState {
   hasGolden: boolean;
   endedByBomb: boolean;
   seed: number;
+  peakY: number;
+  layerCount: number;
+  heightCm: number;
+  rainEndSec: number;
+  bowlStartSec: number;
+  limeStartSec: number;
+  dropCueTimes: number[];
 }
 
 export interface StartRunOptions {
@@ -168,48 +175,29 @@ export const STAGE_INTRO_FULL_SEC = 2.15;
 export const STAGE_INTRO_EXPRESS_SEC = 0.50;
 export const PLATING_OUTRO_FULL_SEC = 2.15;
 export const PLATING_OUTRO_EMPTY_SEC = 1.00;
-export const MAX_PLATED_PIECES = 22;
+export const MAX_PLATED_PIECES = 2000;
 
-const MAX_RUN_SLICED_BUFFER = 240;
-const PLATING_DROP_CUE_TIMES = [0.22, 0.40, 0.58, 0.76] as const;
-const PLATING_SAUCE_CUE_TIME = 0.90;
+const MAX_RUN_SLICED_BUFFER = 3000;
 
 interface MoundSlot {
   x: number;
   y: number;
-  layer: 0 | 1 | 2;
   baseRot: number;
   scale: number;
 }
 
-// Pre-computed 3-tier elliptical mound slots sized for Piring Ayam Jago basin (356x250 at scale 1.0)
-// Ordered center-outward within Layer 0 so even 1-4 slice Hemat runs sit dead-center under the sauce!
-const MOUND_SLOTS: readonly MoundSlot[] = [
-  // Layer 0 (center-outward base ellipse resting on porcelain basin)
-  { x: -18, y: 18, layer: 0, baseRot: -0.18, scale: 1.02 },
-  { x: 20, y: 16, layer: 0, baseRot: 0.16, scale: 1.02 },
-  { x: -42, y: 6, layer: 0, baseRot: -0.34, scale: 0.98 },
-  { x: 42, y: 4, layer: 0, baseRot: 0.30, scale: 0.98 },
-  { x: 0, y: -2, layer: 0, baseRot: 0.08, scale: 0.96 },
-  { x: -24, y: -12, layer: 0, baseRot: 0.22, scale: 0.94 },
-  { x: 22, y: -13, layer: 0, baseRot: -0.24, scale: 0.94 },
-  { x: -68, y: 14, layer: 0, baseRot: -0.45, scale: 0.94 },
-  { x: 68, y: 10, layer: 0, baseRot: 0.46, scale: 0.92 },
-  { x: 0, y: 29, layer: 0, baseRot: -0.10, scale: 0.96 },
-  // Layer 1 (mid tier stacking upward)
-  { x: -50, y: -16, layer: 1, baseRot: -0.28, scale: 0.92 },
-  { x: -22, y: -2, layer: 1, baseRot: 0.24, scale: 0.94 },
-  { x: 8, y: 2, layer: 1, baseRot: -0.16, scale: 0.95 },
-  { x: 38, y: -5, layer: 1, baseRot: 0.36, scale: 0.92 },
-  { x: 26, y: -24, layer: 1, baseRot: -0.3, scale: 0.88 },
-  { x: -24, y: -28, layer: 1, baseRot: 0.32, scale: 0.88 },
-  { x: 2, y: -22, layer: 1, baseRot: 0.08, scale: 0.92 },
-  // Layer 2 (hero crown mound)
-  { x: -26, y: -38, layer: 2, baseRot: -0.22, scale: 0.88 },
-  { x: 20, y: -39, layer: 2, baseRot: 0.26, scale: 0.88 },
-  { x: -4, y: -34, layer: 2, baseRot: -0.06, scale: 0.9 },
-  { x: -10, y: -50, layer: 2, baseRot: 0.18, scale: 0.84 },
-  { x: 8, y: -53, layer: 2, baseRot: -0.14, scale: 0.85 },
+// Center-outward base slots inside Piring Ayam Jago basin for small runs (1..10 slices)
+const MOUND_BASE_SLOTS: readonly MoundSlot[] = [
+  { x: -18, y: 18, baseRot: -0.18, scale: 1.02 },
+  { x: 20, y: 16, baseRot: 0.16, scale: 1.02 },
+  { x: -42, y: 6, baseRot: -0.34, scale: 0.98 },
+  { x: 42, y: 4, baseRot: 0.30, scale: 0.98 },
+  { x: 0, y: -2, baseRot: 0.08, scale: 0.96 },
+  { x: -24, y: -12, baseRot: 0.22, scale: 0.94 },
+  { x: 22, y: -13, baseRot: -0.24, scale: 0.94 },
+  { x: -68, y: 14, baseRot: -0.45, scale: 0.94 },
+  { x: 68, y: 10, baseRot: 0.46, scale: 0.92 },
+  { x: 0, y: 29, baseRot: -0.10, scale: 0.96 },
 ];
 
 export function getComboTier(count: number): ComboTier {
@@ -256,6 +244,7 @@ export class GameEngine {
   public platingTimer = 0;
   public platingDuration = PLATING_OUTRO_FULL_SEC;
   public plating: PlatingState | null = null;
+  public plateShowcaseMode = false;
   private platingDropCueIdx = 0;
   private platingSauceCueEmitted = false;
 
@@ -388,6 +377,7 @@ export class GameEngine {
     this.platingTimer = 0;
     this.platingDuration = PLATING_OUTRO_FULL_SEC;
     this.plating = null;
+    this.plateShowcaseMode = false;
     this.platingDropCueIdx = 0;
     this.platingSauceCueEmitted = false;
     this.entities = [];
@@ -480,12 +470,14 @@ export class GameEngine {
     this.comboCount = 0;
     this.comboWindowTimer = 0;
     this.plating = null;
+    this.plateShowcaseMode = false;
     this.platingTimer = 0;
     this.stageIntroTimer = 0;
     this.screen = 'TITLE';
   }
 
   public openShop(fromScreen?: GameScreen): void {
+    this.plateShowcaseMode = false;
     this.previousScreenBeforeShop = fromScreen ?? (this.screen === 'SHOP' ? 'TITLE' : this.screen);
     if (
       this.previousScreenBeforeShop === 'PLAYING' ||
@@ -583,16 +575,16 @@ export class GameEngine {
 
     if (this.screen === 'PLATING_OUTRO') {
       this.platingTimer += dt;
-      const tier = this.plating?.tier ?? 'empty';
-      if (tier !== 'empty') {
+      const plating = this.plating;
+      if (plating && plating.tier !== 'empty') {
         while (
-          this.platingDropCueIdx < PLATING_DROP_CUE_TIMES.length &&
-          this.platingTimer >= PLATING_DROP_CUE_TIMES[this.platingDropCueIdx]
+          this.platingDropCueIdx < plating.dropCueTimes.length &&
+          this.platingTimer >= plating.dropCueTimes[this.platingDropCueIdx]
         ) {
           this.platingDropCueIdx += 1;
           this.events.push({ type: 'plating_drop' });
         }
-        if (!this.platingSauceCueEmitted && this.platingTimer >= PLATING_SAUCE_CUE_TIME) {
+        if (!this.platingSauceCueEmitted && this.platingTimer >= plating.bowlStartSec) {
           this.platingSauceCueEmitted = true;
           this.events.push({ type: 'plating_sauce_pour' });
         }
@@ -1050,10 +1042,13 @@ export class GameEngine {
     // Clear active gameplay entities and stage the Piring Ayam Jago plating outro
     this.entities = [];
     this.pendingSpawns = [];
+    this.plateShowcaseMode = false;
     this.plating = this.buildPlatingState(reason);
     this.platingTimer = 0;
     this.platingDuration =
-      this.plating.tier === 'empty' ? PLATING_OUTRO_EMPTY_SEC : PLATING_OUTRO_FULL_SEC;
+      this.plating.tier === 'empty'
+        ? PLATING_OUTRO_EMPTY_SEC
+        : this.plating.limeStartSec + 0.82;
     this.platingDropCueIdx = 0;
     this.platingSauceCueEmitted = false;
     this.screen = 'PLATING_OUTRO';
@@ -1071,8 +1066,59 @@ export class GameEngine {
     }
   }
 
+  public togglePlateShowcase(force?: boolean): boolean {
+    if (this.screen !== 'GAME_OVER') {
+      this.plateShowcaseMode = false;
+      return false;
+    }
+    this.plateShowcaseMode = force !== undefined ? force : !this.plateShowcaseMode;
+    return this.plateShowcaseMode;
+  }
+
+  public startPlatingPreview(sliceCount: number, endedByBomb = false): void {
+    const safeCount = Math.max(0, Math.min(MAX_PLATED_PIECES, Math.floor(sliceCount)));
+    const mix: SliceableEntityId[] = [];
+    for (let i = 0; i < safeCount; i += 1) {
+      if (i % 19 === 11) {
+        mix.push('batagor_emas');
+      } else if (i % 13 === 7) {
+        mix.push('jeruk_limau');
+      } else {
+        mix.push(CORE_SNACK_IDS[i % CORE_SNACK_IDS.length]);
+      }
+    }
+    this.mode = 'arcade';
+    this.runSlicedCount = safeCount;
+    this.runSlicedItems = mix;
+    this.score = Math.max(safeCount, Math.round(safeCount * 1.4));
+    this.runCoinsEarned = Math.floor(this.score / 4);
+    this.isNewBest = false;
+    this.doubleCoinsClaimed = false;
+    this.lastRank = getRankForScore(this.score, this.mode);
+    this.gameOverReason = endedByBomb ? 'bomb' : 'time';
+    this.runFinalized = true;
+    this.entities = [];
+    this.pendingSpawns = [];
+    this.plateShowcaseMode = false;
+    this.plating = this.buildPlatingState(endedByBomb ? 'bomb' : 'time');
+    this.platingTimer = 0;
+    this.platingDuration =
+      this.plating.tier === 'empty'
+        ? PLATING_OUTRO_EMPTY_SEC
+        : this.plating.limeStartSec + 0.82;
+    this.platingDropCueIdx = 0;
+    this.platingSauceCueEmitted = false;
+    this.screen = 'PLATING_OUTRO';
+    this.events.push({
+      type: 'plating_start',
+      tier: this.plating.tier,
+      count: this.plating.totalSliced,
+    });
+  }
+
   private completePlatingOutro(): void {
     this.platingTimer = this.platingDuration;
+    this.plateShowcaseMode = false;
     this.screen = 'GAME_OVER';
     this.events.push({
       type: 'game_over',
@@ -1101,60 +1147,211 @@ export class GameEngine {
         hasGolden: false,
         endedByBomb,
         seed,
+        peakY: 0,
+        layerCount: 0,
+        heightCm: 0,
+        rainEndSec: 0,
+        bowlStartSec: 0,
+        limeStartSec: 0,
+        dropCueTimes: [],
       };
     }
 
+    const visualCount = Math.min(totalSliced, MAX_PLATED_PIECES);
     let tier: PortionTier = 'hemat';
-    let visualCount = Math.min(8, Math.max(totalSliced, Math.min(4, totalSliced * 2)));
-    if (totalSliced >= 50) {
+    if (totalSliced >= 200) {
+      tier = 'gunung';
+    } else if (totalSliced >= 50) {
       tier = 'juragan';
-      visualCount = MAX_PLATED_PIECES;
     } else if (totalSliced >= 15) {
       tier = 'spesial';
-      visualCount = 14;
     }
-
-    // Back-to-front ordering: lower layer first, then further back (smaller targetY) first
-    const chosenSlots = MOUND_SLOTS.slice(0, Math.min(visualCount, MOUND_SLOTS.length)).sort(
-      (a, b) => a.layer - b.layer || a.y - b.y,
-    );
 
     const sourceItems =
-      this.runSlicedItems.length > 0 ? this.runSlicedItems : (['batagor_tahu'] as SliceableEntityId[]);
-    const pieces: PlatedPiece[] = [];
-    const spanSec = 0.66; // dropDelays spread across [0.12s .. 0.78s]
+      this.runSlicedItems.length > 0
+        ? this.runSlicedItems
+        : (['batagor_tahu'] as SliceableEntityId[]);
 
-    for (let i = 0; i < chosenSlots.length; i += 1) {
-      const slot = chosenSlots[i];
-      const srcIdx =
-        chosenSlots.length === 1
-          ? 0
-          : Math.min(
-              sourceItems.length - 1,
-              Math.floor((i * sourceItems.length) / chosenSlots.length),
-            );
-      const jitterHash = Math.sin(seed * 1.13 + i * 7.31);
-      const jitterX = jitterHash * 4.5;
-      const jitterY = Math.cos(seed * 0.87 + i * 5.19) * 3.0;
-      const rotJitter = Math.sin(seed * 2.1 + i * 4.7) * 0.22;
-      const dropDelay =
-        chosenSlots.length === 1
-          ? 0.12
-          : 0.12 + (i / (chosenSlots.length - 1)) * spanSec;
+    // Dynamic cascade duration: snappy for small piles, sweeping epic rain for 600-slice mountains
+    const rainSpan =
+      visualCount <= 12
+        ? 0.58
+        : Math.min(2.35, 0.58 + Math.sqrt((visualCount - 12) / 588) * 1.77);
+    const dropDuration = visualCount > 120 ? 0.18 : 0.24;
+    const rainEndSec = 0.10 + rainSpan + dropDuration;
+    const bowlStartSec = rainEndSec + 0.04;
+    const limeStartSec = bowlStartSec + 0.36;
 
-      pieces.push({
-        entityId: sourceItems[srcIdx],
-        side: i % 2 === 0 ? 'left' : 'right',
-        targetX: slot.x + jitterX,
-        targetY: slot.y + jitterY,
-        rotation: slot.baseRot + rotJitter,
-        scale: slot.scale,
-        dropDelay,
-        dropDuration: 0.24,
-        startOffsetX: Math.sin(seed + i * 2.9) * 28,
-        layer: slot.layer,
-      });
+    const cueCount = Math.min(14, Math.max(2, Math.ceil(visualCount / 4)));
+    const cueStart = 0.18;
+    const cueEnd = Math.max(0.24, rainEndSec - 0.06);
+    const dropCueTimes: number[] = [];
+    for (let c = 0; c < cueCount; c += 1) {
+      const u = cueCount === 1 ? 0 : c / (cueCount - 1);
+      dropCueTimes.push(cueStart + u * (cueEnd - cueStart));
     }
+
+    const pieces: PlatedPiece[] = [];
+    let layerCount = 1;
+    let peakY = 18;
+
+    if (visualCount <= MOUND_BASE_SLOTS.length) {
+      const chosenSlots = MOUND_BASE_SLOTS.slice(0, visualCount).sort((a, b) => a.y - b.y);
+      for (let i = 0; i < chosenSlots.length; i += 1) {
+        const slot = chosenSlots[i];
+        const srcIdx =
+          chosenSlots.length === 1
+            ? 0
+            : Math.min(
+                sourceItems.length - 1,
+                Math.floor((i * sourceItems.length) / chosenSlots.length),
+              );
+        const jitterX = Math.sin(seed * 1.13 + i * 7.31) * 3.8;
+        const jitterY = Math.cos(seed * 0.87 + i * 5.19) * 2.5;
+        const rotJitter = Math.sin(seed * 2.1 + i * 4.7) * 0.22;
+        const targetY = slot.y + jitterY;
+        if (targetY < peakY) peakY = targetY;
+
+        const dropDelay =
+          chosenSlots.length === 1
+            ? 0.10
+            : 0.10 + (i / (chosenSlots.length - 1)) * rainSpan;
+
+        pieces.push({
+          entityId: sourceItems[srcIdx],
+          side: i % 2 === 0 ? 'left' : 'right',
+          targetX: slot.x + jitterX,
+          targetY,
+          rotation: slot.baseRot + rotJitter,
+          scale: slot.scale,
+          dropDelay,
+          dropDuration,
+          startOffsetX: Math.sin(seed + i * 2.9) * 26,
+          layer: 0,
+        });
+      }
+    } else {
+      // True 3D conical Vogel Golden-Angle Spiral mountain packing ALL visualCount pieces 1-to-1!
+      const baseRx = Math.min(116, 86 + Math.sqrt(visualCount) * 2.4);
+      const baseCap = Math.min(24, Math.max(10, Math.round(baseRx / 5.0)));
+      const taperAt = (h: number) => Math.max(0.10, 1 - 0.88 * Math.pow(h, 0.95));
+      const rawCapAt = (h: number) =>
+        Math.max(1, Math.round(baseCap * Math.pow(taperAt(h), 1.15)));
+
+      let numLayers = 2;
+      let layerCounts: number[] = [];
+      for (let cand = 2; cand <= 220; cand += 1) {
+        const counts: number[] = [];
+        let sum = 0;
+        for (let L = 0; L < cand; L += 1) {
+          const h = L / Math.max(1, cand - 1);
+          const cap = rawCapAt(h);
+          counts.push(cap);
+          sum += cap;
+        }
+        if (sum >= visualCount) {
+          numLayers = cand;
+          layerCounts = counts;
+          break;
+        }
+      }
+
+      // Trim excess proportionally from wide lower/mid layers while keeping >= 1 crown piece at apex
+      let totalAssigned = layerCounts.reduce((acc, v) => acc + v, 0);
+      let cursor = 0;
+      while (totalAssigned > visualCount) {
+        const idx = cursor % Math.max(1, numLayers - 1);
+        if (layerCounts[idx] > 1) {
+          layerCounts[idx] -= 1;
+          totalAssigned -= 1;
+        }
+        cursor += 1;
+      }
+
+      layerCount = numLayers;
+      const layerDy = visualCount >= 200 ? 12.5 : visualCount >= 60 ? 14.0 : 15.5;
+      const goldenAngle = 2.3999632;
+      let placedIdx = 0;
+
+      for (let L = 0; L < numLayers; L += 1) {
+        const k = layerCounts[L];
+        if (k <= 0) continue;
+        const h = L / Math.max(1, numLayers - 1);
+        const taper = taperAt(h);
+        const rx = baseRx * taper;
+        const ry = Math.max(6, 22 * taper);
+        const baseY = 18 - L * layerDy;
+
+        const layerPoints: Array<{
+          targetX: number;
+          targetY: number;
+          rotation: number;
+          scale: number;
+          startOffsetX: number;
+          srcJitter: number;
+        }> = [];
+
+        for (let j = 0; j < k; j += 1) {
+          const ang = j * goldenAngle + seed * 0.7 + L * 1.13;
+          const rad = k === 1 ? 0 : Math.sqrt((j + 0.5) / k);
+          const jx = Math.sin(seed * 1.37 + (L * 37 + j) * 5.91) * 3.5;
+          const jy = Math.cos(seed * 0.93 + (L * 29 + j) * 4.37) * 2.8;
+          const targetX = Math.cos(ang) * rx * rad + jx;
+          const targetY = baseY + Math.sin(ang) * ry * rad + jy;
+          const rotation = Math.sin(seed * 2.13 + L * 3.1 + j * 4.7) * 0.65;
+          const scale =
+            visualCount >= 250
+              ? 0.80 + ((L + j) % 3) * 0.03
+              : 0.86 + ((L + j) % 3) * 0.04;
+          const startOffsetX = Math.sin(seed + L * 1.7 + j * 2.9) * 32;
+
+          layerPoints.push({
+            targetX,
+            targetY,
+            rotation,
+            scale,
+            startOffsetX,
+            srcJitter: j,
+          });
+        }
+
+        // Strict painter's order inside each layer: back (smaller targetY) -> front (larger targetY)
+        layerPoints.sort((a, b) => a.targetY - b.targetY);
+
+        for (let j = 0; j < layerPoints.length; j += 1) {
+          const pt = layerPoints[j];
+          const srcIdx =
+            visualCount === 1
+              ? 0
+              : Math.min(
+                  sourceItems.length - 1,
+                  Math.floor((placedIdx * sourceItems.length) / visualCount),
+                );
+          if (pt.targetY < peakY) peakY = pt.targetY;
+
+          const dropDelay =
+            visualCount <= 1
+              ? 0.10
+              : 0.10 + (placedIdx / (visualCount - 1)) * rainSpan;
+
+          pieces.push({
+            entityId: sourceItems[srcIdx],
+            side: placedIdx % 2 === 0 ? 'left' : 'right',
+            targetX: pt.targetX,
+            targetY: pt.targetY,
+            rotation: pt.rotation,
+            scale: pt.scale,
+            dropDelay,
+            dropDuration,
+            startOffsetX: pt.startOffsetX,
+            layer: L,
+          });
+          placedIdx += 1;
+        }
+      }
+    }
+
+    const heightCm = Math.round(Math.max(4, (26 - peakY) * 0.34));
 
     return {
       pieces,
@@ -1164,6 +1361,13 @@ export class GameEngine {
       hasGolden,
       endedByBomb,
       seed,
+      peakY,
+      layerCount,
+      heightCm,
+      rainEndSec,
+      bowlStartSec,
+      limeStartSec,
+      dropCueTimes,
     };
   }
 

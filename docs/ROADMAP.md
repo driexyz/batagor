@@ -4,7 +4,23 @@ Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master*
 
 ---
 
-## v1.2.0 (Rilis Saat Ini) — Bandung Landmark Intro & Plating Outro
+## v1.2.1 (Rilis Saat Ini) — Gunung Batagor 1:1 Real Stacking & Pamer Piring
+
+Fokus: menepati kepuasan visual pemain saat mendapatkan ratusan irisan — **600 slice = 600 potongan nyata menumpuk menggunung** di atas Piring Ayam Jago, siap dipamerkan!
+
+- **1-to-1 Real Conical Mountain Stacking (`MAX_PLATED_PIECES = 2000`)**
+  - Setiap potongan yang diiris pemain benar-benar dirender satu-per-satu menggunakan algoritma *3D conical Vogel Golden-Angle Spiral* dengan *depth sorting* per lapis (*painter's order*).
+  - Tier porsi baru: **`GUNUNG BATAGOR!`** (`200+` irisan), melengkapi *Porsi Hemat*, *Porsi Spesial*, dan *Porsi Juragan!*.
+  - Estimasi tinggi piring ditampilkan secara nyata (misalnya `600 POTONG • TINGGI 2.6 m`).
+- **Kamera Zoom-Out Dinamis & Fast Path 60 FPS**
+  - Saat hujan ratusan irisan jatuh, kamera *pull-back* otomatis dari skala dekat hingga seluruh puncak gunung masuk *frame* dengan mulus, disertai penghitung langsung `{landed} / {total} POTONG`.
+  - Optimasi *single ambient-occlusion cone shadow* + *fast path* untuk potongan yang sudah mendarat agar tumpukan 600+ potong tetap ringan di mobile.
+- **Mode Full-Screen `PAMER PIRING` / `FLEX VIEW` (`GAME_OVER`)**
+  - Tombol emas **`PAMER PIRING`** di kartu hasil membuka tampilan *spotlight* layar penuh tanpa panel skor yang menghalangi, ideal untuk *screenshot* dan pamer setinggi apa gunung batagor pemain.
+
+---
+
+## v1.2.0 — Bandung Landmark Intro & Plating Outro
 
 Fokus: memperkuat identitas lokal Bandung/Sunda sejak detik pertama hingga akhir ronde, sekaligus meningkatkan nilai *shareability* Result Screen.
 

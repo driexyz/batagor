@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import androidConfigJson from '../../android.config.json';
 import tiktokConfigJson from '../../tiktok.config.json';
 import { startBatagorGame } from '../game/app';
@@ -18,6 +19,35 @@ const app = startBatagorGame(adapter, fallbackConfig, {
 });
 
 adapter.setBackButtonHandler(() => app.handleBackButton());
+
+if (import.meta.env.DEV) {
+  (window as unknown as Record<string, unknown>).__previewPlating = (
+    count: number,
+    bomb = false,
+  ) => app.previewPlatingForDev(count, bomb);
+  (window as unknown as Record<string, unknown>).__getFps = () => app.getFps();
+
+  const params = new URLSearchParams(window.location.search);
+  const previewRaw = params.get('previewPlating');
+  if (previewRaw !== null) {
+    const count = Math.max(0, Math.min(2000, Number(previewRaw) || 0));
+    const bomb = params.get('previewBomb') === '1';
+    window.setTimeout(() => {
+      app.previewPlatingForDev(count, bomb);
+    }, 150);
+
+    const fpsEl = document.createElement('div');
+    fpsEl.id = 'dev-fps-badge';
+    fpsEl.style.cssText =
+      'position:fixed;top:6px;left:6px;z-index:9999;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,0.65);color:#7CFF9B;font:700 11px monospace;pointer-events:none;';
+    fpsEl.textContent = 'FPS --';
+    document.body.appendChild(fpsEl);
+    const fpsTimer = window.setInterval(() => {
+      fpsEl.textContent = `FPS ${app.getFps()}`;
+    }, 250);
+    window.addEventListener('beforeunload', () => window.clearInterval(fpsTimer));
+  }
+}
 
 window.addEventListener('beforeunload', () => {
   app.destroy();

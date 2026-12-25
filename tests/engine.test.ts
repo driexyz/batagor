@@ -7,7 +7,6 @@ import {
   GOLDEN_HIT_COOLDOWN_SEC,
   MAX_PLATED_PIECES,
   PLATING_OUTRO_EMPTY_SEC,
-  PLATING_OUTRO_FULL_SEC,
   REVIVE_INVULN_SEC,
   REVIVE_WINDOW_SEC,
   STAGE_INTRO_EXPRESS_SEC,
@@ -607,7 +606,7 @@ describe('Stage Intro & Plating Outro transitions', () => {
     expect(endEvents.some((e) => e.type === 'game_over')).toBe(true);
   });
 
-  it('builds hemat, spesial, and juragan plate tiers with lime/golden/bomb flags and emits drop/sauce cues', () => {
+  it('builds exact 1:1 hemat, spesial, juragan, and 600-slice gunung mountains with lime/golden/bomb flags and drop/bowl cues', () => {
     // HEMAT tier (1..14) + lime + golden + bomb death
     const eHemat = makeEngine();
     eHemat.startRun('classic', { skipIntro: true });
@@ -621,24 +620,26 @@ describe('Stage Intro & Plating Outro transitions', () => {
     eHemat.declineRevive();
 
     expect(eHemat.screen).toBe('PLATING_OUTRO');
-    expect(eHemat.platingDuration).toBe(PLATING_OUTRO_FULL_SEC);
+    expect(eHemat.plating).not.toBeNull();
+    expect(eHemat.platingDuration).toBeCloseTo((eHemat.plating?.limeStartSec ?? 0) + 0.82, 5);
     expect(eHemat.plating?.tier).toBe('hemat');
     expect(eHemat.plating?.totalSliced).toBe(3);
     expect(eHemat.plating?.hasLime).toBe(true);
     expect(eHemat.plating?.hasGolden).toBe(true);
     expect(eHemat.plating?.endedByBomb).toBe(true);
-    expect(eHemat.plating?.pieces.length).toBeGreaterThanOrEqual(3);
-    expect(eHemat.plating?.pieces.length).toBeLessThanOrEqual(8);
+    expect(eHemat.plating?.pieces).toHaveLength(3);
+    const expectedDropCues = eHemat.plating?.dropCueTimes.length ?? 0;
+    expect(expectedDropCues).toBeGreaterThanOrEqual(2);
 
     eHemat.drainEvents();
-    advanceTime(eHemat, PLATING_OUTRO_FULL_SEC + 0.05, 0.05);
+    advanceTime(eHemat, eHemat.platingDuration + 0.05, 0.05);
     expect(eHemat.screen).toBe('GAME_OVER');
     const cues = eHemat.drainEvents();
-    expect(cues.filter((e) => e.type === 'plating_drop').length).toBe(4);
-    expect(cues.filter((e) => e.type === 'plating_sauce_pour').length).toBe(1);
+    expect(cues.filter((e) => e.type === 'plating_drop')).toHaveLength(expectedDropCues);
+    expect(cues.filter((e) => e.type === 'plating_sauce_pour')).toHaveLength(1);
     expect(cues.some((e) => e.type === 'game_over')).toBe(true);
 
-    // SPESIAL tier (15..49 -> 14 visual pieces)
+    // SPESIAL tier (15..49 -> exact 1:1 16 pieces)
     const eSpesial = makeEngine();
     eSpesial.startRun('arcade', { skipIntro: true });
     eSpesial.entities = [];
@@ -649,11 +650,11 @@ describe('Stage Intro & Plating Outro transitions', () => {
     advanceTime(eSpesial, ARCADE_DURATION_SEC + 0.1, 0.05);
     expect(eSpesial.screen).toBe('PLATING_OUTRO');
     expect(eSpesial.plating?.tier).toBe('spesial');
-    expect(eSpesial.plating?.pieces).toHaveLength(14);
+    expect(eSpesial.plating?.pieces).toHaveLength(16);
     expect(eSpesial.plating?.hasLime).toBe(false);
     expect(eSpesial.plating?.endedByBomb).toBe(false);
 
-    // JURAGAN tier (50+ -> capped at MAX_PLATED_PIECES = 22)
+    // JURAGAN tier (50..199 -> exact 1:1 52 pieces)
     const eJuragan = makeEngine();
     eJuragan.startRun('arcade', { skipIntro: true });
     eJuragan.entities = [];
@@ -664,7 +665,63 @@ describe('Stage Intro & Plating Outro transitions', () => {
     advanceTime(eJuragan, ARCADE_DURATION_SEC + 0.1, 0.05);
     expect(eJuragan.screen).toBe('PLATING_OUTRO');
     expect(eJuragan.plating?.tier).toBe('juragan');
-    expect(eJuragan.plating?.pieces).toHaveLength(MAX_PLATED_PIECES);
+    expect(eJuragan.plating?.pieces).toHaveLength(52);
+
+    // GUNUNG tier (600 slices -> exact 600 real stacked conical spiral pieces)
+    const eGunung = makeEngine();
+    eGunung.startPlatingPreview(600);
+    expect(eGunung.screen).toBe('PLATING_OUTRO');
+    expect(eGunung.plating?.tier).toBe('gunung');
+    expect(eGunung.plating?.totalSliced).toBe(600);
+    expect(eGunung.plating?.pieces).toHaveLength(600);
+    expect(eGunung.plating?.pieces.length).toBeLessThanOrEqual(MAX_PLATED_PIECES);
+    expect(eGunung.plating?.layerCount).toBeGreaterThanOrEqual(35);
+    expect(eGunung.plating?.peakY).toBeLessThan(-400);
+    expect(eGunung.plating?.heightCm).toBeGreaterThanOrEqual(150);
+    expect(eGunung.plating?.dropCueTimes.length).toBeGreaterThanOrEqual(10);
+
+    // Strict painter's order: non-decreasing layer, non-decreasing targetY inside each layer
+    const pieces = eGunung.plating?.pieces ?? [];
+    for (let i = 1; i < pieces.length; i += 1) {
+      expect(pieces[i].layer).toBeGreaterThanOrEqual(pieces[i - 1].layer);
+      if (pieces[i].layer === pieces[i - 1].layer) {
+        expect(pieces[i].targetY).toBeGreaterThanOrEqual(pieces[i - 1].targetY - 1e-6);
+      }
+    }
+
+    advanceTime(eGunung, eGunung.platingDuration + 0.05, 0.05);
+    expect(eGunung.screen).toBe('GAME_OVER');
+  });
+
+  it('toggles plateShowcaseMode only on GAME_OVER and resets on startRun or goHome', () => {
+    const engine = makeEngine();
+    // Ignored outside GAME_OVER
+    expect(engine.togglePlateShowcase(true)).toBe(false);
+    expect(engine.plateShowcaseMode).toBe(false);
+
+    engine.startPlatingPreview(600);
+    expect(engine.screen).toBe('PLATING_OUTRO');
+    expect(engine.togglePlateShowcase(true)).toBe(false);
+    expect(engine.plateShowcaseMode).toBe(false);
+
+    engine.skipPlatingOutro();
+    expect(engine.screen).toBe('GAME_OVER');
+    expect(engine.togglePlateShowcase(true)).toBe(true);
+    expect(engine.plateShowcaseMode).toBe(true);
+    expect(engine.togglePlateShowcase()).toBe(false);
+    expect(engine.plateShowcaseMode).toBe(false);
+    expect(engine.togglePlateShowcase(true)).toBe(true);
+
+    // Reset on goHome
+    engine.goHome();
+    expect(engine.plateShowcaseMode).toBe(false);
+
+    // Reset on startRun
+    engine.startPlatingPreview(120);
+    engine.skipPlatingOutro();
+    expect(engine.togglePlateShowcase(true)).toBe(true);
+    engine.startRun('classic', { skipIntro: true });
+    expect(engine.plateShowcaseMode).toBe(false);
   });
 });
 
