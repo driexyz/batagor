@@ -1,11 +1,14 @@
-import type {
-  BladeId,
-  ComedyEntityId,
-  HalvedEntityId,
-  SliceableEntityId,
+import {
+  LOGICAL_WIDTH,
+  type BladeId,
+  type ComedyEntityId,
+  type PlatableEntityId,
+  type SliceableEntityId,
 } from '../types/contracts';
-import { getBladeDef, getEntityDef } from './catalog';
+import { getBladeDef, getEntityDef, isSlapstickAnimal } from './catalog';
 import { GRAVITY } from './physics';
+
+export type QualityTier = 'high' | 'medium' | 'low';
 
 export interface SplatterDecal {
   active: boolean;
@@ -36,8 +39,9 @@ export interface SlashFlash {
 
 export interface FlyingHalf {
   active: boolean;
-  entityId: HalvedEntityId;
+  entityId: PlatableEntityId;
   side: 'left' | 'right';
+  mode: 'half' | 'cicak_flee' | 'cicak_tail' | 'kecoa_bonk';
   x: number;
   y: number;
   vx: number;
@@ -45,6 +49,8 @@ export interface FlyingHalf {
   rotation: number;
   spin: number;
   radius: number;
+  gravityScale: number;
+  wigglePhase: number;
   life: number;
   maxLife: number;
 }
@@ -106,14 +112,26 @@ export interface ToastBanner {
   maxLife: number;
 }
 
-const MAX_SPLATTERS = 28;
+const MAX_SPLATTERS = 16;
 const MAX_SLASH_FLASHES = 10;
 const MAX_HALVES = 36;
-const MAX_PARTICLES = 210;
+const MAX_PARTICLES = 140;
 const MAX_RINGS = 14;
 const MAX_CALLOUTS = 24;
 const MAX_TRAIL_POINTS = 26;
 const TRAIL_MAX_AGE = 0.2;
+
+const SPLATTER_CAP_BY_TIER: Record<QualityTier, number> = {
+  high: 16,
+  medium: 10,
+  low: 6,
+};
+
+const PARTICLE_CAP_BY_TIER: Record<QualityTier, number> = {
+  high: 140,
+  medium: 90,
+  low: 55,
+};
 
 export class VfxSystem {
   public readonly splatters: SplatterDecal[] = [];
@@ -134,6 +152,7 @@ export class VfxSystem {
   public scorePopTimer = 0;
   public lifeLostTimer = 0;
   public toast: ToastBanner | null = null;
+  public qualityTier: QualityTier = 'high';
 
   private ambienceAccum = 0;
   private rng: () => number;
@@ -174,6 +193,7 @@ export class VfxSystem {
         active: false,
         entityId: 'batagor_tahu',
         side: 'left',
+        mode: 'half',
         x: 0,
         y: 0,
         vx: 0,
@@ -181,6 +201,8 @@ export class VfxSystem {
         rotation: 0,
         spin: 0,
         radius: 42,
+        gravityScale: 0.92,
+        wigglePhase: 0,
         life: 0,
         maxLife: 1,
       });
@@ -230,6 +252,18 @@ export class VfxSystem {
         maxLife: 0.9,
         isBanner: false,
       });
+    }
+  }
+
+  public setQualityTier(tier: QualityTier): void {
+    this.qualityTier = tier;
+    const maxSplat = SPLATTER_CAP_BY_TIER[tier];
+    for (let i = maxSplat; i < this.splatters.length; i += 1) {
+      this.splatters[i].active = false;
+    }
+    const maxPart = PARTICLE_CAP_BY_TIER[tier];
+    for (let i = maxPart; i < this.particles.length; i += 1) {
+      this.particles[i].active = false;
     }
   }
 
@@ -508,9 +542,20 @@ export class VfxSystem {
       h.life -= dt;
       h.x += h.vx * dt;
       h.y += h.vy * dt;
-      h.vy += GRAVITY * 0.92 * dt;
-      h.rotation += h.spin * dt;
-      if (h.life <= 0 || h.y > 1120) h.active = false;
+      h.vy += GRAVITY * h.gravityScale * dt;
+      if (h.mode === 'cicak_tail') {
+        h.wigglePhase += dt * 26;
+        h.rotation += h.spin * dt;
+      } else if (h.mode === 'cicak_flee') {
+        h.wigglePhase += dt * 22;
+        h.vx *= 1 + 0.12 * dt; // scurries faster off-screen!
+        h.rotation += h.spin * dt;
+      } else {
+        h.rotation += h.spin * dt;
+      }
+      if (h.life <= 0 || h.y > 1120 || h.x < -160 || h.x > LOGICAL_WIDTH + 160) {
+        h.active = false;
+      }
     }
 
     for (let i = 0; i < this.particles.length; i += 1) {
@@ -685,11 +730,43 @@ export class VfxSystem {
     angle: number,
   ): void {
     const def = getEntityDef(entityId);
+    const dir = Math.cos(angle) >= 0 ? 1 : -1;
+
+    // Everyone 3+ slapstick animals: NEVER slice in half! Zero gore, pure cartoon comedy.
+    if (isSlapstickAnimal(entityId)) {
+      if (entityId === 'cicak') {
+        this.spawnHalf('cicak', 'left', x, y, dir * (310 + this.rng() * 90), -245 - this.rng() * 60, -0.18 * dir, dir * 1.4, def.radius, 'cicak_flee', 0.42, 1.25);
+        this.spawnHalf('cicak', 'right', x - dir * 18, y + 18, -dir * (110 + this.rng() * 55), -175 - this.rng() * 45, 0.25, -dir * 2.2, def.radius * 0.92, 'cicak_tail', 0.72, 1.35);
+      } else {
+        // kecoa: bonked intact & spinning dizzily away with orbiting stars!
+        this.spawnHalf('kecoa', 'left', x, y, dir * (260 + this.rng() * 95), -295 - this.rng() * 60, 0, dir * 13.5, def.radius, 'kecoa_bonk', 0.38, 1.35);
+      }
+      this.spawnRing(x, y, 112, '#FDE047', 6, 0.30);
+      this.triggerShake(7, 0.20);
+      this.triggerHitStop(0.026);
+      for (let i = 0; i < 14; i += 1) {
+        const a = this.rng() * Math.PI * 2;
+        const spd = 100 + this.rng() * 215;
+        this.spawnParticle({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd - 70,
+          size: 6 + this.rng() * 6,
+          color: i % 3 === 0 ? def.splashPrimary : i % 2 === 0 ? '#FEF08A' : '#FFFFFF',
+          maxLife: 0.46 + this.rng() * 0.26,
+          gravityScale: 0.16,
+          shape: i % 2 === 0 ? 'star' : 'circle',
+        });
+      }
+      return;
+    }
+
     const perpX = -Math.sin(angle);
     const perpY = Math.cos(angle);
     const speed = 175 + this.rng() * 95;
 
-    // Launch stylized zero-gore sliced halves apart cleanly
+    // Inanimate comedy props: launch stylized zero-gore sliced halves apart cleanly
     this.spawnHalf(entityId, 'left', x, y, -perpX * speed, -Math.abs(perpY * speed) - 180, angle, -5.2 - this.rng() * 3.0, def.radius);
     this.spawnHalf(entityId, 'right', x, y, perpX * speed, -Math.abs(perpY * speed) - 165, angle, 5.2 + this.rng() * 3.0, def.radius);
     this.spawnSlashFlash(x, y, angle, 150, def.splashSecondary);
@@ -764,46 +841,23 @@ export class VfxSystem {
       return;
     }
 
-    if (entityId === 'sendal_jepit') {
-      // Cyan/white rubber bounce dust + cartoon slap ring
-      this.spawnRing(x, y, 108, '#38BDF8', 7, 0.28);
-      this.triggerShake(8, 0.20);
-      this.triggerHitStop(0.028);
-      for (let i = 0; i < 14; i += 1) {
-        const a = this.rng() * Math.PI * 2;
-        const spd = 110 + this.rng() * 210;
-        this.spawnParticle({
-          x,
-          y,
-          vx: Math.cos(a) * spd,
-          vy: Math.sin(a) * spd - 65,
-          size: 5 + this.rng() * 6,
-          color: i % 3 === 0 ? '#FDE047' : i % 2 === 0 ? '#38BDF8' : '#F8FAFC',
-          maxLife: 0.42 + this.rng() * 0.22,
-          gravityScale: 0.32,
-          shape: i % 3 === 0 ? 'star' : 'circle',
-        });
-      }
-      return;
-    }
-
-    // cicak & kecoa: goofy dizzy yellow stars + cartoon puff cloud (zero gore!)
-    this.spawnRing(x, y, 112, '#FDE047', 6, 0.30);
-    this.triggerShake(8, 0.22);
+    // sendal_jepit: cyan/white rubber bounce dust + cartoon slap ring
+    this.spawnRing(x, y, 108, '#38BDF8', 7, 0.28);
+    this.triggerShake(8, 0.20);
     this.triggerHitStop(0.028);
-    for (let i = 0; i < 16; i += 1) {
+    for (let i = 0; i < 14; i += 1) {
       const a = this.rng() * Math.PI * 2;
-      const spd = 100 + this.rng() * 215;
+      const spd = 110 + this.rng() * 210;
       this.spawnParticle({
         x,
         y,
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 70,
-        size: 6 + this.rng() * 6,
-        color: i % 3 === 0 ? def.splashPrimary : i % 2 === 0 ? '#FEF08A' : '#FFFFFF',
-        maxLife: 0.46 + this.rng() * 0.26,
-        gravityScale: 0.16,
-        shape: i % 2 === 0 ? 'star' : 'circle',
+        vy: Math.sin(a) * spd - 65,
+        size: 5 + this.rng() * 6,
+        color: i % 3 === 0 ? '#FDE047' : i % 2 === 0 ? '#38BDF8' : '#F8FAFC',
+        maxLife: 0.42 + this.rng() * 0.22,
+        gravityScale: 0.32,
+        shape: i % 3 === 0 ? 'star' : 'circle',
       });
     }
   }
@@ -879,8 +933,9 @@ export class VfxSystem {
     radius: number,
     angle: number,
   ): void {
+    const cap = Math.min(this.splatters.length, SPLATTER_CAP_BY_TIER[this.qualityTier]);
     let slot = this.splatters[0];
-    for (let i = 0; i < this.splatters.length; i += 1) {
+    for (let i = 0; i < cap; i += 1) {
       if (!this.splatters[i].active) {
         slot = this.splatters[i];
         break;
@@ -905,7 +960,7 @@ export class VfxSystem {
   }
 
   private spawnHalf(
-    entityId: HalvedEntityId,
+    entityId: PlatableEntityId,
     side: 'left' | 'right',
     x: number,
     y: number,
@@ -914,6 +969,9 @@ export class VfxSystem {
     rotation: number,
     spin: number,
     radius: number,
+    mode: FlyingHalf['mode'] = 'half',
+    gravityScale = 0.92,
+    maxLife = 1.35,
   ): void {
     let slot = this.halves[0];
     for (let i = 0; i < this.halves.length; i += 1) {
@@ -928,6 +986,7 @@ export class VfxSystem {
     slot.active = true;
     slot.entityId = entityId;
     slot.side = side;
+    slot.mode = mode;
     slot.x = x;
     slot.y = y;
     slot.vx = vx;
@@ -935,7 +994,9 @@ export class VfxSystem {
     slot.rotation = rotation;
     slot.spin = spin;
     slot.radius = radius;
-    slot.maxLife = 1.35;
+    slot.gravityScale = gravityScale;
+    slot.wigglePhase = this.rng() * Math.PI * 2;
+    slot.maxLife = maxLife;
     slot.life = slot.maxLife;
   }
 
@@ -950,8 +1011,9 @@ export class VfxSystem {
     gravityScale: number;
     shape: Particle['shape'];
   }): void {
+    const cap = Math.min(this.particles.length, PARTICLE_CAP_BY_TIER[this.qualityTier]);
     let slot = this.particles[0];
-    for (let i = 0; i < this.particles.length; i += 1) {
+    for (let i = 0; i < cap; i += 1) {
       if (!this.particles[i].active) {
         slot = this.particles[i];
         break;

@@ -15,13 +15,15 @@ export type GameScreen =
 
 export type Locale = 'en' | 'id';
 
-export type ComedyEntityId =
-  | 'cicak'
-  | 'kecoa'
+export type SlapstickAnimalId = 'cicak' | 'kecoa';
+
+export type SlicedComedyEntityId =
   | 'pesawat_kertas'
   | 'garpu_somay'
   | 'telor_mentah'
   | 'sendal_jepit';
+
+export type ComedyEntityId = SlapstickAnimalId | SlicedComedyEntityId;
 
 export type EntityId =
   | 'batagor_tahu'
@@ -44,7 +46,9 @@ export type SliceableEntityId =
   | 'jeruk_limau'
   | 'batagor_emas';
 
-export type HalvedEntityId = SliceableEntityId | ComedyEntityId;
+export type HalvedEntityId = SliceableEntityId | SlicedComedyEntityId;
+
+export type PlatableEntityId = SliceableEntityId | ComedyEntityId;
 
 export type BladeId =
   | 'pisau_dapur'
@@ -168,7 +172,10 @@ export interface PlatformImage {
 export interface PlatformCanvas {
   width: number;
   height: number;
-  getContext(type: '2d'): CanvasRenderingContext2D | null;
+  getContext(
+    type: '2d',
+    attrs?: { alpha?: boolean; desynchronized?: boolean },
+  ): CanvasRenderingContext2D | null;
 }
 
 export interface SharePayload {
@@ -189,6 +196,7 @@ export interface PlatformAdapter {
   readonly canvas: PlatformCanvas;
   getSystemMetrics(): SystemMetrics;
   createImage(): PlatformImage;
+  createOffscreenCanvas?(width: number, height: number): PlatformCanvas | null;
   requestAnimationFrame(cb: (ts: number) => void): number;
   cancelAnimationFrame(handle: number): void;
   now(): number;
@@ -235,6 +243,8 @@ export interface AssetManifest {
     plate: string;
     sauceBowl: string;
     limeSlice: string;
+    cicakBody: string;
+    cicakTail: string;
   };
   icons: {
     koin: string;

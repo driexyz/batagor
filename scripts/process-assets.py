@@ -68,9 +68,16 @@ SLICEABLE_ENTITIES = [
     "batagor_emas",
 ]
 
+SLICED_COMEDY_ENTITIES = [
+    "pesawat_kertas",
+    "garpu_somay",
+    "telor_mentah",
+    "sendal_jepit",
+]
+
 HALVED_ENTITIES = [
     *SLICEABLE_ENTITIES,
-    *COMEDY_ENTITIES,
+    *SLICED_COMEDY_ENTITIES,
 ]
 
 BOARDS = [
@@ -96,9 +103,7 @@ SLICE_STYLES = {
     "kentang_goreng": ((76, 38, 14), (190, 122, 36), (250, 224, 136)),
     "jeruk_limau": ((36, 72, 20), (232, 244, 186), (168, 224, 58)),
     "batagor_emas": ((94, 52, 10), (232, 154, 24), (255, 232, 94)),
-    # Comedy prank items (stylized, family-friendly, zero gore!)
-    "cicak": ((52, 74, 48), (168, 224, 152), (242, 248, 224)),
-    "kecoa": ((68, 34, 12), (236, 178, 38), (255, 244, 148)),
+    # Inanimate comedy prank items (stylized, family-friendly, zero gore!)
     "pesawat_kertas": ((42, 62, 108), (178, 206, 244), (252, 253, 255)),
     "garpu_somay": ((46, 56, 72), (170, 188, 210), (242, 248, 255)),
     "telor_mentah": ((116, 62, 18), (250, 204, 21), (255, 250, 224)),
@@ -532,6 +537,156 @@ def build_sliced_halves(full_im: Image.Image, entity_id: str) -> Tuple[Image.Ima
     return left_im, right_im
 
 
+def _keep_largest_component(im: Image.Image) -> Image.Image:
+    """Keep only the largest connected alpha component (removes stray cut remnants)."""
+    rgba = im.convert("RGBA")
+    w, h = rgba.size
+    px = rgba.load()
+    visited = bytearray(w * h)
+    best_comp = []
+
+    for y0 in range(h):
+        for x0 in range(w):
+            idx0 = y0 * w + x0
+            if visited[idx0] or px[x0, y0][3] <= 24:
+                continue
+            comp = []
+            q = deque([(x0, y0)])
+            visited[idx0] = 1
+            while q:
+                x, y = q.popleft()
+                comp.append((x, y))
+                for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                    if 0 <= nx < w and 0 <= ny < h:
+                        ni = ny * w + nx
+                        if not visited[ni] and px[nx, ny][3] > 24:
+                            visited[ni] = 1
+                            q.append((nx, ny))
+            if len(comp) > len(best_comp):
+                best_comp = comp
+
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    opx = out.load()
+    for x, y in best_comp:
+        opx[x, y] = px[x, y]
+    return out
+
+
+def _cap_autotomy_seam(im: Image.Image, seam_points: list[Tuple[int, int]], outline_rgb: Tuple[int, int, int]) -> Image.Image:
+    """Smoothly round off the tail/rump join with a warm brown cartoon outline and outer white sticker rim."""
+    rgba = im.convert("RGBA")
+    w, h = rgba.size
+    px = rgba.load()
+    seam_set = set(seam_points)
+
+    # Paint a subtle warm brown outline along the freshly exposed boundary pixels
+    out = rgba.copy()
+    opx = out.load()
+    for x, y in seam_set:
+        if px[x, y][3] <= 24:
+            continue
+        r, g, b, a = px[x, y]
+        # Skip pixels that are already part of the white sticker border
+        if r > 232 and g > 232 and b > 232:
+            continue
+        opx[x, y] = (
+            int(r * 0.15 + outline_rgb[0] * 0.85),
+            int(g * 0.15 + outline_rgb[1] * 0.85),
+            int(b * 0.15 + outline_rgb[2] * 0.85),
+            a,
+        )
+
+    # Add a soft 2px white sticker rim strictly outside the exposed boundary to match Nano Banana style
+    rim_candidates = set()
+    for x, y in seam_set:
+        if opx[x, y][3] > 80:
+            for dy in range(-2, 3):
+                for dx in range(-2, 3):
+                    if dx * dx + dy * dy <= 5:
+                        nx, ny = x + dx, y + dy
+                        if 0 <= nx < w and 0 <= ny < h and opx[nx, ny][3] == 0:
+                            rim_candidates.add((nx, ny))
+    for nx, ny in rim_candidates:
+        opx[nx, ny] = (252, 250, 244, 240)
+
+    return out
+
+
+def build_cicak_autotomy_sprites(cicak_sprite: Image.Image) -> Tuple[Image.Image, Image.Image]:
+    """
+    Separate cicak.png (192x192 RGBA) into an intact tailless cartoon gecko (cicak_body.png)
+    and its cute curling detached tail (cicak_tail.png) for Everyone 3+ slapstick autotomy.
+    """
+    rgba = cicak_sprite.convert("RGBA")
+    w, h = rgba.size
+    px = rgba.load()
+
+    def is_tail_region(x: int, y: int) -> bool:
+        # Left curling vertical tail section (well clear of left front arm & left hind foot)
+        if x < 43 and y >= 82:
+            return True
+        # Lower tail bend passing strictly beneath the left hind toes (through the white sticker gap)
+        if 43 <= x < 48 and y >= 150:
+            return True
+        if 48 <= x < 76 and y >= 153:
+            return True
+        # Tail base curving cleanly beneath the rump between left hind foot (x<=76) and right thigh (x>=112)
+        if 76 <= x < 112 and y >= 146 + (x - 76) * 0.06:
+            return True
+        return False
+
+    body_im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    tail_im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    bpx = body_im.load()
+    tpx = tail_im.load()
+
+    for y in range(h):
+        for x in range(w):
+            p = px[x, y]
+            if p[3] == 0:
+                continue
+            # Drop tiny faint outer white sticker sliver left of the left hind foot on the body
+            if x <= 47 and 82 <= y <= 146 and p[0] > 225 and p[1] > 225 and p[2] > 225:
+                continue
+            if is_tail_region(x, y):
+                tpx[x, y] = p
+            else:
+                bpx[x, y] = p
+
+    body_im = _keep_largest_component(body_im)
+    tail_im = _keep_largest_component(tail_im)
+
+    # Detect exposed join pixels on both sides (where one part touches the other's mask)
+    bpx2 = body_im.load()
+    tpx2 = tail_im.load()
+    # Clean any tiny stray white sticker pixel hanging on body left of x=48, y<=146
+    for y in range(82, 147):
+        for x in range(0, 48):
+            if bpx2[x, y][3] > 0 and bpx2[x, y][0] > 225 and bpx2[x, y][1] > 225 and bpx2[x, y][2] > 225:
+                bpx2[x, y] = (0, 0, 0, 0)
+
+    body_seam: list[Tuple[int, int]] = []
+    tail_seam: list[Tuple[int, int]] = []
+    for y in range(1, h - 1):
+        for x in range(1, w - 1):
+            if bpx2[x, y][3] > 24:
+                if any(tpx2[nx, ny][3] > 24 for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1), (x, y + 2))):
+                    body_seam.append((x, y))
+            if tpx2[x, y][3] > 24:
+                if any(bpx2[nx, ny][3] > 24 for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1), (x, y - 2))):
+                    tail_seam.append((x, y))
+
+    # Only cap the actual rump/tail detachment neck (exclude the white sticker gap under the left foot!)
+    body_neck = [(x, y) for (x, y) in body_seam if 76 <= x <= 112 and 142 <= y <= 156]
+    tail_neck = [(x, y) for (x, y) in tail_seam if 76 <= x <= 112 and 142 <= y <= 156]
+
+    outline_rgb = (84, 52, 28)
+    body_out = _cap_autotomy_seam(body_im, body_neck, outline_rgb)
+    tail_capped = _cap_autotomy_seam(tail_im, tail_neck, outline_rgb)
+    tail_out = fit_centered(tail_capped, 192, 192, inner_pad=22)
+    return body_out, tail_out
+
+
 def save_quantized_png(im: Image.Image, path: Path) -> None:
     """
     Quantize RGBA PNG with Pillow FASTOCTREE (256 colors, preserving full RGBA alpha)
@@ -702,19 +857,31 @@ def build_contact_sheet() -> None:
         draw.rectangle([x, y4, x + ccell, y4 + 180], outline=(160, 110, 180))
         draw.text((x + 4, y4 + 184), eid, fill=(255, 218, 248), font=font_sm)
 
-    # Row 6: 6 Comedy Prank Sliced Half Pairs (v1.3.0)
+    # Row 6: Everyone 3+ Comedy Reactions (v1.3.1: cicak body+tail, kecoa intact bonk, 4 inanimate L/R halves)
     y5 = 1540
-    draw.text((24, y5 - 24), "COMEDY SLICED HALVES (v1.3.0 — stylized zero-gore L/R halves)", fill=(255, 190, 240), font=font)
+    draw.text((24, y5 - 24), "COMEDY REACTIONS (v1.3.1 Everyone 3+ — slapstick animals + 4 inanimate halves)", fill=(160, 255, 195), font=font)
     for idx, eid in enumerate(COMEDY_ENTITIES):
         x = 24 + idx * (ccell + cgap)
         bg = make_split_checker(ccell, 180, cell=12)
-        hl = Image.open(SPRITES_DIR / f"{eid}_half_l.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
-        hr = Image.open(SPRITES_DIR / f"{eid}_half_r.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
-        bg.paste(hl, (10, 12), hl)
-        bg.paste(hr, (58, 12), hr)
+        if eid == "cicak":
+            cb = Image.open(SPRITES_DIR / "cicak_body.png").convert("RGBA").resize((138, 138), Image.Resampling.LANCZOS)
+            ct = Image.open(SPRITES_DIR / "cicak_tail.png").convert("RGBA").resize((84, 84), Image.Resampling.LANCZOS)
+            bg.paste(cb, (8, 14), cb)
+            bg.paste(ct, (128, 72), ct)
+            label = "cicak (body + tail)"
+        elif eid == "kecoa":
+            kc = Image.open(SPRITES_DIR / "kecoa.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
+            bg.paste(kc, ((ccell - 156) // 2, 12), kc)
+            label = "kecoa (intact bonk)"
+        else:
+            hl = Image.open(SPRITES_DIR / f"{eid}_half_l.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
+            hr = Image.open(SPRITES_DIR / f"{eid}_half_r.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
+            bg.paste(hl, (10, 12), hl)
+            bg.paste(hr, (58, 12), hr)
+            label = f"{eid} (L/R)"
         sheet.paste(bg, (x, y5))
-        draw.rectangle([x, y5, x + ccell, y5 + 180], outline=(160, 110, 180))
-        draw.text((x + 4, y5 + 184), f"{eid} (L/R)", fill=(255, 218, 248), font=font_sm)
+        draw.rectangle([x, y5, x + ccell, y5 + 180], outline=(110, 195, 140) if eid in ("cicak", "kecoa") else (160, 110, 180))
+        draw.text((x + 4, y5 + 184), label, fill=(215, 255, 225) if eid in ("cicak", "kecoa") else (255, 218, 248), font=font_sm)
 
     sheet.save(CONTACT_SHEET_PATH, "PNG")
     print(f"Contact sheet saved to {CONTACT_SHEET_PATH}")
@@ -731,7 +898,14 @@ def main() -> None:
     LANDMARKS_DIR.mkdir(parents=True, exist_ok=True)
     ICONS_DIR.mkdir(parents=True, exist_ok=True)
 
-    print(f"=== Processing {len(ALL_ENTITIES)} Entity Sprites + {len(HALVED_ENTITIES)} Sliced Half Pairs ===")
+    # Remove stale dismembered animal half PNGs (replaced by Everyone 3+ slapstick in v1.3.1)
+    for stale in ("cicak_half_l.png", "cicak_half_r.png", "kecoa_half_l.png", "kecoa_half_r.png"):
+        stale_path = SPRITES_DIR / stale
+        if stale_path.exists():
+            stale_path.unlink()
+            print(f"  [clean] removed stale {stale}")
+
+    print(f"=== Processing {len(ALL_ENTITIES)} Entity Sprites + {len(HALVED_ENTITIES)} Sliced Half Pairs + Cicak Autotomy ===")
     for eid in ALL_ENTITIES:
         raw_path = RAW_DIR / f"{eid}.png"
         src = Image.open(raw_path)
@@ -744,6 +918,17 @@ def main() -> None:
             f"halo={stats['halo_cleaned']:5d} specks={stats['specks_removed']:2d} "
             f"size={out_path.stat().st_size/1024:5.1f} KB"
         )
+
+        if eid == "cicak":
+            cbody, ctail = build_cicak_autotomy_sprites(sprite)
+            pb = SPRITES_DIR / "cicak_body.png"
+            pt = SPRITES_DIR / "cicak_tail.png"
+            save_quantized_png(cbody, pb)
+            save_quantized_png(ctail, pt)
+            print(
+                f"    -> autotomy: {pb.name} ({pb.stat().st_size/1024:.1f} KB), "
+                f"{pt.name} ({pt.stat().st_size/1024:.1f} KB)"
+            )
 
         if eid in HALVED_ENTITIES:
             hl, hr = build_sliced_halves(sprite, eid)

@@ -126,6 +126,12 @@ function preloadAssets(
   track(ASSET_MANIFEST.props.limeSlice, (img) => {
     assets.props.limeSlice = img;
   });
+  track(ASSET_MANIFEST.props.cicakBody, (img) => {
+    assets.props.cicakBody = img;
+  });
+  track(ASSET_MANIFEST.props.cicakTail, (img) => {
+    assets.props.cicakTail = img;
+  });
 
   track(ASSET_MANIFEST.icons.koin, (img) => {
     assets.icons.koin = img;
@@ -164,7 +170,7 @@ export function startBatagorGame(
 
   const engine = new GameEngine(initialSave);
   const vfx = new VfxSystem();
-  const renderer = new GameRenderer();
+  const renderer = new GameRenderer((w, h) => platform.createOffscreenCanvas?.(w, h) ?? null);
   const assets: LoadedAssets = {
     sprites: {},
     halves: {},
@@ -177,12 +183,17 @@ export function startBatagorGame(
   platform.setMuted(engine.save.muted);
 
   const canvas = platform.canvas;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
 
   let destroyed = false;
   let rafHandle: number | null = null;
   let lastFrameMs = platform.now();
   let smoothedFps = 60;
+  let totalElapsedSec = 0;
+  let lowFpsDuration = 0;
+  let highFpsDuration = 0;
+  let qualityTier: 'high' | 'medium' | 'low' = 'high';
+  let qualityDprScale = 1.0;
   let hitRegions: HitRegion[] = [];
   let activePointerId: number | null = null;
   let lastTouchX = 0;
@@ -931,7 +942,8 @@ export function startBatagorGame(
   // Render helper with uniform centered portrait scaling
   const renderFrame = (metrics: SystemMetrics) => {
     if (!ctx) return;
-    const dpr = Math.max(1, Math.min(3, metrics.pixelRatio || 1));
+    const baseDpr = Math.max(1, Math.min(2, metrics.pixelRatio || 1));
+    const dpr = Math.max(1, baseDpr * qualityDprScale);
     const cssW = Math.max(1, metrics.windowWidth);
     const cssH = Math.max(1, metrics.windowHeight);
     const targetW = Math.round(cssW * dpr);
@@ -962,6 +974,7 @@ export function startBatagorGame(
       metrics,
       adBusy,
       titleOverride: options?.titleDisplay,
+      qualityTier,
     });
 
     ctx.restore();
@@ -973,10 +986,49 @@ export function startBatagorGame(
     const nowMs = Number.isFinite(ts) && ts > 0 ? ts : platform.now();
     const rawDt = Math.max(0, Math.min(0.05, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
+    totalElapsedSec += rawDt;
 
     if (rawDt > 0.001) {
       const instantFps = 1 / rawDt;
       smoothedFps = smoothedFps * 0.9 + Math.min(120, instantFps) * 0.1;
+    }
+
+    // Lightweight adaptive quality scaling during intense gameplay / plating rain
+    if (totalElapsedSec > 1.5 && (engine.screen === 'PLAYING' || engine.screen === 'PLATING_OUTRO')) {
+      if (smoothedFps < 46) {
+        lowFpsDuration += rawDt;
+        highFpsDuration = 0;
+        if (lowFpsDuration > 1.5) {
+          lowFpsDuration = 0;
+          if (qualityTier === 'high') {
+            qualityTier = 'medium';
+            qualityDprScale = 0.85;
+            vfx.setQualityTier('medium');
+          } else if (qualityTier === 'medium') {
+            qualityTier = 'low';
+            qualityDprScale = 0.72;
+            vfx.setQualityTier('low');
+          }
+        }
+      } else if (smoothedFps >= 55) {
+        highFpsDuration += rawDt;
+        lowFpsDuration = 0;
+        if (highFpsDuration > 3.5) {
+          highFpsDuration = 0;
+          if (qualityTier === 'low') {
+            qualityTier = 'medium';
+            qualityDprScale = 0.85;
+            vfx.setQualityTier('medium');
+          } else if (qualityTier === 'medium') {
+            qualityTier = 'high';
+            qualityDprScale = 1.0;
+            vfx.setQualityTier('high');
+          }
+        }
+      } else {
+        lowFpsDuration = Math.max(0, lowFpsDuration - rawDt * 0.5);
+        highFpsDuration = Math.max(0, highFpsDuration - rawDt * 0.5);
+      }
     }
 
     const simDt = vfx.consumeHitStop(rawDt);

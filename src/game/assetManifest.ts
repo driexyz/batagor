@@ -47,14 +47,6 @@ export const ASSET_MANIFEST: AssetManifest = {
       left: 'assets/sprites/batagor_emas_half_l.png',
       right: 'assets/sprites/batagor_emas_half_r.png',
     },
-    cicak: {
-      left: 'assets/sprites/cicak_half_l.png',
-      right: 'assets/sprites/cicak_half_r.png',
-    },
-    kecoa: {
-      left: 'assets/sprites/kecoa_half_l.png',
-      right: 'assets/sprites/kecoa_half_r.png',
-    },
     pesawat_kertas: {
       left: 'assets/sprites/pesawat_kertas_half_l.png',
       right: 'assets/sprites/pesawat_kertas_half_r.png',
@@ -88,6 +80,8 @@ export const ASSET_MANIFEST: AssetManifest = {
     plate: 'assets/sprites/piring_ayam_jago.png',
     sauceBowl: 'assets/sprites/mangkok_bumbu.png',
     limeSlice: 'assets/sprites/jeruk_nipis.png',
+    cicakBody: 'assets/sprites/cicak_body.png',
+    cicakTail: 'assets/sprites/cicak_tail.png',
   },
   icons: {
     koin: 'assets/icons/koin.png',

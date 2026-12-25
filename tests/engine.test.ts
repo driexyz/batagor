@@ -786,26 +786,38 @@ describe('Stage Intro & Plating Outro transitions', () => {
     expect(engine.score).toBe(0);
     expect(engine.lives).toBe(CLASSIC_START_LIVES);
 
-    // End run -> Chaos Mode plating keeps all sliced comedy items!
+    // End run -> Chaos Mode plating keeps inanimate props inside pieces and intact cicak/kecoa ONLY in rimGuests!
     for (let i = 0; i < 3; i += 1) {
       dropEntityPastBottom(engine, 'batagor_tahu');
     }
     expect(engine.screen).toBe('PLATING_OUTRO');
     expect(engine.plating?.comedyCount).toBe(9);
-    const platedIds = new Set((engine.plating?.pieces ?? []).map((p) => p.entityId));
-    for (const id of comedyIds) {
+    const platedIds = new Set<string>((engine.plating?.pieces ?? []).map((p) => p.entityId));
+    expect(platedIds.has('cicak')).toBe(false);
+    expect(platedIds.has('kecoa')).toBe(false);
+    for (const id of ['pesawat_kertas', 'garpu_somay', 'telor_mentah', 'sendal_jepit'] as const) {
       expect(platedIds.has(id)).toBe(true);
     }
+    const rimIds = new Set((engine.plating?.rimGuests ?? []).map((g) => g.entityId));
+    expect(rimIds.has('cicak')).toBe(true);
+    expect(rimIds.has('kecoa')).toBe(true);
 
-    // Preview Chaos Mode 600-slice mountain places all 24 comedy items inside
+    // Preview Chaos Mode 600-slice mountain keeps 600 pieces with zero animals inside food
     const preview = makeEngine();
     preview.startPlatingPreview(600, false, 24);
     expect(preview.plating?.pieces).toHaveLength(600);
     expect(preview.plating?.comedyCount).toBe(24);
-    const previewComedyCount = (preview.plating?.pieces ?? []).filter((p) =>
-      (comedyIds as readonly string[]).includes(p.entityId),
+    const previewPieceIds = preview.plating?.pieces.map((p) => p.entityId) ?? [];
+    expect(previewPieceIds.includes('cicak' as never)).toBe(false);
+    expect(previewPieceIds.includes('kecoa' as never)).toBe(false);
+    const inanimatePreviewCount = previewPieceIds.filter((id) =>
+      ['pesawat_kertas', 'garpu_somay', 'telor_mentah', 'sendal_jepit'].includes(id),
     ).length;
-    expect(previewComedyCount).toBe(24);
+    expect(inanimatePreviewCount).toBe(16);
+    const previewRimIds = new Set((preview.plating?.rimGuests ?? []).map((g) => g.entityId));
+    expect(previewRimIds.has('cicak')).toBe(true);
+    expect(previewRimIds.has('kecoa')).toBe(true);
   });
 });
+
 

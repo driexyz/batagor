@@ -25,7 +25,7 @@ import type {
   TTTouchEvent,
 } from './ttminis';
 
-const MAX_DPR = 2.5;
+const MAX_DPR = 1.75;
 const SFX_POOL_SIZE = 3;
 const REVISIT_TIMEOUT_MS = 6000;
 const SHARE_TIMEOUT_MS = 8000;
@@ -252,14 +252,22 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
   }
 
   getSystemMetrics(): SystemMetrics {
-    return {
-      ...this.metrics,
-      safeArea: { ...this.metrics.safeArea },
-    };
+    return this.metrics;
   }
 
   createImage(): PlatformImage {
     return this.api.createImage();
+  }
+
+  createOffscreenCanvas(width: number, height: number): PlatformCanvas | null {
+    try {
+      const c = this.api.createCanvas();
+      c.width = Math.max(1, Math.round(width));
+      c.height = Math.max(1, Math.round(height));
+      return c;
+    } catch {
+      return null;
+    }
   }
 
   requestAnimationFrame(cb: (ts: number) => void): number {

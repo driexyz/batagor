@@ -17,7 +17,7 @@ import {
   type TouchPoint,
 } from '../types/contracts';
 
-const MAX_DPR = 2.5;
+const MAX_DPR = 2.0;
 const CAPSULE_CLEARANCE_RIGHT = 118;
 const CAPSULE_CLEARANCE_BOTTOM = 76;
 const MOCK_AD_DURATION_MS = 2000;
@@ -117,10 +117,13 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
 
   private cssWidth = LOGICAL_WIDTH;
   private cssHeight = LOGICAL_HEIGHT;
+  private rectLeft = 0;
+  private rectTop = 0;
   private dpr = 1;
   private scale = 1;
   private offsetX = 0;
   private offsetY = 0;
+  private cachedMetrics: SystemMetrics;
 
   private readyReported = false;
   private adModalOpen = false;
@@ -257,6 +260,17 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
     };
     window.__BATAGOR_QA__ = this.qaState;
 
+    this.cachedMetrics = {
+      windowWidth: this.cssWidth,
+      windowHeight: this.cssHeight,
+      pixelRatio: this.dpr,
+      safeArea: { top: 0, bottom: 0, left: 0, right: 0 },
+      capsuleClearanceRight: CAPSULE_CLEARANCE_RIGHT,
+      capsuleClearanceBottom: CAPSULE_CLEARANCE_BOTTOM,
+      localeHint: this.localeHint,
+      platformName: 'web',
+    };
+
     this.updateCanvasSize();
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -291,6 +305,8 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
 
   private updateCanvasSize(): void {
     const rect = this.canvasEl.getBoundingClientRect();
+    this.rectLeft = rect.left;
+    this.rectTop = rect.top;
     this.cssWidth = Math.max(1, rect.width || LOGICAL_WIDTH);
     this.cssHeight = Math.max(1, rect.height || LOGICAL_HEIGHT);
     this.dpr = clamp(window.devicePixelRatio || 1, 1, MAX_DPR);
@@ -302,22 +318,29 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
       this.canvasEl.height = targetH;
     }
 
-    this.scale = Math.min(this.cssWidth / LOGICAL_WIDTH, this.cssHeight / LOGICAL_HEIGHT);
+    this.scale = Math.min(this.cssWidth / LOGICAL_WIDTH, this.cssHeight / LOGICAL_HEIGHT) || 1;
     this.offsetX = (this.cssWidth - LOGICAL_WIDTH * this.scale) / 2;
     this.offsetY = (this.cssHeight - LOGICAL_HEIGHT * this.scale) / 2;
+
+    this.cachedMetrics = {
+      windowWidth: this.cssWidth,
+      windowHeight: this.cssHeight,
+      pixelRatio: this.dpr,
+      safeArea: { top: 0, bottom: 0, left: 0, right: 0 },
+      capsuleClearanceRight: CAPSULE_CLEARANCE_RIGHT,
+      capsuleClearanceBottom: CAPSULE_CLEARANCE_BOTTOM,
+      localeHint: this.localeHint,
+      platformName: 'web',
+    };
   }
 
   private clientToGamePoint(clientX: number, clientY: number, id: number): TouchPoint {
-    const rect = this.canvasEl.getBoundingClientRect();
-    const localX = clientX - rect.left;
-    const localY = clientY - rect.top;
-    const scale = Math.min(rect.width / LOGICAL_WIDTH, rect.height / LOGICAL_HEIGHT) || 1;
-    const offsetX = (rect.width - LOGICAL_WIDTH * scale) / 2;
-    const offsetY = (rect.height - LOGICAL_HEIGHT * scale) / 2;
+    const localX = clientX - this.rectLeft;
+    const localY = clientY - this.rectTop;
     return {
       id,
-      x: clamp((localX - offsetX) / scale, 0, LOGICAL_WIDTH),
-      y: clamp((localY - offsetY) / scale, 0, LOGICAL_HEIGHT),
+      x: clamp((localX - this.offsetX) / this.scale, 0, LOGICAL_WIDTH),
+      y: clamp((localY - this.offsetY) / this.scale, 0, LOGICAL_HEIGHT),
     };
   }
 
@@ -348,21 +371,20 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
   }
 
   getSystemMetrics(): SystemMetrics {
-    return {
-      windowWidth: this.cssWidth,
-      windowHeight: this.cssHeight,
-      pixelRatio: this.dpr,
-      safeArea: { top: 0, bottom: 0, left: 0, right: 0 },
-      capsuleClearanceRight: CAPSULE_CLEARANCE_RIGHT,
-      capsuleClearanceBottom: CAPSULE_CLEARANCE_BOTTOM,
-      localeHint: this.localeHint,
-      platformName: 'web',
-    };
+    return this.cachedMetrics;
   }
 
   createImage(): PlatformImage {
     // Must return the real HTMLImageElement so CanvasRenderingContext2D.drawImage() accepts it natively
     return new Image() as unknown as PlatformImage;
+  }
+
+  createOffscreenCanvas(width: number, height: number): PlatformCanvas | null {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(width));
+    c.height = Math.max(1, Math.round(height));
+    return c as unknown as PlatformCanvas;
   }
 
   requestAnimationFrame(cb: (ts: number) => void): number {

@@ -5,7 +5,9 @@ import type {
   EntityId,
   GameMode,
   HalvedEntityId,
+  SlapstickAnimalId,
   SliceableEntityId,
+  SlicedComedyEntityId,
 } from '../types/contracts';
 
 export type SauceStyle =
@@ -79,18 +81,26 @@ export const SLICEABLE_ENTITY_IDS: readonly SliceableEntityId[] = [
   'batagor_emas',
 ];
 
-export const COMEDY_ENTITY_IDS: readonly ComedyEntityId[] = [
+export const SLAPSTICK_ANIMAL_IDS: readonly SlapstickAnimalId[] = [
   'cicak',
   'kecoa',
+];
+
+export const SLICED_COMEDY_ENTITY_IDS: readonly SlicedComedyEntityId[] = [
   'pesawat_kertas',
   'garpu_somay',
   'telor_mentah',
   'sendal_jepit',
 ];
 
+export const COMEDY_ENTITY_IDS: readonly ComedyEntityId[] = [
+  ...SLAPSTICK_ANIMAL_IDS,
+  ...SLICED_COMEDY_ENTITY_IDS,
+];
+
 export const HALVED_ENTITY_IDS: readonly HalvedEntityId[] = [
   ...SLICEABLE_ENTITY_IDS,
-  ...COMEDY_ENTITY_IDS,
+  ...SLICED_COMEDY_ENTITY_IDS,
 ];
 
 export const ENTITY_IDS: readonly EntityId[] = [
@@ -431,6 +441,10 @@ export function isSliceableEntity(id: EntityId): id is SliceableEntityId {
 
 export function isComedyEntity(id: EntityId): id is ComedyEntityId {
   return ENTITY_DEFS[id].isComedy;
+}
+
+export function isSlapstickAnimal(id: EntityId): id is SlapstickAnimalId {
+  return id === 'cicak' || id === 'kecoa';
 }
 
 export function isCoreSnack(id: EntityId): boolean {

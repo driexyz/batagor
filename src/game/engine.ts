@@ -11,6 +11,7 @@ import {
   type Locale,
   type RevisitRewardResult,
   type SaveData,
+  type SlapstickAnimalId,
   type SliceableEntityId,
 } from '../types/contracts';
 import {
@@ -22,6 +23,7 @@ import {
   getRankForScore,
   isComedyEntity,
   isCoreSnack,
+  isSlapstickAnimal,
   isSliceableEntity,
   type RankId,
 } from './catalog';
@@ -50,8 +52,19 @@ export interface PlatedPiece {
   layer: number;
 }
 
+export interface PlatingRimGuest {
+  entityId: SlapstickAnimalId;
+  anchorX: number;
+  anchorY: number;
+  rotation: number;
+  scale: number;
+  appearSec: number;
+  phase: number;
+}
+
 export interface PlatingState {
   pieces: PlatedPiece[];
+  rimGuests: PlatingRimGuest[];
   tier: PortionTier;
   totalSliced: number;
   comedyCount: number;
@@ -245,6 +258,7 @@ export class GameEngine {
   public runSlicedCount = 0;
   public runComedyCount = 0;
   public runSlicedItems: HalvedEntityId[] = [];
+  public runRimAnimals: SlapstickAnimalId[] = [];
   public doubleCoinsClaimed = false;
   public isNewBest = false;
   public lastRank: RankId = 'pemula';
@@ -839,7 +853,8 @@ export class GameEngine {
         continue;
       }
 
-      // Non-fatal comedy prank distractors (-3 pts, breaks combo, joins Chaos Mode mountain!)
+      // Non-fatal comedy prank distractors (-3 pts, breaks combo).
+      // Everyone 3+: slapstick animals (cicak/kecoa) flee intact & peek on plate rim (never sliced into food!).
       if (isComedyEntity(e.entityId)) {
         if (this.invulnTimer > 0) continue;
         e.sliced = true;
@@ -847,9 +862,15 @@ export class GameEngine {
         this.comboCount = 0;
         this.comboWindowTimer = 0;
         this.runComedyCount += 1;
-        this.runSlicedCount += 1;
-        if (this.runSlicedItems.length < MAX_RUN_SLICED_BUFFER) {
-          this.runSlicedItems.push(e.entityId);
+        if (isSlapstickAnimal(e.entityId)) {
+          if (this.runRimAnimals.length < 16) {
+            this.runRimAnimals.push(e.entityId);
+          }
+        } else {
+          this.runSlicedCount += 1;
+          if (this.runSlicedItems.length < MAX_RUN_SLICED_BUFFER) {
+            this.runSlicedItems.push(e.entityId);
+          }
         }
         this.events.push({
           type: 'comedy_hit',
@@ -1156,19 +1177,26 @@ export class GameEngine {
         mix.push(CORE_SNACK_IDS[i % CORE_SNACK_IDS.length]);
       }
     }
+    const rimAnimals: SlapstickAnimalId[] = [];
     if (safeComedy > 0 && safeCount > 0) {
       for (let c = 0; c < safeComedy; c += 1) {
-        const idx = Math.min(
-          safeCount - 1,
-          Math.floor(((c + 0.5) * safeCount) / safeComedy),
-        );
-        mix[idx] = COMEDY_ENTITY_IDS[c % COMEDY_ENTITY_IDS.length];
+        const cid = COMEDY_ENTITY_IDS[c % COMEDY_ENTITY_IDS.length];
+        if (isSlapstickAnimal(cid)) {
+          if (rimAnimals.length < 16) rimAnimals.push(cid);
+        } else {
+          const idx = Math.min(
+            safeCount - 1,
+            Math.floor(((c + 0.5) * safeCount) / safeComedy),
+          );
+          mix[idx] = cid;
+        }
       }
     }
     this.mode = 'arcade';
     this.runSlicedCount = safeCount;
     this.runComedyCount = safeComedy;
     this.runSlicedItems = mix;
+    this.runRimAnimals = rimAnimals;
     this.score = Math.max(safeCount, Math.round(safeCount * 1.4));
     this.runCoinsEarned = Math.floor(this.score / 4);
     this.isNewBest = false;
@@ -1238,9 +1266,10 @@ export class GameEngine {
     const hasGolden = this.runSlicedItems.includes('batagor_emas');
     const seed = ((this.score * 31 + totalSliced * 17 + Math.floor(this.elapsedSec * 13)) % 997) + 1;
 
-    if (totalSliced <= 0) {
+    if (totalSliced <= 0 && this.runRimAnimals.length === 0) {
       return {
         pieces: [],
+        rimGuests: [],
         tier: 'empty',
         totalSliced: 0,
         comedyCount: 0,
@@ -1254,6 +1283,28 @@ export class GameEngine {
         rainEndSec: 0,
         bowlStartSec: 0,
         limeStartSec: 0,
+        dropCueTimes: [],
+      };
+    }
+
+    if (totalSliced <= 0 && this.runRimAnimals.length > 0) {
+      const rimGuests = this.buildRimGuests(0, 0.25);
+      return {
+        pieces: [],
+        rimGuests,
+        tier: 'empty',
+        totalSliced: 0,
+        comedyCount,
+        hasLime: false,
+        hasGolden: false,
+        endedByBomb,
+        seed,
+        peakY: 0,
+        layerCount: 0,
+        heightCm: 0,
+        rainEndSec: 0.25,
+        bowlStartSec: 0.35,
+        limeStartSec: 0.65,
         dropCueTimes: [],
       };
     }
@@ -1333,8 +1384,8 @@ export class GameEngine {
         });
       }
     } else {
-      // Split food vs comedy items so Chaos Mode biases comedy props onto front-facing cone slots!
-      const comedyPool: ComedyEntityId[] = [];
+      // Split food vs inanimate comedy items so Chaos Mode biases comedy props onto front-facing cone slots!
+      const comedyPool: HalvedEntityId[] = [];
       const foodPool: HalvedEntityId[] = [];
       for (let i = 0; i < sourceItems.length; i += 1) {
         const id = sourceItems[i];
@@ -1500,9 +1551,11 @@ export class GameEngine {
     }
 
     const heightCm = Math.round(Math.max(4, (26 - peakY) * 0.34));
+    const rimGuests = this.buildRimGuests(peakY, rainEndSec);
 
     return {
       pieces,
+      rimGuests,
       tier,
       totalSliced,
       comedyCount,
@@ -1518,6 +1571,50 @@ export class GameEngine {
       limeStartSec,
       dropCueTimes,
     };
+  }
+
+  private buildRimGuests(peakY: number, rainEndSec: number): PlatingRimGuest[] {
+    if (this.runRimAnimals.length === 0) return [];
+    const guests: PlatingRimGuest[] = [];
+    const hasCicak = this.runRimAnimals.includes('cicak');
+    const hasKecoa = this.runRimAnimals.includes('kecoa');
+
+    // Place up to 3 lively intact guests strictly outside the stacked batagor mound!
+    if (hasCicak) {
+      guests.push({
+        entityId: 'cicak',
+        anchorX: -148,
+        anchorY: 16,
+        rotation: 0.24,
+        scale: 0.92,
+        appearSec: Math.max(0.35, rainEndSec * 0.55),
+        phase: 0.4,
+      });
+    }
+    if (hasKecoa) {
+      guests.push({
+        entityId: 'kecoa',
+        anchorX: -146,
+        anchorY: Math.max(-145, peakY * 0.46),
+        rotation: 0.14,
+        scale: 0.88,
+        appearSec: Math.max(0.45, rainEndSec * 0.65),
+        phase: 1.9,
+      });
+    }
+    if (this.runRimAnimals.length >= 3) {
+      const thirdId = this.runRimAnimals[2];
+      guests.push({
+        entityId: thirdId,
+        anchorX: 148,
+        anchorY: thirdId === 'cicak' ? -24 : Math.max(-135, peakY * 0.42),
+        rotation: thirdId === 'cicak' ? -0.26 : -0.16,
+        scale: 0.84,
+        appearSec: Math.max(0.55, rainEndSec * 0.78),
+        phase: 3.1,
+      });
+    }
+    return guests;
   }
 
   public claimDoubleCoins(): number {

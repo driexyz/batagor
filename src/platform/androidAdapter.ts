@@ -39,7 +39,7 @@ export interface AndroidAppConfig {
   };
 }
 
-const MAX_DPR = 2.5;
+const MAX_DPR = 1.75;
 const MOCK_AD_DURATION_MS = 1500;
 const AD_LOAD_TIMEOUT_MS = 8000;
 
@@ -132,10 +132,14 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
 
   private cssWidth = LOGICAL_WIDTH;
   private cssHeight = LOGICAL_HEIGHT;
+  private rectLeft = 0;
+  private rectTop = 0;
   private dpr = 1;
   private scale = 1;
   private offsetX = 0;
   private offsetY = 0;
+  private cachedMetrics: SystemMetrics;
+  private safeAreaSettleTimer: number | null = null;
 
   private adMobReady = false;
   private adPrepared = false;
@@ -242,8 +246,23 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
     this.isNative = Capacitor.isNativePlatform();
     this.localeHint = detectAndroidLocale();
 
+    this.cachedMetrics = {
+      windowWidth: this.cssWidth,
+      windowHeight: this.cssHeight,
+      pixelRatio: this.dpr,
+      safeArea: { top: 0, bottom: 0, left: 0, right: 0 },
+      capsuleClearanceRight: 0,
+      capsuleClearanceBottom: 0,
+      localeHint: this.localeHint,
+      platformName: 'android',
+    };
+
     this.initAudioContext();
     this.updateCanvasSize();
+    this.safeAreaSettleTimer = window.setTimeout(() => {
+      this.safeAreaSettleTimer = null;
+      if (!this.disposed) this.updateCanvasSize();
+    }, 250);
 
     if (typeof window.PointerEvent === 'function') {
       el.addEventListener('pointerdown', this.handlePointerDown);
@@ -485,6 +504,8 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
 
   private updateCanvasSize(): void {
     const rect = this.canvasEl.getBoundingClientRect();
+    this.rectLeft = rect.left;
+    this.rectTop = rect.top;
     const cssWidth = Math.max(1, Math.round(rect.width || window.innerWidth || LOGICAL_WIDTH));
     const cssHeight = Math.max(1, Math.round(rect.height || window.innerHeight || LOGICAL_HEIGHT));
     const dpr = clamp(window.devicePixelRatio || 1, 1, MAX_DPR);
@@ -492,7 +513,7 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
     this.cssWidth = cssWidth;
     this.cssHeight = cssHeight;
     this.dpr = dpr;
-    this.scale = Math.min(cssWidth / LOGICAL_WIDTH, cssHeight / LOGICAL_HEIGHT);
+    this.scale = Math.min(cssWidth / LOGICAL_WIDTH, cssHeight / LOGICAL_HEIGHT) || 1;
     this.offsetX = (cssWidth - LOGICAL_WIDTH * this.scale) * 0.5;
     this.offsetY = (cssHeight - LOGICAL_HEIGHT * this.scale) * 0.5;
 
@@ -502,12 +523,35 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
       this.canvasEl.width = targetW;
       this.canvasEl.height = targetH;
     }
+
+    const rawSafe = this.readSafeAreaPx();
+    const safeScale = Math.max(0.01, this.scale);
+    this.cachedMetrics = {
+      windowWidth: this.cssWidth,
+      windowHeight: this.cssHeight,
+      pixelRatio: this.dpr,
+      safeArea: {
+        top: Math.max(0, Math.round((rawSafe.top - this.offsetY) / safeScale)),
+        bottom: Math.max(
+          0,
+          Math.round((rawSafe.bottom - (this.cssHeight - this.offsetY - LOGICAL_HEIGHT * this.scale)) / safeScale),
+        ),
+        left: Math.max(0, Math.round((rawSafe.left - this.offsetX) / safeScale)),
+        right: Math.max(
+          0,
+          Math.round((rawSafe.right - (this.cssWidth - this.offsetX - LOGICAL_WIDTH * this.scale)) / safeScale),
+        ),
+      },
+      capsuleClearanceRight: 0,
+      capsuleClearanceBottom: 0,
+      localeHint: this.localeHint,
+      platformName: 'android',
+    };
   }
 
   private clientToGamePoint(clientX: number, clientY: number, id: number): TouchPoint {
-    const rect = this.canvasEl.getBoundingClientRect();
-    const localX = clientX - rect.left;
-    const localY = clientY - rect.top;
+    const localX = clientX - this.rectLeft;
+    const localY = clientY - this.rectTop;
     const gameX = (localX - this.offsetX) / this.scale;
     const gameY = (localY - this.offsetY) / this.scale;
     return {
@@ -518,27 +562,19 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
   }
 
   getSystemMetrics(): SystemMetrics {
-    const rawSafe = this.readSafeAreaPx();
-    const safeScale = Math.max(0.01, this.scale);
-    return {
-      windowWidth: this.cssWidth,
-      windowHeight: this.cssHeight,
-      pixelRatio: this.dpr,
-      safeArea: {
-        top: Math.max(0, Math.round((rawSafe.top - this.offsetY) / safeScale)),
-        bottom: Math.max(0, Math.round((rawSafe.bottom - (this.cssHeight - this.offsetY - LOGICAL_HEIGHT * this.scale)) / safeScale)),
-        left: Math.max(0, Math.round((rawSafe.left - this.offsetX) / safeScale)),
-        right: Math.max(0, Math.round((rawSafe.right - (this.cssWidth - this.offsetX - LOGICAL_WIDTH * this.scale)) / safeScale)),
-      },
-      capsuleClearanceRight: 0,
-      capsuleClearanceBottom: 0,
-      localeHint: this.localeHint,
-      platformName: 'android',
-    };
+    return this.cachedMetrics;
   }
 
   createImage(): PlatformImage {
     return new Image() as unknown as PlatformImage;
+  }
+
+  createOffscreenCanvas(width: number, height: number): PlatformCanvas | null {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(width));
+    c.height = Math.max(1, Math.round(height));
+    return c as unknown as PlatformCanvas;
   }
 
   requestAnimationFrame(cb: (ts: number) => void): number {
@@ -980,6 +1016,10 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.safeAreaSettleTimer !== null) {
+      window.clearTimeout(this.safeAreaSettleTimer);
+      this.safeAreaSettleTimer = null;
+    }
     this.pauseAllAudio();
 
     this.canvasEl.removeEventListener('pointerdown', this.handlePointerDown);
