@@ -137,6 +137,7 @@ export function generateWave(
   elapsedSec: number,
   isFrenzy: boolean,
   rng: () => number,
+  suppressHazards: boolean = isFrenzy,
 ): WaveSpawnItem[] {
   const items: WaveSpawnItem[] = [];
   const difficulty = clamp(elapsedSec / (mode === 'arcade' ? 50 : 75), 0, 1);
@@ -207,14 +208,19 @@ export function generateWave(
   }
 
   // Hazards: clean horizontal spacing, never right on top of a core snack
-  const allowHazards = !isFrenzy && elapsedSec > (mode === 'arcade' ? 4 : 5);
+  const allowHazards = !suppressHazards && elapsedSec > (mode === 'arcade' ? 4 : 5);
   if (allowHazards) {
     const maxHazards =
       difficulty > 0.55 && rng() < 0.32 ? 2 : rng() < 0.42 + difficulty * 0.3 ? 1 : 0;
 
     for (let h = 0; h < maxHazards; h += 1) {
-      const isGosong = rng() < 0.46;
-      const hazardId: EntityId = isGosong ? 'batagor_gosong' : 'cabai_bomb';
+      const hazardRoll = rng();
+      const hazardId: EntityId =
+        hazardRoll < 0.42
+          ? 'cabai_bomb'
+          : hazardRoll < 0.74
+            ? 'batagor_gosong'
+            : 'pare_pahit';
       const hazardRadius = getEntityDef(hazardId).radius;
       const requiredSep = Math.max(MIN_HAZARD_SEPARATION, hazardRadius * 2 + 4);
 
@@ -245,8 +251,8 @@ export function generateWave(
     }
   }
 
-  // Rare comedy prank cameo (non-fatal -3 pt distractor, never during Frenzy or opening seconds)
-  const allowComedy = !isFrenzy && elapsedSec > (mode === 'arcade' ? 5 : 6);
+  // Rare comedy prank cameo (non-fatal -3 pt distractor, never during Frenzy / Kuah Hangat or opening seconds)
+  const allowComedy = !suppressHazards && elapsedSec > (mode === 'arcade' ? 5 : 6);
   if (allowComedy && rng() < (mode === 'arcade' ? 0.24 : 0.20)) {
     const comedyId = pickRandom(COMEDY_ENTITY_IDS, rng);
     const requiredSep = MIN_HAZARD_SEPARATION;
@@ -301,6 +307,13 @@ export function generateWave(
   }
 
   return items;
+}
+
+export function createBatagorKuahSpawn(rng: () => number): WaveSpawnItem {
+  const startX = 140 + rng() * (LOGICAL_WIDTH - 280);
+  const apexX = 175 + rng() * (LOGICAL_WIDTH - 350);
+  const apexY = 235 + rng() * 75;
+  return makeLaunchItem('batagor_kuah', startX, apexX, apexY, 0.05, rng);
 }
 
 export function generateFrenzySideBurst(rng: () => number): WaveSpawnItem[] {

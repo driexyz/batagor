@@ -45,6 +45,17 @@ COMEDY_ENTITIES = [
     "sendal_jepit",
 ]
 
+V140_SNACKS = [
+    "cireng",
+    "gehu_jeletot",
+    "odading",
+    "bala_bala",
+    "cimol_meletus",
+    "batagor_kuah",
+]
+
+V140_HAZARDS = ["pare_pahit"]
+
 ALL_ENTITIES = [
     "batagor_tahu",
     "siomay_goreng",
@@ -55,6 +66,8 @@ ALL_ENTITIES = [
     "batagor_emas",
     "cabai_bomb",
     "batagor_gosong",
+    *V140_SNACKS,
+    *V140_HAZARDS,
     *COMEDY_ENTITIES,
 ]
 
@@ -66,6 +79,7 @@ SLICEABLE_ENTITIES = [
     "kentang_goreng",
     "jeruk_limau",
     "batagor_emas",
+    *V140_SNACKS,
 ]
 
 SLICED_COMEDY_ENTITIES = [
@@ -85,6 +99,9 @@ BOARDS = [
     ("board_braga", "board_braga.jpg"),
     ("board_alunalun", "board_alunalun.jpg"),
     ("board_gedung_sate", "board_gedung_sate.jpg"),
+    ("board_sudirman_cibadak", "board_sudirman_cibadak.jpg"),
+    ("board_pasupati", "board_pasupati.jpg"),
+    ("board_lembang", "board_lembang.jpg"),
 ]
 
 LANDMARKS = [
@@ -92,6 +109,9 @@ LANDMARKS = [
     ("landmark_braga", "landmark_braga.jpg"),
     ("landmark_alunalun", "landmark_alunalun.jpg"),
     ("landmark_gedung_sate", "landmark_gedung_sate.jpg"),
+    ("landmark_sudirman_cibadak", "landmark_sudirman_cibadak.jpg"),
+    ("landmark_pasupati", "landmark_pasupati.jpg"),
+    ("landmark_lembang", "landmark_lembang.jpg"),
 ]
 
 # Cut ribbon styling: (outer_outline_rgb, crust_rgb, inner_fill_rgb)
@@ -103,6 +123,13 @@ SLICE_STYLES = {
     "kentang_goreng": ((76, 38, 14), (190, 122, 36), (250, 224, 136)),
     "jeruk_limau": ((36, 72, 20), (232, 244, 186), (168, 224, 58)),
     "batagor_emas": ((94, 52, 10), (232, 154, 24), (255, 232, 94)),
+    # v1.4.0 Bandung snacks & Batagor Kuah
+    "cireng": ((110, 50, 18), (220, 152, 72), (252, 248, 235)),
+    "gehu_jeletot": ((112, 36, 12), (214, 120, 34), (248, 184, 78)),
+    "odading": ((88, 44, 16), (206, 128, 44), (255, 238, 196)),
+    "bala_bala": ((82, 46, 14), (198, 132, 42), (242, 204, 118)),
+    "cimol_meletus": ((96, 56, 20), (226, 176, 86), (255, 248, 224)),
+    "batagor_kuah": ((54, 74, 108), (214, 152, 54), (248, 220, 148)),
     # Inanimate comedy prank items (stylized, family-friendly, zero gore!)
     "pesawat_kertas": ((42, 62, 108), (178, 206, 244), (252, 253, 255)),
     "garpu_somay": ((46, 56, 72), (170, 188, 210), (242, 248, 255)),
@@ -729,7 +756,7 @@ def make_split_checker(w: int, h: int, cell: int = 12) -> Image.Image:
 def build_contact_sheet() -> None:
     CONTACT_SHEET_PATH.parent.mkdir(parents=True, exist_ok=True)
     W = 1480
-    H = 1860
+    H = 2760
     sheet = Image.new("RGB", (W, H), (24, 22, 28))
     draw = ImageDraw.Draw(sheet)
 
@@ -747,7 +774,9 @@ def build_contact_sheet() -> None:
     cell = 148
     gap = 10
     y0 = 78
-    base_entities = [e for e in ALL_ENTITIES if e not in COMEDY_ENTITIES]
+    base_entities = [
+        e for e in ALL_ENTITIES if e not in COMEDY_ENTITIES and e not in V140_SNACKS and e not in V140_HAZARDS
+    ]
     for idx, eid in enumerate(base_entities):
         x = 24 + idx * (cell + gap)
         bg = make_split_checker(cell, cell, cell=12)
@@ -757,12 +786,13 @@ def build_contact_sheet() -> None:
         draw.rectangle([x, y0, x + cell, y0 + cell], outline=(90, 90, 105))
         draw.text((x + 2, y0 + cell + 4), eid, fill=(235, 235, 240), font=font_sm)
 
-    # Row 2: All 7 food sliced half pairs (spread slightly so cut edges are clearly visible!)
+    # Row 2: Original 7 food sliced half pairs (spread slightly so cut edges are clearly visible!)
     y1 = 266
-    draw.text((24, y1 - 24), "SLICED HALVES — 7 SLICEABLE FOOD ENTITIES (~30 deg cut + filling ribbon)", fill=(200, 210, 225), font=font)
+    draw.text((24, y1 - 24), "SLICED HALVES — 7 ORIGINAL FOOD ENTITIES (~30 deg cut + filling ribbon)", fill=(200, 210, 225), font=font)
     pw, ph = 196, 168
     pgap = 10
-    for idx, eid in enumerate(SLICEABLE_ENTITIES):
+    orig_sliceables = [e for e in SLICEABLE_ENTITIES if e not in V140_SNACKS]
+    for idx, eid in enumerate(orig_sliceables):
         x = 24 + idx * (pw + pgap)
         bg = make_split_checker(pw, ph, cell=12)
         hl = Image.open(SPRITES_DIR / f"{eid}_half_l.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
@@ -813,11 +843,11 @@ def build_contact_sheet() -> None:
     draw.rectangle([828, y2, 1448, y2 + 240], outline=(90, 90, 105))
     draw.text((830, y2 + 244), "In-Game Contrast Preview (sprites on board_gerobak)", fill=(235, 235, 240), font=font_sm)
 
-    # Row 4: All 4 full boards (540x960 scaled to 250x444 to fit 4 across cleanly)
+    # Row 4: Original 4 boards (540x960 scaled to 250x444 to fit 4 across cleanly)
     y3 = 780
-    draw.text((24, y3 - 24), "BOARDS (540x960 progressive JPEG q78)", fill=(200, 210, 225), font=font)
+    draw.text((24, y3 - 24), "BOARDS — ORIGINAL 4 (540x960 progressive JPEG q78)", fill=(200, 210, 225), font=font)
     bw, bh = 250, 444
-    for idx, (bname, bfile) in enumerate(BOARDS):
+    for idx, (bname, bfile) in enumerate(BOARDS[:4]):
         x = 24 + idx * (bw + 24)
         bim = Image.open(BOARDS_DIR / bfile).convert("RGB").resize((bw, bh), Image.Resampling.LANCZOS)
         sheet.paste(bim, (x, y3))
@@ -837,8 +867,8 @@ def build_contact_sheet() -> None:
         lines.append(f"  {label:10s} {len(files):2d} files  {b/1024:6.1f} KB")
     lines.append("")
     lines.append(f"TOTAL: {total_bytes/1024:.1f} KB ({total_bytes/(1024*1024):.2f} MB)")
-    lines.append("BUDGET: < 1.80 MB")
-    lines.append("STATUS: " + ("PASS" if total_bytes < 1.8 * 1024 * 1024 else "OVER!"))
+    lines.append("BUDGET: < 2.20 MB")
+    lines.append("STATUS: " + ("PASS" if total_bytes < 2.2 * 1024 * 1024 else "OVER!"))
     for i, ln in enumerate(lines):
         col = (120, 240, 140) if "PASS" in ln else ((255, 214, 102) if i in (0, 6) else (220, 224, 232))
         draw.text((sx + 18, sy + 24 + i * 28), ln, fill=col, font=font if i in (0, 6, 8) else font_sm)
@@ -883,6 +913,54 @@ def build_contact_sheet() -> None:
         draw.rectangle([x, y5, x + ccell, y5 + 180], outline=(110, 195, 140) if eid in ("cicak", "kecoa") else (160, 110, 180))
         draw.text((x + 4, y5 + 184), label, fill=(215, 255, 225) if eid in ("cicak", "kecoa") else (255, 218, 248), font=font_sm)
 
+    # Row 7: v1.4.0 Bandung Snacks + Batagor Kuah + Pare Pahit
+    y6 = 1796
+    draw.text((24, y6 - 24), "v1.4.0 NEW SNACKS, BATAGOR KUAH & PARE PAHIT (192x192 quantized RGBA PNG)", fill=(255, 224, 120), font=font)
+    v140_all = [*V140_SNACKS, *V140_HAZARDS]
+    vcw, vgap = 192, 12
+    for idx, eid in enumerate(v140_all):
+        x = 24 + idx * (vcw + vgap)
+        bg = make_split_checker(vcw, 174, cell=12)
+        spr = Image.open(SPRITES_DIR / f"{eid}.png").convert("RGBA").resize((164, 164), Image.Resampling.LANCZOS)
+        bg.paste(spr, ((vcw - 164) // 2, 5), spr)
+        sheet.paste(bg, (x, y6))
+        draw.rectangle([x, y6, x + vcw, y6 + 174], outline=(235, 185, 70) if eid != "pare_pahit" else (130, 200, 90))
+        draw.text((x + 4, y6 + 178), eid, fill=(255, 240, 195), font=font_sm)
+
+    # Row 8: v1.4.0 Sliced Half Pairs (6 new sliceables)
+    y7 = 2028
+    draw.text((24, y7 - 24), "v1.4.0 SLICED HALVES — 6 NEW BANDUNG SNACKS & BATAGOR KUAH", fill=(255, 224, 120), font=font)
+    hcw, hch, hgap = 224, 174, 16
+    for idx, eid in enumerate(V140_SNACKS):
+        x = 24 + idx * (hcw + hgap)
+        bg = make_split_checker(hcw, hch, cell=12)
+        hl = Image.open(SPRITES_DIR / f"{eid}_half_l.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
+        hr = Image.open(SPRITES_DIR / f"{eid}_half_r.png").convert("RGBA").resize((156, 156), Image.Resampling.LANCZOS)
+        bg.paste(hl, (10, 9), hl)
+        bg.paste(hr, (58, 9), hr)
+        sheet.paste(bg, (x, y7))
+        draw.rectangle([x, y7, x + hcw, y7 + hch], outline=(235, 185, 70))
+        draw.text((x + 4, y7 + hch + 4), f"{eid} (L/R)", fill=(255, 240, 195), font=font_sm)
+
+    # Row 9: v1.4.0 3 New Boards + 3 New Landmarks
+    y8 = 2274
+    draw.text((24, y8 - 24), "v1.4.0 NEW BOARDS & LANDMARKS (540x960 progressive JPEG q78)", fill=(140, 225, 255), font=font)
+    tw, th, tgap = 222, 395, 18
+    for idx, (_, bfile) in enumerate(BOARDS[4:]):
+        x = 24 + idx * (tw + tgap)
+        bim = Image.open(BOARDS_DIR / bfile).convert("RGB").resize((tw, th), Image.Resampling.LANCZOS)
+        sheet.paste(bim, (x, y8))
+        draw.rectangle([x, y8, x + tw, y8 + th], outline=(110, 160, 210))
+        sz_kb = (BOARDS_DIR / bfile).stat().st_size / 1024.0
+        draw.text((x + 2, y8 + th + 6), f"{bfile} ({sz_kb:.1f} KB)", fill=(220, 240, 255), font=font_sm)
+    for idx, (_, lfile) in enumerate(LANDMARKS[4:]):
+        x = 24 + (3 + idx) * (tw + tgap)
+        lim = Image.open(LANDMARKS_DIR / lfile).convert("RGB").resize((tw, th), Image.Resampling.LANCZOS)
+        sheet.paste(lim, (x, y8))
+        draw.rectangle([x, y8, x + tw, y8 + th], outline=(110, 210, 185))
+        sz_kb = (LANDMARKS_DIR / lfile).stat().st_size / 1024.0
+        draw.text((x + 2, y8 + th + 6), f"{lfile} ({sz_kb:.1f} KB)", fill=(220, 255, 240), font=font_sm)
+
     sheet.save(CONTACT_SHEET_PATH, "PNG")
     print(f"Contact sheet saved to {CONTACT_SHEET_PATH}")
 
@@ -909,7 +987,7 @@ def main() -> None:
     for eid in ALL_ENTITIES:
         raw_path = RAW_DIR / f"{eid}.png"
         src = Image.open(raw_path)
-        keyed, stats = remove_magenta_bg(src)
+        keyed, stats = remove_magenta_bg(src, clear_interior_holes=(eid != "batagor_kuah"))
         sprite = fit_centered(keyed, 192, 192, inner_pad=10)
         out_path = SPRITES_DIR / f"{eid}.png"
         save_quantized_png(sprite, out_path)
@@ -1003,7 +1081,7 @@ def main() -> None:
                 src = src.crop((0, top, sw, top + nh))
         img = src.resize((540, 960), Image.Resampling.LANCZOS)
         img.save(out_path, format="JPEG", quality=78, progressive=True, optimize=True)
-        print(f"  [{tag}] {out_path.name:24s} 540x960 size={out_path.stat().st_size/1024:5.1f} KB")
+        print(f"  [{tag}] {out_path.name:28s} 540x960 size={out_path.stat().st_size/1024:5.1f} KB")
 
     print(f"\n=== Processing {len(BOARDS)} Boards (540x960 progressive JPEG q78) ===")
     for raw_name, out_name in BOARDS:
@@ -1027,9 +1105,9 @@ def main() -> None:
         total_bytes += nb
         print(f"  {name:16s}: {nf:2d} files, {nb:8d} bytes ({nb/1024:6.1f} KB)")
     print(f"  TOTAL           : {total_files:2d} files, {total_bytes:8d} bytes ({total_bytes/1024:6.1f} KB / {total_bytes/(1024*1024):.3f} MB)")
-    budget = int(1.8 * 1024 * 1024)
-    assert total_bytes < budget, f"Total asset size {total_bytes} exceeds 1.8 MB budget ({budget})!"
-    print(f"  BUDGET CHECK    : PASS (< 1.8 MB, {((budget - total_bytes)/1024):.1f} KB headroom)")
+    budget = int(2.2 * 1024 * 1024)
+    assert total_bytes < budget, f"Total asset size {total_bytes} exceeds 2.2 MB budget ({budget})!"
+    print(f"  BUDGET CHECK    : PASS (< 2.2 MB, {((budget - total_bytes)/1024):.1f} KB headroom)")
 
     print("\n=== Rendering Visual QA Contact Sheet ===")
     build_contact_sheet()

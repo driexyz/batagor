@@ -77,6 +77,17 @@ describe('i18n EN/ID bundle parity', () => {
       'ADA 24 BARANG NYASAR!',
     );
     expect(formatTemplate(getStrings('en').platingComedyShort, { n: 5 })).toBe('+5 PROPS');
+    expect(getStrings('id').kuahTitle).toBe('BATAGOR KUAH!');
+    expect(getStrings('en').kuahTitle).toBe('HOT BROTH!');
+    expect(getStrings('id').pareTitle).toBe('PAHIT PISAN!');
+    expect(getStrings('en').pareTitle).toBe('SO BITTER!');
+    expect(getStrings('id').bladeNames.gunting_gerobak).toBe('Gunting Gerobak');
+    expect(getStrings('en').bladeNames.gunting_gerobak).toBe('Vendor Shears');
+    for (const id of ['sudirman_cibadak', 'pasupati', 'lembang'] as const) {
+      expect(getStrings('id').boardNames[id].length).toBeGreaterThan(0);
+      expect(getStrings('en').landmarkTitles[id].length).toBeGreaterThan(0);
+    }
+    expect(JSON.stringify(TRANSLATIONS).toLowerCase()).not.toContain('surabi');
   });
 
   it('auto-detects locale correctly (id/in/ms/su -> id, others -> en)', () => {

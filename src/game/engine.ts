@@ -16,7 +16,9 @@ import {
 } from '../types/contracts';
 import {
   BLADE_DEFS,
+  BLADE_LIST,
   BOARD_DEFS,
+  BOARD_LIST,
   COMEDY_ENTITY_IDS,
   CORE_SNACK_IDS,
   getEntityDef,
@@ -29,6 +31,9 @@ import {
 } from './catalog';
 import {
   GRAVITY,
+  PLAY_MAX_X,
+  PLAY_MIN_X,
+  createBatagorKuahSpawn,
   generateFrenzySideBurst,
   generateWave,
   segmentIntersectsCircle,
@@ -70,6 +75,7 @@ export interface PlatingState {
   comedyCount: number;
   hasLime: boolean;
   hasGolden: boolean;
+  hasKuah: boolean;
   endedByBomb: boolean;
   seed: number;
   peakY: number;
@@ -105,6 +111,8 @@ export interface ActiveEntity {
   goldenHits: number;
   pulsePhase: number;
   isSideCannon: boolean;
+  isMini?: boolean;
+  bouncesLeft?: number;
 }
 
 export interface TitleFloater {
@@ -150,6 +158,18 @@ export type GameEvent =
     }
   | { type: 'frenzy_start'; x: number; y: number; duration: number }
   | {
+      type: 'kuah_start';
+      x: number;
+      y: number;
+      duration: number;
+      healedLife: boolean;
+      bonusPoints: number;
+      bonusCoins: number;
+      pausedTimer: boolean;
+    }
+  | { type: 'cimol_pop'; x: number; y: number; count: number }
+  | { type: 'pare_hit'; x: number; y: number; penalty: number; timePenalty: number }
+  | {
       type: 'cabai_hit';
       x: number;
       y: number;
@@ -192,6 +212,14 @@ export const CLASSIC_START_LIVES = 3;
 export const ARCADE_DURATION_SEC = 60.0;
 export const REVIVE_WINDOW_SEC = 5.0;
 export const FRENZY_DURATION_SEC = 6.0;
+export const KUAH_DURATION_SEC = 4.5;
+export const KUAH_MIN_ELAPSED_SEC = 15.0;
+export const KUAH_COOLDOWN_SEC = 25.0;
+export const KUAH_CLASSIC_BONUS_PTS = 10;
+export const KUAH_CLASSIC_BONUS_COINS = 5;
+export const PARE_PENALTY_PTS = 5;
+export const PARE_ARCADE_TIME_PENALTY_SEC = 3.0;
+export const SHOP_ITEMS_PER_PAGE = 4;
 export const GOLDEN_HOVER_SEC = 2.2;
 export const GOLDEN_HIT_COOLDOWN_SEC = 0.1;
 export const COMBO_WINDOW_SEC = 0.22;
@@ -238,12 +266,15 @@ export class GameEngine {
   public screen: GameScreen = 'TITLE';
   public mode: GameMode = 'classic';
   public shopTab: ShopTab = 'blades';
+  public shopBladePage = 0;
+  public shopBoardPage = 0;
 
   public score = 0;
   public lives = CLASSIC_START_LIVES;
   public timeRemaining = ARCADE_DURATION_SEC;
   public elapsedSec = 0;
   public frenzyTimer = 0;
+  public kuahTimer = 0;
   public reviveTimer = 0;
   public reviveUsed = false;
   public invulnTimer = 0;
@@ -285,6 +316,7 @@ export class GameEngine {
   private pendingSpawns: PendingSpawn[] = [];
   private waveCooldown = 0.65;
   private frenzyBurstCooldown = 0.55;
+  private kuahCooldown = KUAH_MIN_ELAPSED_SEC;
   private nextUid = 1;
   private animClock = 0;
   private rng: () => number;
@@ -389,6 +421,7 @@ export class GameEngine {
     this.timeRemaining = ARCADE_DURATION_SEC;
     this.elapsedSec = 0;
     this.frenzyTimer = 0;
+    this.kuahTimer = 0;
     this.reviveTimer = 0;
     this.reviveUsed = false;
     this.invulnTimer = 0;
@@ -399,6 +432,7 @@ export class GameEngine {
     this.runSlicedCount = 0;
     this.runComedyCount = 0;
     this.runSlicedItems = [];
+    this.runRimAnimals = [];
     this.doubleCoinsClaimed = false;
     this.isNewBest = false;
     this.lastRank = 'pemula';
@@ -414,6 +448,7 @@ export class GameEngine {
     this.pendingSpawns = [];
     this.waveCooldown = 0.25;
     this.frenzyBurstCooldown = 0.55;
+    this.kuahCooldown = KUAH_MIN_ELAPSED_SEC;
     this.events = [];
 
     if (options?.skipIntro) {
@@ -496,10 +531,13 @@ export class GameEngine {
     this.entities = [];
     this.pendingSpawns = [];
     this.frenzyTimer = 0;
+    this.kuahTimer = 0;
+    this.kuahCooldown = KUAH_MIN_ELAPSED_SEC;
     this.reviveTimer = 0;
     this.comboCount = 0;
     this.comboWindowTimer = 0;
     this.runComedyCount = 0;
+    this.runRimAnimals = [];
     this.plating = null;
     this.plateShowcaseMode = false;
     this.platingTimer = 0;
@@ -519,6 +557,16 @@ export class GameEngine {
     ) {
       this.previousScreenBeforeShop = 'TITLE';
     }
+    const bladeIdx = Math.max(
+      0,
+      BLADE_LIST.findIndex((b) => b.id === this.save.equippedBlade),
+    );
+    const boardIdx = Math.max(
+      0,
+      BOARD_LIST.findIndex((b) => b.id === this.save.equippedBoard),
+    );
+    this.shopBladePage = Math.floor(bladeIdx / SHOP_ITEMS_PER_PAGE);
+    this.shopBoardPage = Math.floor(boardIdx / SHOP_ITEMS_PER_PAGE);
     this.screen = 'SHOP';
   }
 
@@ -532,6 +580,26 @@ export class GameEngine {
     this.shopTab = tab;
   }
 
+  public getShopBladePageCount(): number {
+    return Math.max(1, Math.ceil(BLADE_LIST.length / SHOP_ITEMS_PER_PAGE));
+  }
+
+  public getShopBoardPageCount(): number {
+    return Math.max(1, Math.ceil(BOARD_LIST.length / SHOP_ITEMS_PER_PAGE));
+  }
+
+  public setShopBladePage(page: number): number {
+    const maxPage = this.getShopBladePageCount() - 1;
+    this.shopBladePage = Math.max(0, Math.min(maxPage, Math.floor(page)));
+    return this.shopBladePage;
+  }
+
+  public setShopBoardPage(page: number): number {
+    const maxPage = this.getShopBoardPageCount() - 1;
+    this.shopBoardPage = Math.max(0, Math.min(maxPage, Math.floor(page)));
+    return this.shopBoardPage;
+  }
+
   public spawnEntityForTest(entity: Partial<ActiveEntity> & { entityId: EntityId; x: number; y: number }): ActiveEntity {
     const def = getEntityDef(entity.entityId);
     const created: ActiveEntity = {
@@ -541,7 +609,7 @@ export class GameEngine {
       y: entity.y,
       vx: entity.vx ?? 0,
       vy: entity.vy ?? 0,
-      radius: entity.radius ?? def.radius,
+      radius: entity.radius ?? (entity.isMini ? 27 : def.radius),
       rotation: entity.rotation ?? 0,
       spin: entity.spin ?? 0,
       sliced: entity.sliced ?? false,
@@ -553,6 +621,8 @@ export class GameEngine {
       goldenHits: entity.goldenHits ?? 0,
       pulsePhase: entity.pulsePhase ?? 0,
       isSideCannon: entity.isSideCannon ?? false,
+      isMini: entity.isMini ?? false,
+      bouncesLeft: entity.bouncesLeft ?? (entity.entityId === 'cireng' ? 1 : 0),
     };
     this.entities.push(created);
     return created;
@@ -579,6 +649,8 @@ export class GameEngine {
       goldenHits: 0,
       pulsePhase: this.rng() * Math.PI * 2,
       isSideCannon: Boolean(item.isSideCannon),
+      isMini: false,
+      bouncesLeft: item.entityId === 'cireng' ? 1 : 0,
     });
   }
 
@@ -667,7 +739,24 @@ export class GameEngine {
       }
     }
 
-    if (this.mode === 'arcade') {
+    if (this.kuahTimer > 0) {
+      this.kuahTimer = Math.max(0, this.kuahTimer - dt);
+    } else {
+      this.kuahCooldown -= dt;
+      if (this.elapsedSec >= KUAH_MIN_ELAPSED_SEC && this.kuahCooldown <= 0) {
+        const kuahActive =
+          this.entities.some((ent) => ent.entityId === 'batagor_kuah') ||
+          this.pendingSpawns.some((sp) => sp.entityId === 'batagor_kuah');
+        if (!kuahActive) {
+          const kuahItem = createBatagorKuahSpawn(this.rng);
+          this.pendingSpawns.push({ ...kuahItem, timer: kuahItem.delay });
+          this.kuahCooldown = KUAH_COOLDOWN_SEC;
+        }
+      }
+    }
+
+    // In Arcade mode, Mode Kuah Hangat pauses the countdown timer!
+    if (this.mode === 'arcade' && this.kuahTimer <= 0) {
       this.timeRemaining -= dt;
       if (this.timeRemaining <= 0) {
         this.timeRemaining = 0;
@@ -686,11 +775,12 @@ export class GameEngine {
       }
     }
 
-    // Schedule next wave
+    // Schedule next wave (hazard/comedy spawning paused during Frenzy & Kuah Hangat!)
     this.waveCooldown -= dt;
     if (this.waveCooldown <= 0) {
       const isFrenzy = this.frenzyTimer > 0;
-      const wave = generateWave(this.mode, this.elapsedSec, isFrenzy, this.rng);
+      const suppressHazards = isFrenzy || this.kuahTimer > 0;
+      const wave = generateWave(this.mode, this.elapsedSec, isFrenzy, this.rng, suppressHazards);
       for (let i = 0; i < wave.length; i += 1) {
         this.pendingSpawns.push({ ...wave[i], timer: wave[i].delay });
       }
@@ -707,11 +797,15 @@ export class GameEngine {
       }
     }
 
+    // Warm slow-motion while Mode Kuah Hangat is active
+    const entityDt =
+      this.kuahTimer > 0 ? dt * (this.mode === 'arcade' ? 0.72 : 0.68) : dt;
+
     // Advance entities
     let gameEnded = false;
     for (let i = this.entities.length - 1; i >= 0; i -= 1) {
       const e = this.entities[i];
-      e.pulsePhase += dt * 6;
+      e.pulsePhase += entityDt * 6;
       if (e.hitCooldown > 0) {
         e.hitCooldown = Math.max(0, e.hitCooldown - dt);
       }
@@ -725,9 +819,9 @@ export class GameEngine {
         }
         if (e.hoverTimer > 0) {
           e.hoverTimer -= dt;
-          e.x += e.vx * dt;
-          e.y += Math.sin(e.pulsePhase) * 18 * dt;
-          e.rotation += e.spin * 0.45 * dt;
+          e.x += e.vx * entityDt;
+          e.y += Math.sin(e.pulsePhase) * 18 * entityDt;
+          e.rotation += e.spin * 0.45 * entityDt;
           if (e.hoverTimer <= 0) {
             e.hoverTimer = 0;
             e.vy = 40;
@@ -737,29 +831,45 @@ export class GameEngine {
       }
 
       if (e.entityId === 'pesawat_kertas') {
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
+        e.x += e.vx * entityDt;
+        e.y += e.vy * entityDt;
         if (e.vy > -180) {
-          e.vy += GRAVITY * 0.56 * dt;
+          e.vy += GRAVITY * 0.56 * entityDt;
         } else {
-          e.vy += GRAVITY * dt;
+          e.vy += GRAVITY * entityDt;
         }
         e.rotation = Math.atan2(e.vy, e.vx) + 0.35;
       } else if (e.entityId === 'kecoa') {
-        e.x += (e.vx + Math.sin(e.pulsePhase * 3.2) * 145) * dt;
-        e.y += e.vy * dt;
-        e.vy += GRAVITY * dt;
-        e.rotation += (e.spin * 0.5 + Math.sin(e.pulsePhase * 4.0) * 1.4) * dt;
+        e.x += (e.vx + Math.sin(e.pulsePhase * 3.2) * 145) * entityDt;
+        e.y += e.vy * entityDt;
+        e.vy += GRAVITY * entityDt;
+        e.rotation += (e.spin * 0.5 + Math.sin(e.pulsePhase * 4.0) * 1.4) * entityDt;
       } else if (e.entityId === 'cicak') {
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
-        e.vy += GRAVITY * dt;
-        e.rotation += (e.spin + Math.sin(e.pulsePhase * 2.8) * 2.2) * dt;
+        e.x += e.vx * entityDt;
+        e.y += e.vy * entityDt;
+        e.vy += GRAVITY * entityDt;
+        e.rotation += (e.spin + Math.sin(e.pulsePhase * 2.8) * 2.2) * entityDt;
       } else {
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
-        e.vy += GRAVITY * dt;
-        e.rotation += e.spin * dt;
+        e.x += e.vx * entityDt;
+        e.y += e.vy * entityDt;
+        e.vy += GRAVITY * entityDt;
+        e.rotation += e.spin * entityDt;
+      }
+
+      // Cireng chewy elastic rebound off side margins (once per arc!)
+      if (
+        e.entityId === 'cireng' &&
+        (e.bouncesLeft ?? 0) > 0 &&
+        e.enteredPlay &&
+        e.y < LOGICAL_HEIGHT - 80
+      ) {
+        if ((e.x <= PLAY_MIN_X && e.vx < 0) || (e.x >= PLAY_MAX_X && e.vx > 0)) {
+          e.x = e.x <= PLAY_MIN_X ? PLAY_MIN_X : PLAY_MAX_X;
+          e.vx = -e.vx * 0.92;
+          e.vy = Math.min(e.vy, -260);
+          e.spin = -e.spin * 1.15;
+          e.bouncesLeft = 0;
+        }
       }
 
       if (
@@ -783,6 +893,7 @@ export class GameEngine {
           this.mode === 'classic' &&
           !e.sliced &&
           !e.missed &&
+          !e.isMini &&
           e.enteredPlay &&
           fellOut &&
           isCoreSnack(e.entityId)
@@ -815,6 +926,8 @@ export class GameEngine {
     const sliceAngle = Math.atan2(y2 - y1, x2 - x1);
     let hits = 0;
     let pendingFrenzyHit: { x: number; y: number } | null = null;
+    let pendingKuahHit: { x: number; y: number } | null = null;
+    const pendingMiniCimols: Array<{ x: number; y: number }> = [];
 
     for (let i = this.entities.length - 1; i >= 0; i -= 1) {
       const e = this.entities[i];
@@ -848,6 +961,28 @@ export class GameEngine {
           x: e.x,
           y: e.y,
           penalty: 5,
+        });
+        hits += 1;
+        continue;
+      }
+
+      if (e.entityId === 'pare_pahit') {
+        if (this.invulnTimer > 0) continue;
+        e.sliced = true;
+        this.score = Math.max(0, this.score - PARE_PENALTY_PTS);
+        this.comboCount = 0;
+        this.comboWindowTimer = 0;
+        const timePenalty =
+          this.mode === 'arcade' ? PARE_ARCADE_TIME_PENALTY_SEC : 0;
+        if (timePenalty > 0) {
+          this.timeRemaining = Math.max(0, this.timeRemaining - timePenalty);
+        }
+        this.events.push({
+          type: 'pare_hit',
+          x: e.x,
+          y: e.y,
+          penalty: PARE_PENALTY_PTS,
+          timePenalty,
         });
         hits += 1;
         continue;
@@ -925,7 +1060,7 @@ export class GameEngine {
         continue;
       }
 
-      // Single-slice snack or Jeruk Limau
+      // Single-slice snack, Jeruk Limau, or Batagor Kuah
       e.sliced = true;
       this.registerComboHit(e.x, e.y);
       this.events.push({
@@ -942,6 +1077,10 @@ export class GameEngine {
 
       if (e.entityId === 'jeruk_limau') {
         pendingFrenzyHit = { x: e.x, y: e.y };
+      } else if (e.entityId === 'batagor_kuah') {
+        pendingKuahHit = { x: e.x, y: e.y };
+      } else if (e.entityId === 'cimol_meletus' && !e.isMini) {
+        pendingMiniCimols.push({ x: e.x, y: e.y });
       }
 
       hits += 1;
@@ -958,11 +1097,81 @@ export class GameEngine {
       });
     }
 
-    // Remove non-golden sliced entities immediately
+    if (pendingKuahHit) {
+      this.kuahTimer = KUAH_DURATION_SEC;
+      this.kuahCooldown = KUAH_COOLDOWN_SEC;
+      this.clearHazards();
+      let healedLife = false;
+      let bonusPoints = 0;
+      let bonusCoins = 0;
+      let pausedTimer = false;
+      if (this.mode === 'classic') {
+        if (this.lives < CLASSIC_START_LIVES) {
+          this.lives += 1;
+          healedLife = true;
+        } else {
+          bonusPoints = KUAH_CLASSIC_BONUS_PTS;
+          bonusCoins = KUAH_CLASSIC_BONUS_COINS;
+          this.score += bonusPoints;
+          this.runBonusCoins += bonusCoins;
+        }
+      } else {
+        pausedTimer = true;
+      }
+      this.events.push({
+        type: 'kuah_start',
+        x: pendingKuahHit.x,
+        y: pendingKuahHit.y,
+        duration: KUAH_DURATION_SEC,
+        healedLife,
+        bonusPoints,
+        bonusCoins,
+        pausedTimer,
+      });
+    }
+
+    // Remove non-golden sliced entities before spawning mini-cimol splits
     for (let i = this.entities.length - 1; i >= 0; i -= 1) {
       if (this.entities[i].sliced) {
         this.entities.splice(i, 1);
       }
+    }
+
+    // Spawn 2 playful mini cimols per Cimol Meletus AFTER swipe check so same swipe never insta-slices them
+    for (let m = 0; m < pendingMiniCimols.length; m += 1) {
+      const origin = pendingMiniCimols[m];
+      for (const dir of [-1, 1] as const) {
+        const mx = Math.max(PLAY_MIN_X, Math.min(PLAY_MAX_X, origin.x + dir * 24));
+        const my = Math.max(150, Math.min(LOGICAL_HEIGHT - 160, origin.y - 10));
+        this.entities.push({
+          uid: this.nextUid++,
+          entityId: 'cimol_meletus',
+          x: mx,
+          y: my,
+          vx: dir * (135 + this.rng() * 55),
+          vy: -430 - this.rng() * 90,
+          radius: 27,
+          rotation: this.rng() * Math.PI * 2,
+          spin: dir * (4.5 + this.rng() * 2.5),
+          sliced: false,
+          missed: false,
+          enteredPlay: true,
+          hitCooldown: 0,
+          hoverTimer: 0,
+          hasHovered: false,
+          goldenHits: 0,
+          pulsePhase: this.rng() * Math.PI * 2,
+          isSideCannon: false,
+          isMini: true,
+          bouncesLeft: 0,
+        });
+      }
+      this.events.push({
+        type: 'cimol_pop',
+        x: origin.x,
+        y: origin.y,
+        count: 2,
+      });
     }
 
     return hits;
@@ -1103,6 +1312,7 @@ export class GameEngine {
     this.comboCount = 0;
     this.comboWindowTimer = 0;
     this.frenzyTimer = 0;
+    this.kuahTimer = 0;
 
     const prevBest = this.getBestForMode(this.mode);
     if (this.score > prevBest) {
@@ -1243,6 +1453,34 @@ export class GameEngine {
     }
   }
 
+  public startV140DemoWave(): void {
+    this.startRun('arcade', { skipIntro: true });
+    this.score = 40;
+    this.entities = [];
+    this.pendingSpawns = [];
+    this.waveCooldown = 3.6;
+    const demoItems: Array<{ id: EntityId; x: number; y: number; vx: number; vy: number }> = [
+      { id: 'cireng', x: 82, y: 455, vx: 22, vy: -260 },
+      { id: 'gehu_jeletot', x: 162, y: 365, vx: 12, vy: -270 },
+      { id: 'odading', x: 245, y: 485, vx: 4, vy: -265 },
+      { id: 'bala_bala', x: 330, y: 355, vx: -8, vy: -260 },
+      { id: 'cimol_meletus', x: 412, y: 445, vx: -18, vy: -270 },
+      { id: 'batagor_kuah', x: 270, y: 275, vx: 0, vy: -225 },
+      { id: 'pare_pahit', x: 458, y: 325, vx: -26, vy: -245 },
+    ];
+    for (let i = 0; i < demoItems.length; i += 1) {
+      const it = demoItems[i];
+      this.spawnEntityForTest({
+        entityId: it.id,
+        x: it.x,
+        y: it.y,
+        vx: it.vx,
+        vy: it.vy,
+        spin: i % 2 === 0 ? 1.1 : -1.1,
+      });
+    }
+  }
+
   private completePlatingOutro(): void {
     this.platingTimer = this.platingDuration;
     this.plateShowcaseMode = false;
@@ -1264,6 +1502,7 @@ export class GameEngine {
     const endedByBomb = reason === 'bomb';
     const hasLime = this.runSlicedItems.includes('jeruk_limau');
     const hasGolden = this.runSlicedItems.includes('batagor_emas');
+    const hasKuah = this.runSlicedItems.includes('batagor_kuah');
     const seed = ((this.score * 31 + totalSliced * 17 + Math.floor(this.elapsedSec * 13)) % 997) + 1;
 
     if (totalSliced <= 0 && this.runRimAnimals.length === 0) {
@@ -1275,6 +1514,7 @@ export class GameEngine {
         comedyCount: 0,
         hasLime: false,
         hasGolden: false,
+        hasKuah: false,
         endedByBomb,
         seed,
         peakY: 0,
@@ -1297,6 +1537,7 @@ export class GameEngine {
         comedyCount,
         hasLime: false,
         hasGolden: false,
+        hasKuah: false,
         endedByBomb,
         seed,
         peakY: 0,
@@ -1561,6 +1802,7 @@ export class GameEngine {
       comedyCount,
       hasLime,
       hasGolden,
+      hasKuah,
       endedByBomb,
       seed,
       peakY,

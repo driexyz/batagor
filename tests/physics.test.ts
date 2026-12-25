@@ -223,6 +223,28 @@ describe('generateWave', () => {
     }
     expect(comedyCount).toBeGreaterThan(10);
   });
+
+  it('suppresses hazards & comedy when suppressHazards is true and spawns pare_pahit with safe separation', () => {
+    let pareCount = 0;
+    for (let seed = 1; seed <= 800; seed += 1) {
+      const calm = generateWave('classic', 30, false, createMulberry32(seed * 31), true);
+      expect(calm.every((w) => !getEntityDef(w.entityId).isHazard)).toBe(true);
+      expect(calm.every((w) => !getEntityDef(w.entityId).isComedy)).toBe(true);
+
+      const wave = generateWave('arcade', 40, false, createMulberry32(seed * 53));
+      for (let i = 0; i < wave.length; i += 1) {
+        if (wave[i].entityId === 'pare_pahit') {
+          pareCount += 1;
+          for (let j = 0; j < i; j += 1) {
+            expect(Math.abs(wave[i].startX - wave[j].startX)).toBeGreaterThanOrEqual(
+              MIN_HAZARD_SEPARATION - 1e-6,
+            );
+          }
+        }
+      }
+    }
+    expect(pareCount).toBeGreaterThan(10);
+  });
 });
 
 describe('generateFrenzySideBurst', () => {

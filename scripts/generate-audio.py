@@ -1437,6 +1437,160 @@ def gen_comedy_paper() -> List[float]:
     return buf
 
 
+def gen_kuah_splash() -> List[float]:
+    """Warm savory broth splash (soft bubble bursts) + cozy Sundanese chime (D5-G5-A5-D6)."""
+    rng = random.Random(1401)
+    dur = 0.56
+    n = int(SR * dur)
+    buf = [0.0] * n
+    svf_splash = SVF(1650.0, 1.3)
+    # Soft rising broth bubbles
+    bubbles = [
+        (0.015, 290.0, 620.0, 0.055, 0.34),
+        (0.055, 380.0, 790.0, 0.050, 0.30),
+        (0.110, 440.0, 910.0, 0.048, 0.24),
+        (0.175, 520.0, 1080.0, 0.045, 0.18),
+    ]
+    for i in range(n):
+        t = i / SR
+        fc = 1400.0 + 950.0 * math.exp(-t / 0.14)
+        svf_splash.set_params(fc, 1.1)
+        _, bp, _ = svf_splash.process(rng.uniform(-1.0, 1.0))
+        splash = bp * math.exp(-t / 0.13) * 0.55
+        bub = 0.0
+        for start, f0, f1, span, amp in bubbles:
+            lt = t - start
+            if 0.0 <= lt < span:
+                u = lt / span
+                freq = f0 + (f1 - f0) * (u * u)
+                env = math.sin(u * math.pi)
+                bub += math.sin(TWO_PI * freq * lt) * env * amp
+        buf[i] = splash + bub
+    # Cozy pentatonic angklung/chime shimmer on D5-G5-A5-D6
+    for idx, (note, onset, gain) in enumerate([
+        ("D5", 0.05, 0.36),
+        ("G5", 0.13, 0.34),
+        ("A5", 0.21, 0.32),
+        ("D6", 0.30, 0.38),
+    ]):
+        tone = synth_angklung(NOTES[note], 0.24, random.Random(1410 + idx), shake_rate=16.0, vel=1.0, single_tap=True)
+        mix_into(buf, tone, start_s=onset, gain=gain)
+    add_bamboo_room(buf, wet=0.22)
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.45)
+    apply_edge_fade(buf, fade_in_ms=2.0, fade_out_ms=28.0)
+    normalize_peak(buf, -1.6)
+    return buf
+
+
+def gen_cimol_pop() -> List[float]:
+    """Snappy playful double PLETOK-POP! tapioca burst for Cimol Meletus."""
+    rng = random.Random(1402)
+    dur = 0.30
+    n = int(SR * dur)
+    buf = [0.0] * n
+    svf = SVF(2600.0, 2.0)
+    pops = [
+        (0.005, 420.0, 1280.0, 0.055, 0.85),
+        (0.095, 560.0, 1520.0, 0.062, 0.95),
+        (0.180, 740.0, 1780.0, 0.048, 0.55),
+    ]
+    for i in range(n):
+        t = i / SR
+        val = 0.0
+        for start, f0, f1, span, amp in pops:
+            lt = t - start
+            if 0.0 <= lt < span:
+                u = lt / span
+                # Sharp upward chirp -> crisp hollow pop!
+                freq = f0 + (f1 - f0) * (1.0 - math.exp(-u * 5.2))
+                env = math.exp(-u * 4.5) * min(1.0, lt / 0.0025)
+                val += math.sin(TWO_PI * freq * lt) * env * amp
+                _, bp, _ = svf.process(rng.uniform(-1.0, 1.0))
+                val += bp * math.exp(-lt / 0.009) * 0.42 * amp
+        buf[i] = val
+    add_bamboo_room(buf, wet=0.14)
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.55)
+    apply_edge_fade(buf, fade_in_ms=1.0, fade_out_ms=18.0)
+    normalize_peak(buf, -1.6)
+    return buf
+
+
+def gen_pare_bitter() -> List[float]:
+    """Comical sour/bitter descending 'wah-waah' reed squelch for Pare Pahit."""
+    rng = random.Random(1403)
+    dur = 0.42
+    n = int(SR * dur)
+    buf = [0.0] * n
+    svf = SVF(980.0, 3.2)
+    ph = 0.0
+    for i in range(n):
+        t = i / SR
+        u = t / dur
+        # Two-step playful sour bend down
+        if u < 0.46:
+            v = u / 0.46
+            freq = 365.0 - 45.0 * v + math.sin(TWO_PI * 12.0 * t) * 8.0
+            env = min(1.0, t / 0.015) * (0.95 - 0.15 * v)
+        else:
+            v = (u - 0.46) / 0.54
+            freq = 310.0 - 118.0 * (v ** 0.9) + math.sin(TWO_PI * 9.5 * t) * 6.0
+            env = (1.0 - v * 0.72)
+        ph += TWO_PI * freq / SR
+        # Nasal reed timbre via muted saw + triangle
+        raw = 0.52 * saw(ph) + 0.34 * tri(ph) + 0.14 * rng.uniform(-0.18, 0.18)
+        svf.set_params(680.0 + 420.0 * (1.0 - u), 3.0)
+        lp, bp, _ = svf.process(raw)
+        buf[i] = (lp * 0.55 + bp * 0.55) * env
+    add_bamboo_room(buf, wet=0.14)
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.55)
+    apply_edge_fade(buf, fade_in_ms=2.0, fade_out_ms=26.0)
+    normalize_peak(buf, -1.7)
+    return buf
+
+
+def gen_gunting_snip() -> List[float]:
+    """Crisp metallic twin-blade scissor CEKRIK! snip for Gunting Gerobak."""
+    rng = random.Random(1404)
+    dur = 0.20
+    n = int(SR * dur)
+    buf = [0.0] * n
+    svf_hi = SVF(5400.0, 1.8)
+    svf_mid = SVF(2950.0, 2.2)
+    partials = [
+        (2480.0, 0.30, 0.055),
+        (3860.0, 0.26, 0.045),
+        (5420.0, 0.22, 0.032),
+        (7180.0, 0.14, 0.022),
+    ]
+    phases = [0.0] * len(partials)
+    for i in range(n):
+        t = i / SR
+        # Brief rising blade-slide scrape followed by crisp metallic snap at 0.055s
+        scrape = 0.0
+        if t < 0.068:
+            svf_hi.set_params(3400.0 + 4200.0 * (t / 0.068), 2.1)
+            _, bp_s, hp_s = svf_hi.process(rng.uniform(-1.0, 1.0))
+            scrape = (bp_s * 0.55 + hp_s * 0.45) * (t / 0.068) * 0.55
+        snap = 0.0
+        if t >= 0.052:
+            lt = t - 0.052
+            for idx, (freq, amp, dec) in enumerate(partials):
+                phases[idx] += TWO_PI * freq / SR
+                snap += math.sin(phases[idx]) * math.exp(-lt / dec) * amp
+            _, bp_m, _ = svf_mid.process(rng.uniform(-1.0, 1.0))
+            snap += bp_m * math.exp(-lt / 0.009) * 0.65
+        buf[i] = scrape + snap
+    add_bamboo_room(buf, wet=0.10)
+    dc_block(buf, 0.995)
+    soft_clip(buf, drive=1.45)
+    apply_edge_fade(buf, fade_in_ms=1.0, fade_out_ms=16.0)
+    normalize_peak(buf, -1.8)
+    return buf
+
+
 GENERATORS: List[Tuple[str, Callable[[], List[float]]]] = [
     ("swipe_1.mp3", gen_swipe_1),
     ("swipe_2.mp3", gen_swipe_2),
@@ -1457,6 +1611,10 @@ GENERATORS: List[Tuple[str, Callable[[], List[float]]]] = [
     ("comedy_splat.mp3", gen_comedy_splat),
     ("comedy_clang.mp3", gen_comedy_clang),
     ("comedy_paper.mp3", gen_comedy_paper),
+    ("kuah_splash.mp3", gen_kuah_splash),
+    ("cimol_pop.mp3", gen_cimol_pop),
+    ("pare_bitter.mp3", gen_pare_bitter),
+    ("gunting_snip.mp3", gen_gunting_snip),
     ("bgm_gerobak.mp3", gen_bgm_gerobak),
 ]
 

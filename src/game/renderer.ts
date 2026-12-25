@@ -35,7 +35,9 @@ import {
   ARCADE_DURATION_SEC,
   CLASSIC_START_LIVES,
   FRENZY_DURATION_SEC,
+  KUAH_DURATION_SEC,
   REVIVE_WINDOW_SEC,
+  SHOP_ITEMS_PER_PAGE,
   STAGE_INTRO_EXPRESS_SEC,
   STAGE_INTRO_FULL_SEC,
   type GameEngine,
@@ -250,6 +252,11 @@ export class GameRenderer {
     // Golden Bumbu Frenzy rim pulse
     if (engine.frenzyTimer > 0 && engine.screen === 'PLAYING') {
       this.drawFrenzyAura(ctx, engine.frenzyTimer, t);
+    }
+
+    // Warm Mode Kuah Hangat broth/scallion rim pulse
+    if (engine.kuahTimer > 0 && engine.screen === 'PLAYING') {
+      this.drawKuahAura(ctx, engine.kuahTimer, t);
     }
 
     // Screen flash overlay (bomb / frenzy / golden)
@@ -626,6 +633,31 @@ export class GameRenderer {
         ctx.arc(e.x, e.y, r * 0.65, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+      } else if (e.entityId === 'batagor_kuah') {
+        const pulse = 1 + Math.sin(t * 6.5 + e.pulsePhase) * 0.1;
+        const r = e.radius * 1.50 * pulse;
+        ctx.save();
+        ctx.fillStyle = '#FCD34D';
+        ctx.globalAlpha = 0.22;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#86EFAC';
+        ctx.globalAlpha = 0.26;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, r * 0.66, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (e.entityId === 'pare_pahit') {
+        const pulse = 1 + Math.sin(t * 8 + e.pulsePhase) * 0.08;
+        const r = e.radius * 1.32 * pulse;
+        ctx.save();
+        ctx.fillStyle = '#84CC16';
+        ctx.globalAlpha = 0.18;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       // Draw actual entity sprite or kawaii vector fallback
@@ -635,6 +667,8 @@ export class GameRenderer {
         drawRadius = e.radius * (1 + Math.sin(t * 40 + e.pulsePhase) * 0.05);
       } else if (e.entityId === 'cicak') {
         drawRot = e.rotation + Math.sin(t * 18 + e.pulsePhase) * 0.14;
+      } else if (e.isMini) {
+        drawRadius = e.radius * (1 + Math.sin(t * 22 + e.pulsePhase) * 0.06);
       }
       this.drawEntitySprite(ctx, e.entityId, e.x, e.y, drawRadius, drawRot, assets, t);
 
@@ -946,6 +980,91 @@ export class GameRenderer {
       ctx.stroke();
       ctx.restore();
       return;
+    } else if (entityId === 'cireng') {
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.92, r * 0.68, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = def.fallbackAccent;
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.25, r * 0.62, r * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (entityId === 'gehu_jeletot') {
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 4;
+      roundedRectPath(ctx, -r * 0.78, -r * 0.62, r * 1.56, r * 1.24, r * 0.22);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = def.fallbackAccent;
+      ctx.beginPath();
+      ctx.ellipse(r * 0.2, -r * 0.68, r * 0.34, r * 0.16, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (entityId === 'odading') {
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.92, r * 0.68, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = def.fallbackAccent;
+      for (const sx of [-12, 0, 12]) {
+        ctx.beginPath();
+        ctx.ellipse(sx, -r * 0.35, 3, 2, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (entityId === 'bala_bala') {
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 4;
+      drawStarPath(ctx, 0, 0, 9, r * 0.95, r * 0.78);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = def.fallbackAccent;
+      ctx.beginPath();
+      ctx.arc(-10, -8, 5, 0, Math.PI * 2);
+      ctx.arc(14, 10, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (entityId === 'cimol_meletus') {
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.5;
+      for (const [ox, oy] of [[-r * 0.36, r * 0.22], [r * 0.36, r * 0.22], [0, -r * 0.34]]) {
+        ctx.beginPath();
+        ctx.arc(ox, oy, r * 0.44, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    } else if (entityId === 'batagor_kuah') {
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = '#1E3A8A';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, r * 0.05, r * 0.86, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = def.fallbackAccent;
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.05, r * 0.82, r * 0.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (entityId === 'pare_pahit') {
+      ctx.fillStyle = def.fallbackFill;
+      ctx.strokeStyle = '#1A2E05';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.56, r * 0.92, 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
     }
 
     // Kawaii face (eyes + rosy cheeks / angry brows / dizzy X eyes)
@@ -1205,6 +1324,117 @@ export class GameRenderer {
     const maxHalfW = Math.max(10, blade.trailWidth * 0.88);
     let maxLifeRatio = 0;
 
+    if (blade.trailStyle === 'scissor') {
+      for (let i = 0; i < n; i += 1) {
+        const p = points[i];
+        const prev = points[i > 0 ? i - 1 : 0];
+        const next = points[i < n - 1 ? i + 1 : n - 1];
+        const dx = next.x - prev.x;
+        const dy = next.y - prev.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+
+        const u = i / (n - 1);
+        // Converge cleanly at tail (0) and tip (1) like twin steel shears closing to a snip!
+        const env = Math.pow(u, 0.8) * Math.pow(1 - u * 0.45, 0.68);
+        const closeFactor = Math.sin(u * Math.PI);
+        const lifeRatio = Math.max(0, 1 - p.age / Math.max(0.01, p.maxAge));
+        if (lifeRatio > maxLifeRatio) maxLifeRatio = lifeRatio;
+
+        const gap = Math.max(1.2, 6.8 * closeFactor * lifeRatio);
+        const bladeW = Math.max(1.8, 7.6 * env * lifeRatio);
+        const innerW = bladeW * 0.42;
+
+        // Left blade outer/inner bounds
+        this.trailOuterLX[i] = p.x + nx * (gap + bladeW);
+        this.trailOuterLY[i] = p.y + ny * (gap + bladeW);
+        this.trailEdgeLX[i] = p.x + nx * gap;
+        this.trailEdgeLY[i] = p.y + ny * gap;
+        this.trailInnerLX[i] = p.x + nx * (gap + innerW);
+        this.trailInnerLY[i] = p.y + ny * (gap + innerW);
+
+        // Right blade outer/inner bounds
+        this.trailOuterRX[i] = p.x - nx * (gap + bladeW);
+        this.trailOuterRY[i] = p.y - ny * (gap + bladeW);
+        this.trailEdgeRX[i] = p.x - nx * gap;
+        this.trailEdgeRY[i] = p.y - ny * gap;
+        this.trailInnerRX[i] = p.x - nx * (gap + innerW);
+        this.trailInnerRY[i] = p.y - ny * (gap + innerW);
+      }
+
+      const traceBand = (
+        ax: Float32Array,
+        ay: Float32Array,
+        bx: Float32Array,
+        by: Float32Array,
+      ) => {
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < n; i += 1) {
+          ctx.lineTo(ax[i], ay[i]);
+        }
+        ctx.lineTo(points[n - 1].x, points[n - 1].y);
+        for (let i = n - 2; i >= 1; i -= 1) {
+          ctx.lineTo(bx[i], by[i]);
+        }
+        ctx.closePath();
+      };
+
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      // Dark-steel outer bevel edges for twin blades
+      ctx.globalAlpha = Math.min(0.65, maxLifeRatio * 0.62);
+      ctx.fillStyle = '#475569';
+      traceBand(this.trailOuterLX, this.trailOuterLY, this.trailEdgeLX, this.trailEdgeLY);
+      ctx.fill();
+      traceBand(this.trailEdgeRX, this.trailEdgeRY, this.trailOuterRX, this.trailOuterRY);
+      ctx.fill();
+
+      // Brushed silver metallic ribbons
+      ctx.globalAlpha = Math.min(0.92, maxLifeRatio * 0.90);
+      ctx.fillStyle = blade.glowColor;
+      traceBand(this.trailOuterLX, this.trailOuterLY, this.trailInnerLX, this.trailInnerLY);
+      ctx.fill();
+      traceBand(this.trailInnerRX, this.trailInnerRY, this.trailOuterRX, this.trailOuterRY);
+      ctx.fill();
+
+      // Crisp razor-white cutting edge highlights
+      ctx.globalAlpha = Math.min(1, maxLifeRatio * 0.98);
+      ctx.fillStyle = blade.coreColor;
+      traceBand(this.trailInnerLX, this.trailInnerLY, this.trailEdgeLX, this.trailEdgeLY);
+      ctx.fill();
+      traceBand(this.trailEdgeRX, this.trailEdgeRY, this.trailInnerRX, this.trailInnerRY);
+      ctx.fill();
+
+      // Metallic X-snip glint + golden crust spark at the scissor tip
+      const tip = points[n - 1];
+      const prevTip = points[n - 2];
+      const tipAngle = Math.atan2(tip.y - prevTip.y, tip.x - prevTip.x);
+      const tipAlpha = Math.max(0, 1 - tip.age / Math.max(0.01, tip.maxAge));
+      if (tipAlpha > 0.12) {
+        ctx.translate(tip.x, tip.y);
+        ctx.rotate(tipAngle);
+        ctx.globalAlpha = tipAlpha;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3 * tipAlpha;
+        const arm = 15 * tipAlpha;
+        ctx.beginPath();
+        ctx.moveTo(-arm * 0.9, -arm * 0.45);
+        ctx.lineTo(arm * 0.9, arm * 0.45);
+        ctx.moveTo(-arm * 0.9, arm * 0.45);
+        ctx.lineTo(arm * 0.9, -arm * 0.45);
+        ctx.stroke();
+        ctx.fillStyle = blade.sparkColor;
+        drawStarPath(ctx, 0, 0, 4, 9 * tipAlpha, 3 * tipAlpha);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
     for (let i = 0; i < n; i += 1) {
       const p = points[i];
       const prev = points[i > 0 ? i - 1 : 0];
@@ -1384,6 +1614,23 @@ export class GameRenderer {
     ctx.strokeStyle = borderGrad;
     ctx.lineWidth = 16;
     ctx.strokeRect(8, 8, LOGICAL_WIDTH - 16, LOGICAL_HEIGHT - 16);
+    ctx.restore();
+  }
+
+  private drawKuahAura(ctx: CanvasRenderingContext2D, kuahTimer: number, t: number): void {
+    const pulse = 0.58 + Math.sin(t * 7.5) * 0.22;
+    const strength = Math.min(1, kuahTimer / 0.7) * pulse;
+    ctx.save();
+    ctx.strokeStyle = `rgba(252, 211, 77, ${0.62 * strength})`;
+    ctx.lineWidth = 16;
+    ctx.strokeRect(8, 8, LOGICAL_WIDTH - 16, LOGICAL_HEIGHT - 16);
+    ctx.strokeStyle = `rgba(74, 222, 128, ${0.52 * strength})`;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(18, 18, LOGICAL_WIDTH - 36, LOGICAL_HEIGHT - 36);
+    // Gentle warm rising edge haze at bottom & top
+    ctx.fillStyle = `rgba(254, 243, 199, ${0.14 * strength})`;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, 26);
+    ctx.fillRect(0, LOGICAL_HEIGHT - 30, LOGICAL_WIDTH, 30);
     ctx.restore();
   }
 
@@ -1831,9 +2078,10 @@ export class GameRenderer {
       const pillW = 114;
       const pillX = statusCenterX - pillW * 0.5;
       const sec = Math.max(0, Math.ceil(engine.timeRemaining));
-      const urgent = sec <= 10;
+      const frozen = engine.kuahTimer > 0;
+      const urgent = !frozen && sec <= 10;
       const urgentScale = urgent ? 1 + Math.sin(t * 12) * 0.05 : 1;
-      const borderCol = urgent ? '#FF4D5A' : '#FFD43B';
+      const borderCol = frozen ? '#38BDF8' : urgent ? '#FF4D5A' : '#FFD43B';
 
       ctx.save();
       ctx.translate(pillX + pillW * 0.5, statusY + 22);
@@ -1842,7 +2090,7 @@ export class GameRenderer {
 
       drawRoundedRect(ctx, pillX, statusY, pillW, 44, 22, 'rgba(34, 16, 8, 0.86)', borderCol, 2.5);
       const frac = Math.max(0, Math.min(1, engine.timeRemaining / ARCADE_DURATION_SEC));
-      ctx.strokeStyle = urgent ? '#FF6B6B' : '#4EE39F';
+      ctx.strokeStyle = frozen ? '#FCD34D' : urgent ? '#FF6B6B' : '#4EE39F';
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.arc(pillX + 24, statusY + 22, 13, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * frac);
@@ -1852,18 +2100,31 @@ export class GameRenderer {
         ctx,
         `${sec}s`,
         pillX + 70,
-        statusY + 23,
-        `900 22px ${FONT_FAMILY}`,
-        urgent ? '#FF8787' : '#FFF4B8',
+        statusY + (frozen ? 18 : 23),
+        `900 ${frozen ? 19 : 22}px ${FONT_FAMILY}`,
+        frozen ? '#BAE6FD' : urgent ? '#FF8787' : '#FFF4B8',
         '#240E04',
         4,
       );
+      if (frozen) {
+        drawOutlinedText(
+          ctx,
+          s.kuahTimerFrozen,
+          pillX + 70,
+          statusY + 34,
+          `900 10px ${FONT_FAMILY}`,
+          '#FCD34D',
+          '#1E0B02',
+          2.5,
+        );
+      }
       ctx.restore();
     }
 
     // Active Bumbu Frenzy meter bar
+    const baseBarY = Math.max(topY + 62, statusY + 52);
     if (engine.frenzyTimer > 0) {
-      const barY = Math.max(topY + 62, statusY + 52);
+      const barY = baseBarY;
       const barW = 468;
       const barX = (LOGICAL_WIDTH - barW) * 0.5;
       const barH = 26;
@@ -1885,6 +2146,34 @@ export class GameRenderer {
         `900 13px ${FONT_FAMILY}`,
         '#FFFFFF',
         '#3D1D00',
+        3.5,
+      );
+    }
+
+    // Active Mode Kuah Hangat countdown bar (stacks cleanly beneath Frenzy bar when both active)
+    if (engine.kuahTimer > 0) {
+      const barY = engine.frenzyTimer > 0 ? baseBarY + 32 : baseBarY;
+      const barW = 468;
+      const barX = (LOGICAL_WIDTH - barW) * 0.5;
+      const barH = 26;
+      const frac = Math.max(0, Math.min(1, engine.kuahTimer / KUAH_DURATION_SEC));
+
+      drawRoundedRect(ctx, barX, barY, barW, barH, 13, 'rgba(26, 20, 8, 0.86)', '#4ADE80', 2.5);
+      if (frac > 0.02) {
+        const kg = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+        kg.addColorStop(0, '#F59E0B');
+        kg.addColorStop(0.55, '#FDE047');
+        kg.addColorStop(1, '#4ADE80');
+        drawRoundedRect(ctx, barX + 3, barY + 3, Math.max(18, (barW - 6) * frac), barH - 6, 10, kg);
+      }
+      drawOutlinedText(
+        ctx,
+        `${s.kuahBarLabel}  (${engine.kuahTimer.toFixed(1)}s)`,
+        LOGICAL_WIDTH * 0.5,
+        barY + barH * 0.52,
+        `900 13px ${FONT_FAMILY}`,
+        '#FFFFFF',
+        '#2C1404',
         3.5,
       );
     }
@@ -2201,6 +2490,17 @@ export class GameRenderer {
           ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
         }
         ctx.restore();
+
+        // Layer 2: Faster-moving themed foreground parallax silhouettes for deeper camera dive
+        this.drawStageIntroParallaxForeground(
+          ctx,
+          boardId,
+          kbFrac,
+          kbPanX,
+          diveEase,
+          postcardAlpha,
+          t,
+        );
 
         // Warm cinematic top/bottom vignette over postcard
         ctx.save();
@@ -2535,6 +2835,189 @@ export class GameRenderer {
     }
   }
 
+  private drawStageIntroParallaxForeground(
+    ctx: CanvasRenderingContext2D,
+    boardId: BoardId,
+    kbFrac: number,
+    kbPanX: number,
+    diveEase: number,
+    postcardAlpha: number,
+    t: number,
+  ): void {
+    const fgPanX = kbPanX * 1.55 + Math.sin(t * 1.4) * 5;
+    const fgPanY = -diveEase * 440;
+    const fgScale = 1.06 + kbFrac * 0.14 + diveEase * 0.22;
+
+    ctx.save();
+    ctx.globalAlpha = postcardAlpha * 0.92;
+    ctx.translate(LOGICAL_WIDTH * 0.5 + fgPanX, LOGICAL_HEIGHT * 0.5 + fgPanY);
+    ctx.scale(fgScale, fgScale);
+    ctx.translate(-LOGICAL_WIDTH * 0.5, -LOGICAL_HEIGHT * 0.5);
+
+    if (boardId === 'sudirman_cibadak' || boardId === 'braga_night') {
+      // Dark silhouette overhead festoon cable + 4 glowing crimson-gold lanterns with gentle sway
+      ctx.strokeStyle = 'rgba(24, 10, 8, 0.85)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-20, 96);
+      ctx.quadraticCurveTo(LOGICAL_WIDTH * 0.5, 196, LOGICAL_WIDTH + 20, 88);
+      ctx.stroke();
+      const lanterns = [
+        { x: 58, y: 126, r: 24, col: '#EF4444' },
+        { x: 162, y: 160, r: 20, col: '#F59E0B' },
+        { x: 378, y: 158, r: 20, col: '#F59E0B' },
+        { x: 482, y: 120, r: 25, col: '#DC2626' },
+      ];
+      for (let i = 0; i < lanterns.length; i += 1) {
+        const l = lanterns[i];
+        const sway = Math.sin(t * 1.9 + i * 1.2) * 0.08;
+        ctx.save();
+        ctx.translate(l.x, l.y - l.r);
+        ctx.rotate(sway);
+        ctx.fillStyle = l.col;
+        ctx.globalAlpha = postcardAlpha * 0.22;
+        ctx.beginPath();
+        ctx.arc(0, l.r, l.r * 1.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = postcardAlpha * 0.92;
+        ctx.fillStyle = l.col;
+        ctx.strokeStyle = '#3B0F0A';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(0, l.r, l.r * 0.86, l.r * 1.02, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FCD34D';
+        ctx.fillRect(-l.r * 0.36, -2, l.r * 0.72, 6);
+        ctx.fillRect(-l.r * 0.32, l.r * 1.92, l.r * 0.64, 5);
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(0, l.r * 1.98);
+        ctx.lineTo(0, l.r * 2.55);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (boardId === 'pasupati') {
+      // Sweeping dark-navy diagonal cable-stay beams & glowing cyan-gold light flares
+      ctx.strokeStyle = 'rgba(12, 24, 44, 0.86)';
+      ctx.lineWidth = 7;
+      for (let i = 0; i < 4; i += 1) {
+        const yOff = i * 44;
+        ctx.beginPath();
+        ctx.moveTo(-25, 22 + yOff);
+        ctx.lineTo(195 - i * 16, 200 + yOff * 0.28);
+        ctx.moveTo(LOGICAL_WIDTH + 25, 22 + yOff);
+        ctx.lineTo(LOGICAL_WIDTH - 195 + i * 16, 200 + yOff * 0.28);
+        ctx.stroke();
+        ctx.save();
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.58)' : 'rgba(252, 211, 77, 0.52)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.restore();
+      }
+      // Bottom silhouette handrail flares
+      ctx.fillStyle = 'rgba(8, 16, 30, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(-20, LOGICAL_HEIGHT);
+      ctx.lineTo(-20, LOGICAL_HEIGHT - 130);
+      ctx.quadraticCurveTo(130, LOGICAL_HEIGHT - 70, 210, LOGICAL_HEIGHT);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(LOGICAL_WIDTH + 20, LOGICAL_HEIGHT);
+      ctx.lineTo(LOGICAL_WIDTH + 20, LOGICAL_HEIGHT - 130);
+      ctx.quadraticCurveTo(LOGICAL_WIDTH - 130, LOGICAL_HEIGHT - 70, LOGICAL_WIDTH - 210, LOGICAL_HEIGHT);
+      ctx.closePath();
+      ctx.fill();
+    } else if (boardId === 'lembang') {
+      // Swaying dark-emerald highland pine boughs framing corners + drifting mist ribbons
+      const sway = Math.sin(t * 1.1) * 6;
+      ctx.fillStyle = 'rgba(14, 42, 28, 0.88)';
+      for (const side of [-1, 1] as const) {
+        const bx = side === -1 ? -14 : LOGICAL_WIDTH + 14;
+        for (let b = 0; b < 3; b += 1) {
+          const by = 80 + b * 110;
+          ctx.beginPath();
+          ctx.moveTo(bx, by - 36);
+          ctx.quadraticCurveTo(bx - side * (95 + b * 12) + sway * side, by - 8, bx - side * (128 - b * 14) + sway, by + 26);
+          ctx.quadraticCurveTo(bx - side * 60, by + 40, bx, by + 54);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.fillStyle = 'rgba(220, 252, 231, 0.16)';
+      const mistShift = Math.sin(t * 0.8) * 32;
+      ctx.beginPath();
+      ctx.ellipse(150 + mistShift, LOGICAL_HEIGHT - 280, 220, 42, -0.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(390 - mistShift, LOGICAL_HEIGHT - 210, 210, 38, 0.04, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (boardId === 'gedung_sate') {
+      // Dark colonial arch corners + iconic tusuk-sate finial silhouette
+      ctx.fillStyle = 'rgba(34, 18, 8, 0.88)';
+      ctx.beginPath();
+      ctx.moveTo(-20, -20);
+      ctx.lineTo(185, -20);
+      ctx.quadraticCurveTo(18, 22, -20, 210);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(LOGICAL_WIDTH + 20, -20);
+      ctx.lineTo(LOGICAL_WIDTH - 185, -20);
+      ctx.quadraticCurveTo(LOGICAL_WIDTH - 18, 22, LOGICAL_WIDTH + 20, 210);
+      ctx.closePath();
+      ctx.fill();
+      // Subtle golden corner tusuk-sate motifs
+      ctx.fillStyle = 'rgba(255, 209, 92, 0.72)';
+      for (const fx of [42, LOGICAL_WIDTH - 42]) {
+        ctx.fillRect(fx - 2, 16, 4, 72);
+        for (let k = 0; k < 3; k += 1) {
+          ctx.beginPath();
+          ctx.arc(fx, 26 + k * 14, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else {
+      // Gerobak Klasik / Alun-Alun: warm dark-wood warung eaves & top lanterns
+      ctx.fillStyle = 'rgba(32, 16, 8, 0.84)';
+      ctx.beginPath();
+      ctx.moveTo(-20, -20);
+      ctx.lineTo(LOGICAL_WIDTH + 20, -20);
+      ctx.lineTo(LOGICAL_WIDTH + 20, 62);
+      for (let ex = LOGICAL_WIDTH; ex >= -20; ex -= 64) {
+        ctx.quadraticCurveTo(ex - 32, 92, ex - 64, 62);
+      }
+      ctx.closePath();
+      ctx.fill();
+      const topLanterns = [76, 464];
+      for (let i = 0; i < topLanterns.length; i += 1) {
+        const lx = topLanterns[i];
+        const sway = Math.sin(t * 2.0 + i * 1.5) * 0.08;
+        ctx.save();
+        ctx.translate(lx, 76);
+        ctx.rotate(sway);
+        ctx.fillStyle = '#F6A93B';
+        ctx.globalAlpha = postcardAlpha * 0.20;
+        ctx.beginPath();
+        ctx.arc(0, 26, 42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = postcardAlpha * 0.90;
+        ctx.fillStyle = '#F59E0B';
+        ctx.strokeStyle = '#3A1804';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(0, 26, 18, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
+  }
+
   private drawPlatedBatagor(
     ctx: CanvasRenderingContext2D,
     plating: PlatingState,
@@ -2853,20 +3336,23 @@ export class GameRenderer {
       this.drawPlatingRimGuests(ctx, plating.rimGuests, assets, progressSec, plateX, plateY, plateScale, animClock);
     }
 
-    // 9. Warm rising steam curls crowning the mountain summit (continuous)
+    // 9. Warm rising steam curls crowning the mountain summit (extra warm golden curls with Batagor Kuah!)
     if (progressSec >= Math.max(0.85, plating.rainEndSec * 0.72)) {
       const steamFade = Math.min(1, (progressSec - Math.max(0.85, plating.rainEndSec * 0.72)) / 0.45);
       const stScale = Math.max(plateScale, 0.52);
+      const curlCount = plating.hasKuah ? 5 : 3;
+      const spreadX = plating.hasKuah ? 24 : 32;
+      const riseH = plating.hasKuah ? 68 : 52;
       ctx.save();
       ctx.lineCap = 'round';
-      for (let sIdx = 0; sIdx < 3; sIdx += 1) {
-        const cycle = (animClock * 0.42 + sIdx * 0.33) % 1;
-        const alpha = steamFade * Math.sin(cycle * Math.PI) * 0.30;
-        const baseX = plateX + (-32 + sIdx * 32) * stScale;
-        const baseY = plateY + summitY * plateScale - cycle * 52 * stScale;
+      for (let sIdx = 0; sIdx < curlCount; sIdx += 1) {
+        const cycle = (animClock * 0.42 + sIdx / curlCount) % 1;
+        const alpha = steamFade * Math.sin(cycle * Math.PI) * (plating.hasKuah ? 0.40 : 0.30);
+        const baseX = plateX + (sIdx - (curlCount - 1) * 0.5) * spreadX * stScale;
+        const baseY = plateY + summitY * plateScale - cycle * riseH * stScale;
         ctx.globalAlpha = alpha;
-        ctx.strokeStyle = '#FFF8EE';
-        ctx.lineWidth = (4.0 - cycle * 1.4) * stScale;
+        ctx.strokeStyle = plating.hasKuah ? '#FFF4C4' : '#FFF8EE';
+        ctx.lineWidth = ((plating.hasKuah ? 4.8 : 4.0) - cycle * 1.4) * stScale;
         ctx.beginPath();
         ctx.moveTo(baseX, baseY);
         ctx.bezierCurveTo(
@@ -3768,13 +4254,71 @@ export class GameRenderer {
     registry.add('tab_boards', boardTabRect);
 
     const contentTop = tabY + 62;
-    const freeBtnH = 60;
-    const freeBtnY = panelTop + panelH - freeBtnH - 22;
-    const contentH = freeBtnY - contentTop - 16;
+    const freeBtnH = 58;
+    const freeBtnY = panelTop + panelH - freeBtnH - 20;
+    const navH = 34;
+    const navY = freeBtnY - navH - 10;
+
+    const drawShopPaginator = (
+      curPage: number,
+      pageCount: number,
+      prevId: string,
+      nextId: string,
+    ) => {
+      if (pageCount <= 1) return;
+      const btnW = 54;
+      const labelW = 114;
+      const totalNavW = btnW * 2 + labelW + 24;
+      const startX = (LOGICAL_WIDTH - totalNavW) * 0.5;
+      const canPrev = curPage > 0;
+      const canNext = curPage < pageCount - 1;
+
+      const prevRect = { x: startX, y: navY, w: btnW, h: navH };
+      drawButton(ctx, prevRect, '‹', {
+        theme: canPrev ? 'wood' : 'slate',
+        fontSize: 20,
+        radius: 12,
+        pressed: pressedId === prevId,
+        disabled: !canPrev,
+      });
+      if (canPrev) registry.add(prevId, prevRect);
+
+      drawRoundedRect(
+        ctx,
+        startX + btnW + 12,
+        navY + 3,
+        labelW,
+        navH - 6,
+        12,
+        'rgba(58, 26, 8, 0.14)',
+        'rgba(138, 86, 36, 0.45)',
+        1.5,
+      );
+      drawOutlinedText(
+        ctx,
+        formatTemplate(s.shopPageLabel, { cur: curPage + 1, max: pageCount }),
+        startX + btnW + 12 + labelW * 0.5,
+        navY + navH * 0.5 + 1,
+        `900 13px ${FONT_FAMILY}`,
+        '#3A1804',
+        '#FFF',
+        0,
+      );
+
+      const nextRect = { x: startX + btnW + labelW + 24, y: navY, w: btnW, h: navH };
+      drawButton(ctx, nextRect, '›', {
+        theme: canNext ? 'wood' : 'slate',
+        fontSize: 20,
+        radius: 12,
+        pressed: pressedId === nextId,
+        disabled: !canNext,
+      });
+      if (canNext) registry.add(nextId, nextRect);
+    };
 
     if (engine.shopTab === 'blades') {
       // Interactive live Blade Test Pad at top of Blades tab (zero dead void!)
-      const padH = 122;
+      const padH = 112;
       const padRect = { x: px + 26, y: contentTop, w: pw - 52, h: padH };
       drawRoundedRect(ctx, padRect.x, padRect.y, padRect.w, padRect.h, 18, '#28150B', '#6E3E1E', 3);
 
@@ -3803,7 +4347,7 @@ export class GameRenderer {
           const arcT = Math.max(0, Math.min(1, phase - (1 - u) * 0.36));
           autoPts.push({
             x: padRect.x + 42 + arcT * (padRect.w - 84),
-            y: padRect.y + padRect.h * 0.62 - Math.sin(arcT * Math.PI) * 44,
+            y: padRect.y + padRect.h * 0.62 - Math.sin(arcT * Math.PI) * 40,
             age: (1 - u) * 0.14,
             maxAge: 0.2,
           });
@@ -3817,7 +4361,7 @@ export class GameRenderer {
         ctx,
         `✦  ${s.shopSwipeTestHint}  ✦`,
         padRect.x + padRect.w * 0.5,
-        padRect.y + padRect.h - 18,
+        padRect.y + padRect.h - 16,
         `800 11px ${FONT_FAMILY}`,
         'rgba(255, 232, 168, 0.72)',
         '#140903',
@@ -3826,15 +4370,20 @@ export class GameRenderer {
       ctx.restore();
       registry.add('shop_test_pad', padRect);
 
-      // Spacious 2x2 Blade cards filling cleanly down to the bottom CTA
-      const gridTop = contentTop + padH + 14;
-      const gridH = freeBtnY - gridTop - 16;
-      const gap = 14;
-      const cardW = (pw - 52 - gap) * 0.5;
-      const cardH = Math.max(166, (gridH - gap) * 0.5);
+      // Spacious paginated 2x2 Blade cards
+      const pageCount = engine.getShopBladePageCount();
+      const pageIdx = Math.max(0, Math.min(pageCount - 1, engine.shopBladePage));
+      const sliceStart = pageIdx * SHOP_ITEMS_PER_PAGE;
+      const pageBlades = BLADE_LIST.slice(sliceStart, sliceStart + SHOP_ITEMS_PER_PAGE);
 
-      for (let i = 0; i < BLADE_LIST.length; i += 1) {
-        const blade = BLADE_LIST[i];
+      const gridTop = contentTop + padH + 12;
+      const gridH = navY - gridTop - 10;
+      const gap = 12;
+      const cardW = (pw - 52 - gap) * 0.5;
+      const cardH = Math.max(146, (gridH - gap) * 0.5);
+
+      for (let i = 0; i < pageBlades.length; i += 1) {
+        const blade = pageBlades[i];
         const col = i % 2;
         const row = Math.floor(i / 2);
         const cx = px + 26 + col * (cardW + gap);
@@ -3856,23 +4405,23 @@ export class GameRenderer {
         );
 
         // Blade crescent trail preview frame
-        drawRoundedRect(ctx, cx + 12, cy + 12, cardW - 24, 62, 12, '#2C180E', '#593319', 2);
+        drawRoundedRect(ctx, cx + 12, cy + 10, cardW - 24, 56, 12, '#2C180E', '#593319', 2);
         const previewPts: TrailPoint[] = [];
         for (let k = 0; k < 12; k += 1) {
           const frac = k / 11;
           previewPts.push({
             x: cx + 24 + frac * (cardW - 48),
-            y: cy + 52 - Math.sin(frac * Math.PI) * 24 + Math.sin(t * 4 + k * 0.5 + i) * 2.5,
+            y: cy + 48 - Math.sin(frac * Math.PI) * 22 + Math.sin(t * 4 + k * 0.5 + i) * 2.2,
             age: (1 - frac) * 0.11,
             maxAge: 0.2,
           });
         }
         this.drawStyledRibbon(ctx, previewPts, blade, t);
 
-        drawOutlinedText(ctx, s.bladeNames[blade.id], cx + cardW * 0.5, cy + 92, `900 16px ${FONT_FAMILY}`, '#3A1804', '#FFF', 0);
-        drawOutlinedText(ctx, s.bladeTaglines[blade.id], cx + cardW * 0.5, cy + 112, `700 11px ${FONT_FAMILY}`, '#754721', '#FFF', 0);
+        drawOutlinedText(ctx, s.bladeNames[blade.id], cx + cardW * 0.5, cy + 84, `900 15px ${FONT_FAMILY}`, '#3A1804', '#FFF', 0);
+        drawOutlinedText(ctx, s.bladeTaglines[blade.id], cx + cardW * 0.5, cy + 102, `700 10px ${FONT_FAMILY}`, '#754721', '#FFF', 0);
 
-        const actRect = { x: cx + 16, y: cy + cardH - 54, w: cardW - 32, h: 42 };
+        const actRect = { x: cx + 14, y: cy + cardH - 46, w: cardW - 28, h: 38 };
         const btnLabel = equipped
           ? `✓ ${s.shopEquipped}`
           : unlocked
@@ -3880,23 +4429,30 @@ export class GameRenderer {
             : `${blade.price} ${s.coinUnit}`;
         drawButton(ctx, actRect, btnLabel, {
           theme: equipped ? 'emerald' : unlocked ? 'gold' : engine.save.coins >= blade.price ? 'wood' : 'slate',
-          fontSize: 13,
-          radius: 14,
+          fontSize: 12,
+          radius: 13,
           pressed: pressedId === `blade_${blade.id}`,
           disabled: !unlocked && engine.save.coins < blade.price,
         });
         registry.add(`blade_${blade.id}`, actRect);
       }
+
+      drawShopPaginator(pageIdx, pageCount, 'shop_blade_prev', 'shop_blade_next');
     } else {
-      // 2x2 Bandung Landmark Postcard Grid (Gerobak Cibadak, Braga, Alun-Alun, Gedung Sate)
+      // Paginated 2x2 Bandung Landmark Postcard Grid (7 landmarks across 2 pages!)
+      const pageCount = engine.getShopBoardPageCount();
+      const pageIdx = Math.max(0, Math.min(pageCount - 1, engine.shopBoardPage));
+      const sliceStart = pageIdx * SHOP_ITEMS_PER_PAGE;
+      const pageBoards = BOARD_LIST.slice(sliceStart, sliceStart + SHOP_ITEMS_PER_PAGE);
+
       const cols = 2;
       const gap = 12;
-      const rows = Math.ceil(BOARD_LIST.length / cols);
+      const gridH = navY - contentTop - 10;
       const cardW = (pw - 52 - gap) / cols;
-      const cardH = Math.max(204, (contentH - gap * (rows - 1)) / rows);
+      const cardH = Math.max(186, (gridH - gap) * 0.5);
 
-      for (let i = 0; i < BOARD_LIST.length; i += 1) {
-        const board = BOARD_LIST[i];
+      for (let i = 0; i < pageBoards.length; i += 1) {
+        const board = pageBoards[i];
         const col = i % cols;
         const row = Math.floor(i / cols);
         const cx = px + 26 + col * (cardW + gap);
@@ -3920,7 +4476,7 @@ export class GameRenderer {
         const posterX = cx + 8;
         const posterY = cy + 8;
         const posterW = cardW - 16;
-        const posterH = Math.max(96, cardH - 102);
+        const posterH = Math.max(88, cardH - 96);
         ctx.save();
         roundedRectPath(ctx, posterX, posterY, posterW, posterH, 12);
         ctx.clip();
@@ -3949,8 +4505,8 @@ export class GameRenderer {
           ctx,
           s.boardNames[board.id],
           cx + cardW * 0.5,
-          posterY + posterH + 18,
-          `900 15px ${FONT_FAMILY}`,
+          posterY + posterH + 17,
+          `900 14px ${FONT_FAMILY}`,
           '#3A1804',
           '#FFF',
           0,
@@ -3959,14 +4515,14 @@ export class GameRenderer {
           ctx,
           s.boardTaglines[board.id],
           cx + cardW * 0.5,
-          posterY + posterH + 34,
+          posterY + posterH + 33,
           `700 10px ${FONT_FAMILY}`,
           '#754721',
           '#FFF',
           0,
         );
 
-        const actRect = { x: cx + 12, y: cy + cardH - 46, w: cardW - 24, h: 38 };
+        const actRect = { x: cx + 12, y: cy + cardH - 44, w: cardW - 24, h: 36 };
         const btnLabel = equipped
           ? `✓ ${s.shopEquipped}`
           : unlocked
@@ -3981,6 +4537,8 @@ export class GameRenderer {
         });
         registry.add(`board_${board.id}`, actRect);
       }
+
+      drawShopPaginator(pageIdx, pageCount, 'shop_board_prev', 'shop_board_next');
     }
 
     // Bottom FREE +100 KOIN ad CTA

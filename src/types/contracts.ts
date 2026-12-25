@@ -33,8 +33,15 @@ export type EntityId =
   | 'kentang_goreng'
   | 'jeruk_limau'
   | 'batagor_emas'
+  | 'cireng'
+  | 'gehu_jeletot'
+  | 'odading'
+  | 'bala_bala'
+  | 'cimol_meletus'
+  | 'batagor_kuah'
   | 'cabai_bomb'
   | 'batagor_gosong'
+  | 'pare_pahit'
   | ComedyEntityId;
 
 export type SliceableEntityId =
@@ -44,7 +51,13 @@ export type SliceableEntityId =
   | 'telur_batagor'
   | 'kentang_goreng'
   | 'jeruk_limau'
-  | 'batagor_emas';
+  | 'batagor_emas'
+  | 'cireng'
+  | 'gehu_jeletot'
+  | 'odading'
+  | 'bala_bala'
+  | 'cimol_meletus'
+  | 'batagor_kuah';
 
 export type HalvedEntityId = SliceableEntityId | SlicedComedyEntityId;
 
@@ -54,13 +67,17 @@ export type BladeId =
   | 'pisau_dapur'
   | 'golok_sunda'
   | 'sodet_wajan'
-  | 'sumpit_emas';
+  | 'sumpit_emas'
+  | 'gunting_gerobak';
 
 export type BoardId =
   | 'gerobak_klasik'
   | 'braga_night'
   | 'alunalun_festival'
-  | 'gedung_sate';
+  | 'gedung_sate'
+  | 'sudirman_cibadak'
+  | 'pasupati'
+  | 'lembang';
 
 export type AudioId =
   | 'swipe_1'
@@ -82,6 +99,10 @@ export type AudioId =
   | 'comedy_splat'
   | 'comedy_clang'
   | 'comedy_paper'
+  | 'kuah_splash'
+  | 'cimol_pop'
+  | 'pare_bitter'
+  | 'gunting_snip'
   | 'bgm_gerobak';
 
 export type RevisitRewardScene = 'REVISIT_EDUCATION' | 'ADD_TO_DESKTOP';

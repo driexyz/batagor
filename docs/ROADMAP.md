@@ -1,10 +1,59 @@
 # Roadmap — Batagor Master (TikTok) & Batagor Slayer (Android)
 
-Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — paket saat ini `~1.19 MB / 4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.3.1` / `versionCode 5`).
+Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — paket saat ini `~1.88 MB / 4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.4.0` / `versionCode 6`).
 
 ---
 
 ## Rilis Saat Ini
+
+### v1.4.0 — Ekspansi Kuliner & Landmark Bandung
+
+Fokus: memperkaya variasi visual, mekanik risiko-hadiah, pengalaman opening parallax, dan pilihan koleksi pemain (`78` aset visual `1.56 MB`, `24` audio MP3 `159.14 KB / 350 KB`, total paket TikTok **`1.88 MB / 4.00 MB`**).
+
+- **Jajanan Bandung Baru (`CORE_SNACK_IDS` jadi 10 item)**
+  - **Cireng** (`cireng`): kenyal renyah + efek membal sekali di tepi layar (*elastic rebound*).
+  - **Gehu Jeletot** (`gehu_jeletot`): pedas bonus **`+2 POIN` & `+2 Koin Kacang`**.
+  - **Odading** (`odading`): roti goreng manis wijen empuk (`+1 POIN`).
+  - **Bala-Bala** (`bala_bala`): gorengan sayur renyah khas Bandung (`+1 POIN`, menggantikan *Surabi*).
+  - **Cimol Meletus** (`cimol_meletus`): pecah menjadi **2 mini cimol** saat diiris (tidak mengurangi nyawa jika terlewat, tidak rekursif).
+- **Varian Autentik (Power-Up Terkunci) — Batagor Kuah (`batagor_kuah`)**
+  - Mangkok kaldu hangat langka (muncul mulai detik ke-15, cooldown `25 dtk`, tidak mengurangi nyawa jika terlewat).
+  - Saat diiris: callout **`BATAGOR KUAH!`** (*"Haneut pisan!"* / EN: **`HOT BROTH!`** — *"Warm & cozy!"*), cipratan kuah kaldu & seledri (`kuah_splash.mp3`), dan **Mode Kuah Hangat (`4.5 dtk`)**:
+    - *Classic*: pulihkan **`+1 nyawa`** jika `< 3` (atau bonus **`+10 POIN` & `+5 Koin Kacang`** jika nyawa penuh `3/3`) + *slow-motion* hangat (`0.68×`) + jeda spawn hazard & komedi.
+    - *Arcade*: ***pause timer* `4.5 dtk`** (badge `JEDA` / `PAUSED`) + *slow-motion* hangat (`0.72×`) + jeda spawn hazard & komedi.
+    - *Plating*: potongan ikut masuk tumpukan `1:1` + **5 uap emas hangat ekstra** di puncak Gunung Batagor (`plating.hasKuah`).
+- **Hazard Baru — Pare Pahit (`pare_pahit`)**
+  - Hazard non-fatal (`-5 POIN`, memutus kombo, serta **`-3 dtk`** di mode Arcade; tidak mengakhiri ronde Classic). Callout **`PAHIT PISAN!`** / **`SO BITTER!`** + `pare_bitter.mp3`.
+- **Pisau Ikonik Baru (Kosmetik Terkunci) — Gunting Gerobak (`gunting_gerobak`, `650 Koin`)**
+  - **Murni kosmetik** seperti 4 pisau sebelumnya (kontrol tetap *swipe* standar tanpa *double-tap* input; Gunung Batagor tetap `1:1`).
+  - Visual *double-blade scissor trail* baja perak yang menyatu di ujung + kilau **X-snip**, percikan kerak emas, dan suara gunting **`gunting_snip.mp3`**.
+- **3 Landmark & Talenan Bandung Tambahan (total 7)**
+  - **Sudirman / Cibadak Night** (`750 Koin`): gang kuliner malam berlampion merah-emas.
+  - **Flyover Pasupati (Mochtar Kusumaatmadja)** (`900 Koin`): jembatan kabel ikonik malam hari.
+  - **Lembang / Tangkuban Parahu** (`1100 Koin`): hutan pinus sejuk & gerbang bambu pegunungan.
+- **Upgrade Visual Opening & Toko Warung**
+  - **2-Layer Parallax Opening (`STAGE_INTRO`)**: lapisan siluet depan bergerak lebih cepat (lampion bergoyang, kabel Pasupati, ranting pinus Lembang, ornamen tusuk sate Gedung Sate, atap gerobak) untuk kedalaman *camera dive* yang lebih sinematik.
+  - **Pagination Toko Warung (`‹ HAL 1/2 ›`)**: tab **Pisau** (`5` item) dan **Talenan** (`7` item) tertata rapi dalam grid `2×2` per halaman dan otomatis membuka halaman item yang sedang dipakai.
+- **4 SFX Prosedural Baru (`scripts/generate-audio.py`)**: `kuah_splash.mp3`, `cimol_pop.mp3`, `pare_bitter.mp3`, `gunting_snip.mp3` (`0` clipping).
+
+---
+
+## Rencana Pengembangan (Upcoming)
+
+### v1.5.0 (Terencana) — Voice SFX Sunda & Retensi Harian
+
+Fokus: daya tarik audio viral (TikTok/Reels/Shorts) dan retensi jangka panjang di Play Store.
+
+- **Paket Speech SFX Bahasa Sunda (Perekam Suara / Akting Mang Batagor)**
+  - *"Gaskeun!"*, *"Raos pisan!"*, *"Mantap!"*, *"Kadé lada!"*, *"Aduh tutung!"*, *"Wilujeng tuang!"*, *"Hatur nuhun!"*.
+  - Format MP3 mono 32–48 kbps pendek dengan *ducking* BGM otomatis agar dialog selalu jernih.
+- **Misi Harian Warung (Daily Missions)**: target ringan seperti *"Sajikan 3 Porsi Juragan"* atau *"Iris 10 Batagor Emas"* berhadiah Koin Kacang.
+- **Integrasi Google Play Games Services (Android)**: Leaderboard *Skor Klasik*, *Serbu Waktu*, dan *Achievements* (*Master Cibadak*, *Sultan Gedung Sate*, *Anti Tutung*).
+- **Share Card Snapshot (Android/Web)**: opsi berbagi gambar langsung dari canvas Result Screen yang memuat piring hasil plating + skor pemain.
+
+---
+
+## Riwayat Rilis Sebelumnya
 
 ### v1.3.1 — Everyone 3+ Slapstick Comedy (Opsi A) & Optimasi 60 FPS Mobile
 
@@ -21,45 +70,6 @@ Fokus: memastikan 100% kepatuhan rating **`Everyone 3+`** (tanpa pemotongan hewa
   4. **Board+Vignette Cache & Eliminasi Alokasi Gradient Per Frame (`renderer.ts`)**: foto talenan + overlay + radial vignette di-bake sekali per ganti board; aura entitas, bayangan piring/mangkok/jeruk, dan spotlight menggunakan lingkaran/elips konsentris ringan tanpa `createRadialGradient` berulang.
   5. **Batched Splatters, Fast Particles & Zero-GC Trail (`renderer.ts`, `vfx.ts`)**: path splatter di-batch tanpa nested `save/restore`, partikel `'circle'` memakai jalur cepat tanpa transformasi matriks, dan `drawStyledRibbon()` memakai buffer `Float32Array(64)` pra-alokasi.
   6. **Android WebView Tuning (`AndroidManifest.xml`)**: `android:hardwareAccelerated="true"` ditetapkan secara eksplisit pada `<application>`.
-
----
-
-## Rencana Pengembangan (Upcoming)
-
-### v1.4.0 (Terencana) — Ekspansi Kuliner & Landmark Bandung
-
-Fokus: memperkaya variasi visual, mekanik risiko-hadiah, dan pilihan koleksi pemain.
-
-- **Jajanan Bandung Baru**
-  - *Core/Bonus Snacks*: **Cireng** (kenyal renyah + efek membal), **Gehu Jeletot** (pedas bonus koin), **Odading**, **Bala-Bala** (gorengan sayur renyah khas Bandung), **Cimol Meletus** (mini-split saat diiris).
-  - *Varian Autentik (Power-Up Terkunci)*: **Batagor Kuah** — mangkok kaldu hangat langka (muncul setelah detik ke-15, tiap ~25 dtk, tidak mengurangi nyawa jika terlewat). Saat diiris: callout **`BATAGOR KUAH!`** (*"Haneut pisan!"* / EN: *"Warm & cozy!"*), cipratan kuah kaldu & seledri, plus **Mode Kuah Hangat (`4.5 dtk`)**:
-    - *Classic*: pulihkan **`+1 nyawa`** jika `< 3` (atau bonus **`+10 POIN` & `+5 Koin Kacang`** jika nyawa penuh `3/3`) + *slow-motion* hangat (`0.68×`) + jeda spawn hazard sementara.
-    - *Arcade*: ***pause timer* `4.5 dtk`** + *slow-motion* hangat (`0.72×`) + jeda spawn hazard sementara.
-    - *Plating*: potongan ikut masuk tumpukan `1:1` + uap hangat ekstra di puncak Gunung Batagor.
-  - *Hazard Baru*: **Pare Pahit** (pengurang kombo/waktu di mode tertentu).
-- **Pisau Ikonik Baru (Kosmetik Terkunci)**: **Gunting Gerobak** — **murni kosmetik** seperti 4 pisau sebelumnya (kontrol tetap *swipe* standar tanpa *double-tap* input, dan rasio Gunung Batagor tetap `1:1` tanpa potongan ekstra). Menampilkan visual *double-blade trail* logam khas gunting tukang batagor, efek percikan kerak emas, dan aksen kilau gunting.
-- **Landmark & Board Tambahan**
-  - **Sudirman / Cibadak Night** (lampion merah-emas & neon street food).
-  - **Flyover Pasupati (Mochtar Kusumaatmadja)** (siluet kabel jembatan ikonik malam hari).
-  - **Lembang / Tangkuban Parahu** (nuansa sejuk pegunungan & gerbang hijau).
-- **Upgrade Visual Opening (Opsional)**: 2-layer parallax (langit/landmark belakang + siluet lampion/pohon depan) agar *camera dive* terasa semakin dalam.
-
----
-
-### v1.5.0 (Terencana) — Voice SFX Sunda & Retensi Harian
-
-Fokus: daya tarik audio viral (TikTok/Reels/Shorts) dan retensi jangka panjang di Play Store.
-
-- **Paket Speech SFX Bahasa Sunda (Perekam Suara / Akting Mang Batagor)**
-  - *"Gaskeun!"*, *"Raos pisan!"*, *"Mantap!"*, *"Kadé lada!"*, *"Aduh tutung!"*, *"Wilujeng tuang!"*, *"Hatur nuhun!"*.
-  - Format MP3 mono 32–48 kbps pendek dengan *ducking* BGM otomatis agar dialog selalu jernih.
-- **Misi Harian Warung (Daily Missions)**: target ringan seperti *"Sajikan 3 Porsi Juragan"* atau *"Iris 10 Batagor Emas"* berhadiah Koin Kacang.
-- **Integrasi Google Play Games Services (Android)**: Leaderboard *Skor Klasik*, *Serbu Waktu*, dan *Achievements* (*Master Cibadak*, *Sultan Gedung Sate*, *Anti Tutung*).
-- **Share Card Snapshot (Android/Web)**: opsi berbagi gambar langsung dari canvas Result Screen yang memuat piring hasil plating + skor pemain.
-
----
-
-## Riwayat Rilis Sebelumnya
 
 ### v1.3.0 — Barang Komedi Random & Chaos Mode Plating
 

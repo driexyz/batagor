@@ -15,6 +15,9 @@ export type SauceStyle =
   | 'kecap'
   | 'lime'
   | 'gold'
+  | 'broth'
+  | 'spicy'
+  | 'bitter'
   | 'chili'
   | 'smoke'
   | 'comedy_egg'
@@ -38,7 +41,7 @@ export interface EntityDef {
   fallbackAccent: string;
 }
 
-export type BladeTrailStyle = 'steel' | 'bamboo' | 'flame' | 'dragon';
+export type BladeTrailStyle = 'steel' | 'bamboo' | 'flame' | 'dragon' | 'scissor';
 
 export interface BladeDef {
   id: BladeId;
@@ -69,16 +72,18 @@ export const CORE_SNACK_IDS: readonly SliceableEntityId[] = [
   'pangsit_goreng',
   'telur_batagor',
   'kentang_goreng',
+  'cireng',
+  'gehu_jeletot',
+  'odading',
+  'bala_bala',
+  'cimol_meletus',
 ];
 
 export const SLICEABLE_ENTITY_IDS: readonly SliceableEntityId[] = [
-  'batagor_tahu',
-  'siomay_goreng',
-  'pangsit_goreng',
-  'telur_batagor',
-  'kentang_goreng',
+  ...CORE_SNACK_IDS,
   'jeruk_limau',
   'batagor_emas',
+  'batagor_kuah',
 ];
 
 export const SLAPSTICK_ANIMAL_IDS: readonly SlapstickAnimalId[] = [
@@ -107,6 +112,7 @@ export const ENTITY_IDS: readonly EntityId[] = [
   ...SLICEABLE_ENTITY_IDS,
   'cabai_bomb',
   'batagor_gosong',
+  'pare_pahit',
   ...COMEDY_ENTITY_IDS,
 ];
 
@@ -216,6 +222,96 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     fallbackFill: '#FFC926',
     fallbackAccent: '#FFF8C7',
   },
+  cireng: {
+    id: 'cireng',
+    radius: 41,
+    spriteScale: 2.38,
+    points: 1,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#F5D08A',
+    splashSecondary: '#DC2626',
+    sauceStyle: 'peanut',
+    fallbackFill: '#F7EFE0',
+    fallbackAccent: '#D9532F',
+  },
+  gehu_jeletot: {
+    id: 'gehu_jeletot',
+    radius: 42,
+    spriteScale: 2.4,
+    points: 2,
+    coins: 2,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#FF7B00',
+    splashSecondary: '#EF4444',
+    sauceStyle: 'spicy',
+    fallbackFill: '#E09236',
+    fallbackAccent: '#EF4444',
+  },
+  odading: {
+    id: 'odading',
+    radius: 43,
+    spriteScale: 2.38,
+    points: 1,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#D9933B',
+    splashSecondary: '#FFF0C2',
+    sauceStyle: 'peanut',
+    fallbackFill: '#D98E3A',
+    fallbackAccent: '#FDE8B8',
+  },
+  bala_bala: {
+    id: 'bala_bala',
+    radius: 43,
+    spriteScale: 2.42,
+    points: 1,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#E09F3E',
+    splashSecondary: '#65A30D',
+    sauceStyle: 'peanut',
+    fallbackFill: '#E09F3E',
+    fallbackAccent: '#65A30D',
+  },
+  cimol_meletus: {
+    id: 'cimol_meletus',
+    radius: 40,
+    spriteScale: 2.38,
+    points: 1,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#FEF3C7',
+    splashSecondary: '#F59E0B',
+    sauceStyle: 'peanut',
+    fallbackFill: '#FCEFD4',
+    fallbackAccent: '#F59E0B',
+  },
+  batagor_kuah: {
+    id: 'batagor_kuah',
+    radius: 46,
+    spriteScale: 2.44,
+    points: 2,
+    coins: 1,
+    isHazard: false,
+    isSpecial: true,
+    isComedy: false,
+    splashPrimary: '#F59E0B',
+    splashSecondary: '#4ADE80',
+    sauceStyle: 'broth',
+    fallbackFill: '#F8FAFC',
+    fallbackAccent: '#F59E0B',
+  },
   cabai_bomb: {
     id: 'cabai_bomb',
     radius: 38,
@@ -245,6 +341,21 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     sauceStyle: 'smoke',
     fallbackFill: '#3A3535',
     fallbackAccent: '#7C7272',
+  },
+  pare_pahit: {
+    id: 'pare_pahit',
+    radius: 40,
+    spriteScale: 2.38,
+    points: 0,
+    coins: 0,
+    isHazard: true,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#3F6212',
+    splashSecondary: '#84CC16',
+    sauceStyle: 'bitter',
+    fallbackFill: '#4D7C0F',
+    fallbackAccent: '#A3E635',
   },
   cicak: {
     id: 'cicak',
@@ -379,6 +490,16 @@ export const BLADE_LIST: readonly BladeDef[] = [
     trailStyle: 'dragon',
     trailWidth: 17,
   },
+  {
+    id: 'gunting_gerobak',
+    price: 650,
+    coreColor: '#FFFFFF',
+    glowColor: '#CBD5E1',
+    sparkColor: '#FFD43B',
+    accentColor: '#94A3B8',
+    trailStyle: 'scissor',
+    trailWidth: 16,
+  },
 ];
 
 export const BLADE_DEFS: Record<BladeId, BladeDef> = {
@@ -386,6 +507,7 @@ export const BLADE_DEFS: Record<BladeId, BladeDef> = {
   golok_sunda: BLADE_LIST[1],
   sodet_wajan: BLADE_LIST[2],
   sumpit_emas: BLADE_LIST[3],
+  gunting_gerobak: BLADE_LIST[4],
 };
 
 export const BOARD_LIST: readonly BoardDef[] = [
@@ -425,6 +547,33 @@ export const BOARD_LIST: readonly BoardDef[] = [
     fallbackBottom: '#2B180B',
     plankLineColor: 'rgba(255, 214, 112, 0.16)',
   },
+  {
+    id: 'sudirman_cibadak',
+    price: 750,
+    overlayColor: 'rgba(38, 12, 10, 0.26)',
+    accentColor: '#FF6B4A',
+    fallbackTop: '#5C261A',
+    fallbackBottom: '#2B110B',
+    plankLineColor: 'rgba(255, 128, 86, 0.18)',
+  },
+  {
+    id: 'pasupati',
+    price: 900,
+    overlayColor: 'rgba(10, 18, 34, 0.28)',
+    accentColor: '#38BDF8',
+    fallbackTop: '#223047',
+    fallbackBottom: '#101826',
+    plankLineColor: 'rgba(56, 189, 248, 0.16)',
+  },
+  {
+    id: 'lembang',
+    price: 1100,
+    overlayColor: 'rgba(14, 30, 22, 0.24)',
+    accentColor: '#34D399',
+    fallbackTop: '#365442',
+    fallbackBottom: '#1B2E22',
+    plankLineColor: 'rgba(110, 231, 183, 0.14)',
+  },
 ];
 
 export const BOARD_DEFS: Record<BoardId, BoardDef> = {
@@ -432,6 +581,9 @@ export const BOARD_DEFS: Record<BoardId, BoardDef> = {
   braga_night: BOARD_LIST[1],
   alunalun_festival: BOARD_LIST[2],
   gedung_sate: BOARD_LIST[3],
+  sudirman_cibadak: BOARD_LIST[4],
+  pasupati: BOARD_LIST[5],
+  lembang: BOARD_LIST[6],
 };
 
 export function isSliceableEntity(id: EntityId): id is SliceableEntityId {
@@ -448,13 +600,7 @@ export function isSlapstickAnimal(id: EntityId): id is SlapstickAnimalId {
 }
 
 export function isCoreSnack(id: EntityId): boolean {
-  return (
-    id === 'batagor_tahu' ||
-    id === 'siomay_goreng' ||
-    id === 'pangsit_goreng' ||
-    id === 'telur_batagor' ||
-    id === 'kentang_goreng'
-  );
+  return (CORE_SNACK_IDS as readonly string[]).includes(id);
 }
 
 export function getEntityDef(id: EntityId): EntityDef {

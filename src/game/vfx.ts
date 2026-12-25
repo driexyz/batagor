@@ -320,23 +320,37 @@ export class VfxSystem {
       const distSq = dx * dx + dy * dy;
       if (distSq > 64) {
         const blade = getBladeDef(bladeId);
-        const count = blade.trailStyle === 'dragon' ? 2 : blade.trailStyle === 'flame' ? 2 : 1;
+        const count =
+          blade.trailStyle === 'dragon' ||
+          blade.trailStyle === 'flame' ||
+          blade.trailStyle === 'scissor'
+            ? 2
+            : 1;
         for (let i = 0; i < count; i += 1) {
           this.spawnParticle({
             x: x + (this.rng() - 0.5) * 10,
             y: y + (this.rng() - 0.5) * 10,
             vx: -dx * 1.4 + (this.rng() - 0.5) * 110,
             vy: -dy * 1.4 + (this.rng() - 0.5) * 110,
-            size: blade.trailStyle === 'dragon' ? 5.5 + this.rng() * 3.5 : 4 + this.rng() * 3,
+            size:
+              blade.trailStyle === 'dragon'
+                ? 5.5 + this.rng() * 3.5
+                : blade.trailStyle === 'scissor'
+                  ? 4.2 + this.rng() * 2.8
+                  : 4 + this.rng() * 3,
             color: i === 0 ? blade.sparkColor : blade.glowColor,
             maxLife: 0.22 + this.rng() * 0.14,
-            gravityScale: blade.trailStyle === 'flame' ? -0.35 : 0.15,
+            gravityScale: blade.trailStyle === 'flame' ? -0.35 : blade.trailStyle === 'scissor' ? 0.32 : 0.15,
             shape:
               blade.trailStyle === 'dragon'
                 ? 'star'
                 : blade.trailStyle === 'bamboo'
                   ? 'diamond'
-                  : 'circle',
+                  : blade.trailStyle === 'scissor'
+                    ? i === 0
+                      ? 'crumb'
+                      : 'star'
+                    : 'circle',
           });
         }
       }
@@ -392,6 +406,54 @@ export class VfxSystem {
           color: this.rng() > 0.5 ? '#FFF8B8' : '#FFD43B',
           maxLife: 0.3 + this.rng() * 0.2,
           gravityScale: -0.08,
+          shape: 'star',
+        });
+      } else if (e.entityId === 'batagor_kuah' && this.rng() > 0.35) {
+        this.spawnParticle({
+          x: e.x + (this.rng() - 0.5) * 28,
+          y: e.y - 22 + (this.rng() - 0.5) * 8,
+          vx: (this.rng() - 0.5) * 22,
+          vy: -42 - this.rng() * 36,
+          size: this.rng() > 0.4 ? 6.5 + this.rng() * 4.5 : 4 + this.rng() * 2.5,
+          color: this.rng() > 0.35 ? '#FFF8E1' : '#FDE047',
+          maxLife: 0.42 + this.rng() * 0.24,
+          gravityScale: -0.18,
+          shape: this.rng() > 0.72 ? 'star' : 'circle',
+        });
+      } else if (e.entityId === 'pare_pahit' && this.rng() > 0.52) {
+        this.spawnParticle({
+          x: e.x + (this.rng() - 0.5) * 28,
+          y: e.y + (this.rng() - 0.5) * 28,
+          vx: (this.rng() - 0.5) * 28,
+          vy: -24 - this.rng() * 24,
+          size: 3.5 + this.rng() * 3,
+          color: this.rng() > 0.5 ? '#84CC16' : '#4D7C0F',
+          maxLife: 0.30 + this.rng() * 0.16,
+          gravityScale: -0.12,
+          shape: 'circle',
+        });
+      } else if (e.entityId === 'gehu_jeletot' && this.rng() > 0.58) {
+        this.spawnParticle({
+          x: e.x + (this.rng() - 0.5) * 26,
+          y: e.y - 12 + (this.rng() - 0.5) * 14,
+          vx: (this.rng() - 0.5) * 34,
+          vy: -30 - this.rng() * 32,
+          size: 3.2 + this.rng() * 2.8,
+          color: this.rng() > 0.5 ? '#FF7B00' : '#EF4444',
+          maxLife: 0.24 + this.rng() * 0.14,
+          gravityScale: -0.16,
+          shape: 'diamond',
+        });
+      } else if (e.entityId === 'cimol_meletus' && this.rng() > 0.65) {
+        this.spawnParticle({
+          x: e.x + (this.rng() - 0.5) * 30,
+          y: e.y + (this.rng() - 0.5) * 26,
+          vx: (this.rng() - 0.5) * 24,
+          vy: -16 - this.rng() * 22,
+          size: 3.2 + this.rng() * 2.6,
+          color: '#FEF08A',
+          maxLife: 0.22 + this.rng() * 0.12,
+          gravityScale: -0.05,
           shape: 'star',
         });
       } else if (e.entityId === 'jeruk_limau' && this.rng() > 0.5) {
@@ -719,6 +781,76 @@ export class VfxSystem {
         maxLife: 0.48 + this.rng() * 0.32,
         gravityScale: -0.18,
         shape: 'circle',
+      });
+    }
+  }
+
+  public spawnKuahBurst(x: number, y: number): void {
+    this.spawnSplatter(x, y, '#F59E0B', '#4ADE80', 58, this.rng() * Math.PI * 2);
+    this.spawnRing(x, y, 210, '#FCD34D', 9, 0.46);
+    this.spawnRing(x, y, 145, '#4ADE80', 7, 0.38);
+    this.triggerShake(8, 0.24);
+    this.triggerHitStop(0.044);
+    this.triggerFlash('#FEF3C7', 0.28);
+    for (let i = 0; i < 24; i += 1) {
+      const a = (Math.PI * 2 * i) / 24 + (this.rng() - 0.5) * 0.2;
+      const spd = 120 + this.rng() * 210;
+      const isSteam = i % 3 === 0;
+      const isHerb = i % 3 === 1;
+      this.spawnParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd * (isSteam ? 0.6 : 1),
+        vy: Math.sin(a) * spd - (isSteam ? 95 : 40),
+        size: isSteam ? 9 + this.rng() * 7 : isHerb ? 5 + this.rng() * 4 : 5.5 + this.rng() * 5,
+        color: isSteam ? '#FFF8E1' : isHerb ? '#4ADE80' : '#F59E0B',
+        maxLife: isSteam ? 0.62 + this.rng() * 0.28 : 0.45 + this.rng() * 0.24,
+        gravityScale: isSteam ? -0.24 : 0.38,
+        shape: isHerb ? 'diamond' : isSteam ? 'circle' : 'star',
+      });
+    }
+  }
+
+  public spawnCimolPopBurst(x: number, y: number): void {
+    this.spawnRing(x, y, 118, '#FEF08A', 6, 0.28);
+    this.spawnRing(x, y, 74, '#F59E0B', 4, 0.20);
+    this.triggerShake(5, 0.14);
+    for (let i = 0; i < 14; i += 1) {
+      const a = this.rng() * Math.PI * 2;
+      const spd = 110 + this.rng() * 195;
+      this.spawnParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 65,
+        size: 4.5 + this.rng() * 4.5,
+        color: i % 3 === 0 ? '#FFFFFF' : i % 2 === 0 ? '#FEF3C7' : '#F59E0B',
+        maxLife: 0.34 + this.rng() * 0.20,
+        gravityScale: 0.46,
+        shape: i % 2 === 0 ? 'crumb' : 'star',
+      });
+    }
+  }
+
+  public spawnPareBitterPuff(x: number, y: number): void {
+    this.spawnSplatter(x, y, '#4D7C0F', '#A3E635', 50, this.rng() * Math.PI * 2);
+    this.spawnRing(x, y, 108, '#84CC16', 7, 0.34);
+    this.triggerShake(8, 0.22);
+    this.triggerHitStop(0.032);
+    this.triggerFlash('#365314', 0.22);
+    for (let i = 0; i < 16; i += 1) {
+      const a = this.rng() * Math.PI * 2;
+      const spd = 90 + this.rng() * 175;
+      this.spawnParticle({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 50,
+        size: 6 + this.rng() * 7,
+        color: i % 2 === 0 ? '#65A30D' : '#3F6212',
+        maxLife: 0.44 + this.rng() * 0.26,
+        gravityScale: 0.28,
+        shape: i % 3 === 0 ? 'diamond' : 'circle',
       });
     }
   }

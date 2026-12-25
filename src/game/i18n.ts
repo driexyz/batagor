@@ -16,6 +16,17 @@ export interface TranslationBundle {
   timeLabel: string;
   livesLabel: string;
   frenzyBarLabel: string;
+  kuahBarLabel: string;
+  kuahTitle: string;
+  kuahSubHeal: string;
+  kuahSubFull: string;
+  kuahSubArcade: string;
+  kuahTimerFrozen: string;
+  pareTitle: string;
+  pareSubClassic: string;
+  pareSubArcade: string;
+  cimolPopCallout: string;
+  shopPageLabel: string;
   goldenHintLabel: string;
   pauseTitle: string;
   resumeButton: string;
@@ -132,6 +143,17 @@ const EN_BUNDLE: TranslationBundle = {
   timeLabel: 'TIME',
   livesLabel: 'LIVES',
   frenzyBarLabel: 'BUMBU FRENZY 2×',
+  kuahBarLabel: 'WARM BROTH!',
+  kuahTitle: 'HOT BROTH!',
+  kuahSubHeal: 'Warm & cozy! +1 LIFE',
+  kuahSubFull: 'Warm & cozy! +10 PTS & +5 COINS',
+  kuahSubArcade: 'Warm & cozy! TIMER PAUSED!',
+  kuahTimerFrozen: 'PAUSED',
+  pareTitle: 'SO BITTER!',
+  pareSubClassic: '-5 PTS',
+  pareSubArcade: '-5 PTS • -3s',
+  cimolPopCallout: 'POP!',
+  shopPageLabel: 'PAGE {cur}/{max}',
   goldenHintLabel: 'SLASH!',
   pauseTitle: 'PAUSED',
   resumeButton: 'RESUME',
@@ -222,36 +244,50 @@ const EN_BUNDLE: TranslationBundle = {
     golok_sunda: 'Golok Sunda',
     sodet_wajan: 'Sodet Wajan',
     sumpit_emas: 'Sumpit Emas',
+    gunting_gerobak: 'Vendor Shears',
   },
   bladeTaglines: {
     pisau_dapur: 'Crisp Silver Edge',
     golok_sunda: 'Jade Bamboo Slash',
     sodet_wajan: 'Sizzling Wok Flame',
     sumpit_emas: 'Royal Starlight Trail',
+    gunting_gerobak: 'Twin Steel & Crispy Sparks',
   },
   boardNames: {
     gerobak_klasik: 'Gerobak',
     braga_night: 'Braga Night',
     alunalun_festival: 'Alun-Alun',
     gedung_sate: 'Gedung Sate',
+    sudirman_cibadak: 'Cibadak Night',
+    pasupati: 'Pasupati',
+    lembang: 'Lembang',
   },
   boardTaglines: {
     gerobak_klasik: 'Warm Wood Cart',
     braga_night: 'Neon Street Lights',
     alunalun_festival: 'Bandung Lantern Fest',
     gedung_sate: 'Iconic 6-Skewer Spire',
+    sudirman_cibadak: 'Lantern Food Alley',
+    pasupati: 'Cable-Stayed Night Sky',
+    lembang: 'Misty Pine Highlands',
   },
   landmarkTitles: {
     gerobak_klasik: 'CIBADAK STREET FOOD',
     braga_night: 'JALAN BRAGA',
     alunalun_festival: 'ALUN-ALUN BANDUNG',
     gedung_sate: 'GEDUNG SATE',
+    sudirman_cibadak: 'SUDIRMAN & CIBADAK',
+    pasupati: 'FLYOVER PASUPATI',
+    lembang: 'LEMBANG HIGHLANDS',
   },
   landmarkFacts: {
     gerobak_klasik: 'Crispy Bandung Batagor heritage since 1968',
     braga_night: 'Historic Art Deco boulevard of Paris van Java',
     alunalun_festival: 'City square & Masjid Raya twin minarets',
     gedung_sate: 'Est. 1920 · 6-skewer spire = 6 million guilders',
+    sudirman_cibadak: 'Legendary night lantern alley of Bandung snacks',
+    pasupati: 'Mochtar Kusumaatmadja iconic cable-stayed bridge',
+    lembang: 'Cool pines & Tangkuban Parahu volcano vista',
   },
   serveHeadline: 'BON APPÉTIT!',
   serveSubtitle: 'Wilujeng Tuang!',
@@ -292,6 +328,17 @@ const ID_BUNDLE: TranslationBundle = {
   timeLabel: 'WAKTU',
   livesLabel: 'NYAWA',
   frenzyBarLabel: 'BUMBU FRENZY 2×',
+  kuahBarLabel: 'KUAH HANEUT!',
+  kuahTitle: 'BATAGOR KUAH!',
+  kuahSubHeal: 'Haneut pisan! +1 NYAWA',
+  kuahSubFull: 'Haneut pisan! +10 POIN & +5 KOIN',
+  kuahSubArcade: 'Haneut pisan! WAKTU JEDA!',
+  kuahTimerFrozen: 'JEDA',
+  pareTitle: 'PAHIT PISAN!',
+  pareSubClassic: '-5 POIN',
+  pareSubArcade: '-5 POIN • -3d',
+  cimolPopCallout: 'MELETUS!',
+  shopPageLabel: 'HAL {cur}/{max}',
   goldenHintLabel: 'IRIS!',
   pauseTitle: 'JEDA',
   resumeButton: 'LANJUT',
@@ -382,36 +429,50 @@ const ID_BUNDLE: TranslationBundle = {
     golok_sunda: 'Golok Sunda',
     sodet_wajan: 'Sodet Wajan',
     sumpit_emas: 'Sumpit Emas',
+    gunting_gerobak: 'Gunting Gerobak',
   },
   bladeTaglines: {
     pisau_dapur: 'Kilau Baja Tajam',
     golok_sunda: 'Tebasan Bambu Giok',
     sodet_wajan: 'Api Wajan Membara',
     sumpit_emas: 'Jejak Bintang Emas',
+    gunting_gerobak: 'Bilah Ganda & Percikan Kerak',
   },
   boardNames: {
     gerobak_klasik: 'Gerobak',
     braga_night: 'Malam Braga',
     alunalun_festival: 'Alun-Alun',
     gedung_sate: 'Gedung Sate',
+    sudirman_cibadak: 'Cibadak Night',
+    pasupati: 'Pasupati',
+    lembang: 'Lembang',
   },
   boardTaglines: {
     gerobak_klasik: 'Talenan Kayu Hangat',
     braga_night: 'Nuansa Malam Bandung',
     alunalun_festival: 'Festival Lentera',
     gedung_sate: 'Ikon 6 Tusuk Sate',
+    sudirman_cibadak: 'Gang Lampion Kuliner',
+    pasupati: 'Jembatan Kabel Malam',
+    lembang: 'Hawa Sejuk Pegunungan',
   },
   landmarkTitles: {
     gerobak_klasik: 'KULINER CIBADAK',
     braga_night: 'JALAN BRAGA',
     alunalun_festival: 'ALUN-ALUN BANDUNG',
     gedung_sate: 'GEDUNG SATE',
+    sudirman_cibadak: 'SUDIRMAN & CIBADAK',
+    pasupati: 'FLYOVER PASUPATI',
+    lembang: 'LEMBANG & TANGKUBAN',
   },
   landmarkFacts: {
     gerobak_klasik: 'Jajanan legendaris Batagor Bandung sejak 1968',
     braga_night: 'Koridor Art Deco bersejarah Paris van Java',
     alunalun_festival: 'Jantung kota & menara kembar Masjid Raya',
     gedung_sate: 'Dibangun 1920 · 6 tusuk sate = 6 juta gulden',
+    sudirman_cibadak: 'Surga jajanan malam penuh lampion merah-emas',
+    pasupati: 'Jembatan Mochtar Kusumaatmadja kebanggaan Bandung',
+    lembang: 'Hutan pinus sejuk & siluet Tangkuban Parahu',
   },
   serveHeadline: 'SELAMAT MAKAN!',
   serveSubtitle: 'Wilujeng tuang, Mang!',

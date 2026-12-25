@@ -820,4 +820,158 @@ describe('Stage Intro & Plating Outro transitions', () => {
   });
 });
 
+describe('v1.4.0 Ekspansi Kuliner & Mode Kuah Hangat', () => {
+  it('heals +1 life in Classic (< 3), awards +10 pts/+5 coins at full lives, slows motion, never costs lives if missed, and sets plating.hasKuah', () => {
+    const engine = makeEngine();
+    engine.startRun('classic', { skipIntro: true });
+    engine.lives = 2;
+    engine.spawnEntityForTest({ entityId: 'batagor_kuah', x: 270, y: 360 });
+    engine.sliceSegment(200, 360, 340, 360);
+    const events = engine.drainEvents();
+    const kuahEv = events.find((e) => e.type === 'kuah_start');
+    expect(kuahEv).toMatchObject({
+      type: 'kuah_start',
+      healedLife: true,
+      bonusPoints: 0,
+      bonusCoins: 0,
+      pausedTimer: false,
+    });
+    expect(engine.lives).toBe(3);
+    expect(engine.kuahTimer).toBeCloseTo(4.5, 4);
+
+    // At full lives (3/3), slicing Batagor Kuah grants +10 pts & +5 bonus coins
+    engine.score = 0;
+    engine.runBonusCoins = 0;
+    engine.spawnEntityForTest({ entityId: 'batagor_kuah', x: 270, y: 360 });
+    engine.sliceSegment(200, 360, 340, 360);
+    expect(engine.lives).toBe(3);
+    expect(engine.score).toBe(12); // 2 base + 10 bonus
+    expect(engine.runBonusCoins).toBe(6); // 1 base + 5 bonus
+
+    // Warm slow-motion moves airborne entities at 0.68x in Classic
+    engine.entities = [];
+    const mover = engine.spawnEntityForTest({ entityId: 'odading', x: 200, y: 400, vx: 100, vy: 0 });
+    engine.step(0.05);
+    expect(mover.x).toBeCloseTo(200 + 100 * 0.05 * 0.68, 4);
+
+    // Missing Batagor Kuah never deducts lives
+    dropEntityPastBottom(engine, 'batagor_kuah');
+    expect(engine.lives).toBe(3);
+
+    // End run and check plating.hasKuah + 1:1 count
+    for (let i = 0; i < 3; i += 1) {
+      dropEntityPastBottom(engine, 'bala_bala');
+    }
+    expect(engine.screen).toBe('PLATING_OUTRO');
+    expect(engine.plating?.hasKuah).toBe(true);
+    expect(engine.plating?.pieces.some((p) => p.entityId === 'batagor_kuah')).toBe(true);
+  });
+
+  it('pauses Arcade timer and uses 0.72x slow-mo during Mode Kuah Hangat, and auto-spawns Batagor Kuah after 15s', () => {
+    const engine = makeEngine();
+    engine.startRun('arcade', { skipIntro: true });
+    engine.timeRemaining = 40;
+    engine.spawnEntityForTest({ entityId: 'batagor_kuah', x: 270, y: 360 });
+    engine.sliceSegment(200, 360, 340, 360);
+
+    const mover = engine.spawnEntityForTest({ entityId: 'odading', x: 180, y: 400, vx: 100, vy: 0 });
+    engine.step(0.05);
+    expect(engine.timeRemaining).toBe(40);
+    expect(mover.x).toBeCloseTo(180 + 100 * 0.05 * 0.72, 4);
+
+    // Verify auto-spawn after 15s elapsed in a fresh run
+    const auto = makeEngine();
+    auto.startRun('classic', { skipIntro: true });
+    auto.lives = 999; // keep run alive while ticking to 15s
+    let sawKuah = false;
+    for (let i = 0; i < 320; i += 1) {
+      auto.step(0.05);
+      if (
+        auto.entities.some((e) => e.entityId === 'batagor_kuah')
+      ) {
+        sawKuah = true;
+        break;
+      }
+    }
+    expect(sawKuah).toBe(true);
+    expect(auto.elapsedSec).toBeGreaterThanOrEqual(15.0);
+    expect(auto.elapsedSec).toBeLessThan(18.0);
+  });
+
+  it('splits cimol_meletus into 2 non-recursive mini cimols that do not cost lives if dropped', () => {
+    const engine = makeEngine();
+    engine.startRun('classic', { skipIntro: true });
+    engine.entities = [];
+    engine.spawnEntityForTest({ entityId: 'cimol_meletus', x: 270, y: 360 });
+    const hits = engine.sliceSegment(200, 360, 340, 360);
+    expect(hits).toBe(1);
+    const minis = engine.entities.filter((e) => e.entityId === 'cimol_meletus' && e.isMini);
+    expect(minis).toHaveLength(2);
+    expect(engine.drainEvents().some((e) => e.type === 'cimol_pop')).toBe(true);
+
+    // Slicing a single mini does NOT spawn more minis (narrow segment misses sibling 48px away)
+    const mini = minis[0];
+    engine.sliceSegment(mini.x - 10, mini.y, mini.x - 2, mini.y);
+    expect(engine.entities.filter((e) => e.entityId === 'cimol_meletus' && e.isMini)).toHaveLength(1);
+
+    // Dropping the remaining mini past bottom costs 0 lives
+    const leftover = engine.entities.find((e) => e.isMini)!;
+    leftover.y = 1080;
+    leftover.vy = 200;
+    engine.step(0.016);
+    expect(engine.lives).toBe(3);
+  });
+
+  it('awards +2 pts/+2 coins on gehu_jeletot, bounces cireng once, penalizes pare_pahit, and slices odading/bala_bala', () => {
+    const engine = makeEngine();
+    engine.startRun('classic', { skipIntro: true });
+    engine.entities = [];
+    engine.spawnEntityForTest({ entityId: 'gehu_jeletot', x: 180, y: 360 });
+    engine.spawnEntityForTest({ entityId: 'odading', x: 270, y: 360 });
+    engine.spawnEntityForTest({ entityId: 'bala_bala', x: 360, y: 360 });
+    engine.sliceSegment(120, 360, 420, 360);
+    expect(engine.score).toBe(4); // 2 + 1 + 1
+    expect(engine.runBonusCoins).toBe(2);
+
+    // Cireng elastic wall bounce once
+    const cireng = engine.spawnEntityForTest({
+      entityId: 'cireng',
+      x: 56,
+      y: 420,
+      vx: -200,
+      vy: 40,
+      enteredPlay: true,
+    });
+    engine.step(0.05);
+    expect(cireng.vx).toBeGreaterThan(0);
+    expect(cireng.bouncesLeft).toBe(0);
+
+    // Pare Pahit Classic: -5 pts, breaks combo, never ends Classic run
+    engine.score = 12;
+    engine.comboCount = 4;
+    engine.comboWindowTimer = 0.2;
+    engine.spawnEntityForTest({ entityId: 'pare_pahit', x: 270, y: 360 });
+    engine.sliceSegment(220, 360, 320, 360);
+    expect(engine.score).toBe(7);
+    expect(engine.comboCount).toBe(0);
+    expect(engine.screen).toBe('PLAYING');
+    expect(engine.drainEvents().find((e) => e.type === 'pare_hit')).toMatchObject({
+      type: 'pare_hit',
+      penalty: 5,
+      timePenalty: 0,
+    });
+
+    // Pare Pahit Arcade: -5 pts AND -3s time
+    const arc = makeEngine();
+    arc.startRun('arcade', { skipIntro: true });
+    arc.score = 10;
+    arc.timeRemaining = 40;
+    arc.spawnEntityForTest({ entityId: 'pare_pahit', x: 270, y: 360 });
+    arc.sliceSegment(220, 360, 320, 360);
+    expect(arc.score).toBe(5);
+    expect(arc.timeRemaining).toBeCloseTo(37, 4);
+  });
+});
+
+
 

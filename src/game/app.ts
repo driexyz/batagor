@@ -42,6 +42,7 @@ export interface BatagorAppHandle {
   getFps(): number;
   previewPlatingForDev(sliceCount: number, endedByBomb?: boolean, comedyCount?: number): void;
   previewComedyLiveForDev(): void;
+  previewV140LiveForDev(): void;
 }
 
 const OUTER_MATTE_COLOR = '#1C120D';
@@ -379,6 +380,22 @@ export function startBatagorGame(
       engine.setShopTab('boards');
       return;
     }
+    if (buttonId === 'shop_blade_prev') {
+      engine.setShopBladePage(engine.shopBladePage - 1);
+      return;
+    }
+    if (buttonId === 'shop_blade_next') {
+      engine.setShopBladePage(engine.shopBladePage + 1);
+      return;
+    }
+    if (buttonId === 'shop_board_prev') {
+      engine.setShopBoardPage(engine.shopBoardPage - 1);
+      return;
+    }
+    if (buttonId === 'shop_board_next') {
+      engine.setShopBoardPage(engine.shopBoardPage + 1);
+      return;
+    }
     if (buttonId === 'toggle_mute') {
       const muted = engine.toggleMute();
       platform.setMuted(muted);
@@ -603,6 +620,60 @@ export function startBatagorGame(
           platform.vibrate('heavy');
           break;
         }
+        case 'kuah_start': {
+          vfx.spawnKuahBurst(ev.x, ev.y);
+          const kuahSub = ev.pausedTimer
+            ? s.kuahSubArcade
+            : ev.healedLife
+              ? s.kuahSubHeal
+              : s.kuahSubFull;
+          vfx.spawnCallout({
+            x: LOGICAL_WIDTH * 0.5,
+            y: 350,
+            text: s.kuahTitle,
+            subText: kuahSub,
+            color: '#FDE68A',
+            strokeColor: '#451A03',
+            fontSize: 40,
+            duration: 1.45,
+            isBanner: true,
+          });
+          platform.playAudio('kuah_splash', 0.95);
+          platform.vibrate('heavy');
+          break;
+        }
+        case 'cimol_pop': {
+          vfx.spawnCimolPopBurst(ev.x, ev.y);
+          vfx.spawnCallout({
+            x: Math.max(96, Math.min(LOGICAL_WIDTH - 96, ev.x)),
+            y: Math.max(185, ev.y - 26),
+            text: s.cimolPopCallout,
+            color: '#FEF08A',
+            strokeColor: '#5C2A00',
+            fontSize: 28,
+            duration: 0.72,
+          });
+          platform.playAudio('cimol_pop', 0.88);
+          platform.vibrate('light');
+          break;
+        }
+        case 'pare_hit': {
+          vfx.spawnPareBitterPuff(ev.x, ev.y);
+          vfx.spawnCallout({
+            x: Math.max(106, Math.min(LOGICAL_WIDTH - 106, ev.x)),
+            y: Math.max(198, ev.y - 18),
+            text: s.pareTitle,
+            subText: ev.timePenalty > 0 ? s.pareSubArcade : s.pareSubClassic,
+            color: '#BEF264',
+            strokeColor: '#1A2E05',
+            fontSize: 34,
+            duration: 1.0,
+            isBanner: true,
+          });
+          platform.playAudio('pare_bitter', 0.90);
+          platform.vibrate('medium');
+          break;
+        }
         case 'cabai_hit': {
           vfx.spawnCabaiExplosion(ev.x, ev.y);
           vfx.spawnCallout({
@@ -802,6 +873,15 @@ export function startBatagorGame(
     pressedButtonId = hitId;
   };
 
+  const playSwipeSfx = (volume: number) => {
+    if (engine.save.equippedBlade === 'gunting_gerobak') {
+      platform.playAudio('gunting_snip', volume);
+      return;
+    }
+    whooshToggle = !whooshToggle;
+    platform.playAudio(whooshToggle ? 'swipe_1' : 'swipe_2', volume);
+  };
+
   const onTouchMove = (pt: TouchPoint) => {
     if (destroyed || activePointerId === null || pt.id !== activePointerId) return;
 
@@ -816,8 +896,7 @@ export function startBatagorGame(
       const nowMs = platform.now();
       if (dist >= 22 && nowMs - lastWhooshMs >= 165) {
         lastWhooshMs = nowMs;
-        whooshToggle = !whooshToggle;
-        platform.playAudio(whooshToggle ? 'swipe_1' : 'swipe_2', 0.36);
+        playSwipeSfx(0.36);
       }
       lastTouchX = pt.x;
       lastTouchY = pt.y;
@@ -831,8 +910,7 @@ export function startBatagorGame(
       const nowMs = platform.now();
       if (dist >= 22 && nowMs - lastWhooshMs >= 165) {
         lastWhooshMs = nowMs;
-        whooshToggle = !whooshToggle;
-        platform.playAudio(whooshToggle ? 'swipe_1' : 'swipe_2', 0.38);
+        playSwipeSfx(0.38);
       }
       if (titleSwipeDistance >= 36) {
         const crossed = findHitButton(pt.x, pt.y);
@@ -867,12 +945,11 @@ export function startBatagorGame(
 
     vfx.addTrailPoint(pt.x, pt.y, engine.save.equippedBlade);
 
-    // Velocity-gated swipe whoosh SFX
+    // Velocity-gated swipe whoosh / Gunting Gerobak snip SFX
     const nowMs = platform.now();
     if (dist >= 22 && nowMs - lastWhooshMs >= 165) {
       lastWhooshMs = nowMs;
-      whooshToggle = !whooshToggle;
-      platform.playAudio(whooshToggle ? 'swipe_1' : 'swipe_2', 0.42);
+      playSwipeSfx(0.42);
     }
 
     engine.sliceSegment(lastTouchX, lastTouchY, pt.x, pt.y);
@@ -1147,6 +1224,10 @@ export function startBatagorGame(
     previewComedyLiveForDev() {
       vfx.clearRound();
       engine.startComedyDemoWave();
+    },
+    previewV140LiveForDev() {
+      vfx.clearRound();
+      engine.startV140DemoWave();
     },
   };
 }

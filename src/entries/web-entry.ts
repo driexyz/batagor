@@ -67,4 +67,13 @@ window.addEventListener('beforeunload', () => {
   adapter.dispose();
 });
 
+if (import.meta.env.DEV) {
+  (window as unknown as Record<string, unknown>).__batagorPreview = {
+    v140Live: () => app.previewV140LiveForDev(),
+    comedyLive: () => app.previewComedyLiveForDev(),
+    plating: (count: number, bomb = false, comedy = 0) =>
+      app.previewPlatingForDev(count, bomb, comedy),
+  };
+}
+
 updateReports();

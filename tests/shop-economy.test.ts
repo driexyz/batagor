@@ -165,13 +165,16 @@ describe('Warung Shop blades, boards, and free ad coins', () => {
     });
     expect(engine.save.unlockedBlades).toEqual(['pisau_dapur']);
 
-    // Grant exact total needed for all paid blades: 150 + 300 + 500 = 950
+    // Grant exact total needed for all paid blades: 150 + 300 + 500 + 650 = 1600
     const totalBladePrice =
-      BLADE_DEFS.golok_sunda.price + BLADE_DEFS.sodet_wajan.price + BLADE_DEFS.sumpit_emas.price;
-    expect(totalBladePrice).toBe(950);
-    engine.grantFreeShopCoins(950);
+      BLADE_DEFS.golok_sunda.price +
+      BLADE_DEFS.sodet_wajan.price +
+      BLADE_DEFS.sumpit_emas.price +
+      BLADE_DEFS.gunting_gerobak.price;
+    expect(totalBladePrice).toBe(1600);
+    engine.grantFreeShopCoins(1600);
 
-    for (const id of ['golok_sunda', 'sodet_wajan', 'sumpit_emas'] as const) {
+    for (const id of ['golok_sunda', 'sodet_wajan', 'sumpit_emas', 'gunting_gerobak'] as const) {
       expect(engine.buyOrEquipBlade(id)).toEqual({ action: 'unlocked', id });
       expect(engine.save.equippedBlade).toBe(id);
     }
@@ -181,6 +184,7 @@ describe('Warung Shop blades, boards, and free ad coins', () => {
       'golok_sunda',
       'sodet_wajan',
       'sumpit_emas',
+      'gunting_gerobak',
     ]);
 
     // Equipping an already-owned blade costs nothing and does not duplicate it
@@ -193,10 +197,10 @@ describe('Warung Shop blades, boards, and free ad coins', () => {
       id: 'golok_sunda',
     });
     expect(engine.save.equippedBlade).toBe('golok_sunda');
-    expect(engine.save.unlockedBlades).toHaveLength(4);
+    expect(engine.save.unlockedBlades).toHaveLength(5);
   });
 
-  it('handles buying, insufficient coins, and equipping for all 4 boards including Gedung Sate', () => {
+  it('handles buying, insufficient coins, and equipping for all 7 boards including v1.4.0 landmarks', () => {
     const engine = new GameEngine(createDefaultSave('en'));
     expect(engine.save.unlockedBoards).toEqual(['gerobak_klasik']);
     expect(engine.save.equippedBoard).toBe('gerobak_klasik');
@@ -209,25 +213,24 @@ describe('Warung Shop blades, boards, and free ad coins', () => {
     const totalBoardPrice =
       BOARD_DEFS.braga_night.price +
       BOARD_DEFS.alunalun_festival.price +
-      BOARD_DEFS.gedung_sate.price;
-    expect(totalBoardPrice).toBe(1300);
-    engine.grantFreeShopCoins(1300);
+      BOARD_DEFS.gedung_sate.price +
+      BOARD_DEFS.sudirman_cibadak.price +
+      BOARD_DEFS.pasupati.price +
+      BOARD_DEFS.lembang.price;
+    expect(totalBoardPrice).toBe(4050);
+    engine.grantFreeShopCoins(4050);
 
-    expect(engine.buyOrEquipBoard('braga_night')).toEqual({
-      action: 'unlocked',
-      id: 'braga_night',
-    });
-    expect(engine.save.equippedBoard).toBe('braga_night');
-    expect(engine.buyOrEquipBoard('alunalun_festival')).toEqual({
-      action: 'unlocked',
-      id: 'alunalun_festival',
-    });
-    expect(engine.save.equippedBoard).toBe('alunalun_festival');
-    expect(engine.buyOrEquipBoard('gedung_sate')).toEqual({
-      action: 'unlocked',
-      id: 'gedung_sate',
-    });
-    expect(engine.save.equippedBoard).toBe('gedung_sate');
+    for (const id of [
+      'braga_night',
+      'alunalun_festival',
+      'gedung_sate',
+      'sudirman_cibadak',
+      'pasupati',
+      'lembang',
+    ] as const) {
+      expect(engine.buyOrEquipBoard(id)).toEqual({ action: 'unlocked', id });
+      expect(engine.save.equippedBoard).toBe(id);
+    }
     expect(engine.save.coins).toBe(0);
 
     expect(engine.buyOrEquipBoard('gerobak_klasik')).toEqual({
@@ -235,7 +238,25 @@ describe('Warung Shop blades, boards, and free ad coins', () => {
       id: 'gerobak_klasik',
     });
     expect(engine.save.equippedBoard).toBe('gerobak_klasik');
-    expect(engine.save.unlockedBoards).toHaveLength(4);
+    expect(engine.save.unlockedBoards).toHaveLength(7);
+  });
+
+  it('paginates Blades and Boards cleanly and jumps to the page containing the equipped item', () => {
+    const engine = new GameEngine(createDefaultSave('id'));
+    expect(engine.getShopBladePageCount()).toBe(2);
+    expect(engine.getShopBoardPageCount()).toBe(2);
+
+    expect(engine.setShopBladePage(-1)).toBe(0);
+    expect(engine.setShopBladePage(9)).toBe(1);
+    expect(engine.setShopBoardPage(-3)).toBe(0);
+    expect(engine.setShopBoardPage(5)).toBe(1);
+
+    engine.grantFreeShopCoins(2000);
+    engine.buyOrEquipBlade('gunting_gerobak');
+    engine.buyOrEquipBoard('lembang');
+    engine.openShop('TITLE');
+    expect(engine.shopBladePage).toBe(1);
+    expect(engine.shopBoardPage).toBe(1);
   });
 
   it('grants free shop coins (default 100) and ignores zero/negative amounts', () => {
