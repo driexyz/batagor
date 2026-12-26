@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Generate crisp, warm Mang Batagor Sundanese voice SFX MP3 clips.
+"""Master Mang Batagor Sundanese Gemini TTS WAV recordings into MP3 SFX clips.
 
-Uses espeak-ng (-v id) piped through an ffmpeg studio voice DSP chain to
-produce lightweight mono 44.1 kHz, 40 kbps CBR MP3 clips under assets/audio/.
+Reads source WAV files from assets/audio/voice/ and outputs lightweight mono
+44.1 kHz, 64 kbps CBR MP3 clips under assets/audio/voice_*.mp3.
 
 Usage:
     python3 scripts/generate-voice-sfx.py
@@ -12,37 +12,34 @@ from __future__ import annotations
 
 import os
 import subprocess
-import tempfile
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC_DIR = os.path.join(REPO_ROOT, "assets", "audio", "voice")
 OUT_DIR = os.path.join(REPO_ROOT, "assets", "audio")
 
-# (filename, espeak text, pitch 0-99, speed wpm, amplitude 0-200)
+# (output filename, source wav filename, label)
 VOICE_CLIPS = [
-    ("voice_gaskeun.mp3", "Gas keun!", 62, 168, 175),
-    ("voice_raos_pisan.mp3", "Ra-os pisan!", 56, 156, 175),
-    ("voice_mantap.mp3", "Man-tap!", 58, 164, 175),
-    ("voice_kade_lada.mp3", "Ka-de, la-da!", 68, 172, 175),
-    ("voice_aduh_tutung.mp3", "A-duh, tu-tung!", 48, 152, 175),
-    ("voice_wilujeng_tuang.mp3", "Wi-lu-jeng tu-ang!", 52, 146, 175),
-    ("voice_hatur_nuhun.mp3", "Ha-tur nu-hun!", 55, 154, 175),
+    ("voice_gaskeun.mp3", "batagor-gaskeun.wav", "Gaskeun!"),
+    ("voice_raos_pisan.mp3", "batagor-raos pisan.wav", "Raos pisan!"),
+    ("voice_mantap.mp3", "batagor-mantep.wav", "Mantep!"),
+    ("voice_kade_lada.mp3", "batagor-kade lada.wav", "Kade lada!"),
+    ("voice_aduh_tutung.mp3", "batagor-alah tutung.wav", "Alah tutung!"),
+    ("voice_wilujeng_tuang.mp3", "batagor-mangga dileueut.wav", "Mangga dileueut!"),
+    ("voice_hatur_nuhun.mp3", "batagor-hatur nuhun.wav", "Hatur nuhun!"),
 ]
 
-DSP_CHAIN = (
-    "highpass=f=105,"
-    "equalizer=f=220:t=q:w=1.2:g=3.5,"
-    "equalizer=f=2400:t=q:w=1.4:g=3.0,"
-    "equalizer=f=4600:t=q:w=1.6:g=-3.5,"
-    "lowpass=f=7200,"
-    "acompressor=threshold=-16dB:ratio=3:attack=8:release=80,"
-    "aecho=0.8:0.75:26:0.14,"
-    "dynaudnorm,"
-    "alimiter=limit=0.84,"
-    "silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.02,"
-    "areverse,"
-    "silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.04,"
-    "areverse"
-)
+def build_dsp_chain(silence_threshold_db: str = "-45dB") -> str:
+    return (
+        "highpass=f=85,"
+        "equalizer=f=3000:t=q:w=1.2:g=1.5,"
+        "acompressor=threshold=-18dB:ratio=2.5:attack=10:release=90,"
+        "loudnorm=I=-14:TP=-1.5:LRA=7,"
+        f"silenceremove=start_periods=1:start_threshold={silence_threshold_db}:start_silence=0.015,"
+        "areverse,"
+        f"silenceremove=start_periods=1:start_threshold={silence_threshold_db}:start_silence=0.06,"
+        "afade=t=in:st=0:d=0.025,"
+        "areverse"
+    )
 
 
 def probe_duration(path: str) -> float:
@@ -62,68 +59,77 @@ def probe_duration(path: str) -> float:
     return float(out)
 
 
+def encode_all(bitrate: str, silence_threshold_db: str) -> tuple[int, list[tuple[str, float, float, int]]]:
+    dsp = build_dsp_chain(silence_threshold_db)
+    total_voice_bytes = 0
+    results: list[tuple[str, float, float, int]] = []
+    for out_name, src_name, _label in VOICE_CLIPS:
+        src_path = os.path.join(SRC_DIR, src_name)
+        mp3_path = os.path.join(OUT_DIR, out_name)
+        if not os.path.isfile(src_path):
+            raise FileNotFoundError(f"Missing source WAV: {src_path}")
+
+        src_dur = probe_duration(src_path)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-i",
+                src_path,
+                "-af",
+                dsp,
+                "-ac",
+                "1",
+                "-ar",
+                "44100",
+                "-b:a",
+                bitrate,
+                "-map_metadata",
+                "-1",
+                mp3_path,
+            ],
+            check=True,
+        )
+        size = os.path.getsize(mp3_path)
+        dur = probe_duration(mp3_path)
+        total_voice_bytes += size
+        results.append((out_name, src_dur, dur, size))
+    return total_voice_bytes, results
+
+
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
-    total_voice_bytes = 0
+    bitrate = "64k"
+    threshold = "-45dB"
+    total_voice_bytes, results = encode_all(bitrate, threshold)
 
-    with tempfile.TemporaryDirectory() as tmp:
-        for filename, text, pitch, speed, amp in VOICE_CLIPS:
-            wav_path = os.path.join(tmp, filename.replace(".mp3", ".wav"))
-            mp3_path = os.path.join(OUT_DIR, filename)
-
-            subprocess.run(
-                [
-                    "espeak-ng",
-                    "-v",
-                    "id",
-                    "-p",
-                    str(pitch),
-                    "-s",
-                    str(speed),
-                    "-a",
-                    str(amp),
-                    "-w",
-                    wav_path,
-                    text,
-                ],
-                check=True,
-            )
-
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-loglevel",
-                    "error",
-                    "-i",
-                    wav_path,
-                    "-af",
-                    DSP_CHAIN,
-                    "-ac",
-                    "1",
-                    "-ar",
-                    "44100",
-                    "-b:a",
-                    "40k",
-                    "-map_metadata",
-                    "-1",
-                    mp3_path,
-                ],
-                check=True,
-            )
-
-            size = os.path.getsize(mp3_path)
-            dur = probe_duration(mp3_path)
-            total_voice_bytes += size
-            print(f"  {filename:28s} {dur:4.2f}s  {size / 1024:5.1f} KB  ({text})")
+    # Check if any clip was trimmed too aggressively (< 40% of source duration)
+    if any(dur < src_dur * 0.4 or dur < 0.35 for _, src_dur, dur, _ in results):
+        threshold = "-52dB"
+        print(f"Loosening silence trim threshold to {threshold} to preserve tails...")
+        total_voice_bytes, results = encode_all(bitrate, threshold)
 
     all_audio_bytes = sum(
         os.path.getsize(os.path.join(OUT_DIR, f))
         for f in os.listdir(OUT_DIR)
         if f.endswith(".mp3")
     )
-    print(f"\nVoice clips total: {total_voice_bytes / 1024:.1f} KB")
-    print(f"All assets/audio total: {all_audio_bytes / 1024:.1f} KB / 350.0 KB budget")
+    if all_audio_bytes > 300 * 1024:
+        bitrate = "48k"
+        print(f"Total audio {all_audio_bytes / 1024:.1f} KB > 300 KB; re-encoding at {bitrate}...")
+        total_voice_bytes, results = encode_all(bitrate, threshold)
+        all_audio_bytes = sum(
+            os.path.getsize(os.path.join(OUT_DIR, f))
+            for f in os.listdir(OUT_DIR)
+            if f.endswith(".mp3")
+        )
+
+    for out_name, src_dur, dur, size in results:
+        print(f"  {out_name:28s} {src_dur:4.2f}s -> {dur:4.2f}s  {size / 1024:5.1f} KB  ({bitrate}, {threshold})")
+    print(f"Voice SFX total: {total_voice_bytes / 1024:.1f} KB")
+    print(f"All MP3 audio total: {all_audio_bytes / 1024:.1f} KB / 350.0 KB")
 
 
 if __name__ == "__main__":

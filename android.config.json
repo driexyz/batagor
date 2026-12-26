@@ -2,8 +2,8 @@
   "appId": "com.darderdor.batagorslayer",
   "appName": "Batagor Slayer",
   "developerName": "DarDerDor Games",
-  "versionName": "1.6.0",
-  "versionCode": 9,
+  "versionName": "1.6.1",
+  "versionCode": 10,
   "playStoreUrl": "https://play.google.com/store/apps/details?id=com.darderdor.batagorslayer",
   "admob": {
     "testing": true,

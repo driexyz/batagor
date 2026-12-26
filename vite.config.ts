@@ -29,6 +29,8 @@ function copyDirRecursive(srcDir: string, destDir: string): void {
   const entries = fs.readdirSync(srcDir, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue;
+    if (entry.isDirectory() && path.basename(srcDir) === 'audio' && entry.name === 'voice') continue;
+    if (entry.isFile() && path.basename(srcDir) === 'audio' && entry.name.toLowerCase().endsWith('.wav')) continue;
     const srcPath = path.join(srcDir, entry.name);
     const destPath = path.join(destDir, entry.name);
     if (entry.isDirectory()) {

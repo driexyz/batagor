@@ -1,10 +1,14 @@
 # Roadmap — Batagor Master (TikTok) & Batagor Slayer (Android)
 
-Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — batas ketat `4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.6.0` / `versionCode 9`).
+Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — batas ketat `4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.6.1` / `versionCode 10`).
 
 ---
 
 ## Rilis Saat Ini
+
+### v1.6.1 — Upgrade Voice SFX Sunda (Gemini TTS)
+
+Fokus: mengganti seluruh 7 klip suara `espeak-ng` dengan rekaman **Gemini TTS** (`assets/audio/voice/*.wav` dari commit `7de122c`) yang dimaster ulang ke MP3 mono `44.1 kHz / 64 kbps` (`71.5 KB`; seluruh audio MP3 `230.7 KB / 350 KB`), tanpa `aecho` dan tetap bebas clipping (`loudnorm -14 LUFS`, `max -1.8..-2.3 dB`). File sumber `.wav` disimpan di repositori dan otomatis dikecualikan dari paket rilis TikTok, Web, dan Android. Durasi *BGM auto-ducking* (`duckMs`) disinkronkan dengan panjang tiap klip baru.
 
 ### v1.6.0 — Voice SFX Sunda, Mode Pedas, Tantangan Harian & Liga Juragan (GPGS)
 
@@ -98,15 +102,6 @@ Fokus: memperkaya variasi visual, mekanik risiko-hadiah, pengalaman opening para
 ---
 
 ## Rencana Pengembangan (Upcoming)
-
-### v1.6.0 (Terencana) — Voice SFX Sunda, Liga Juragan (GPGS) & Mode Pedas
-
-Fokus: daya tarik audio viral (TikTok/Reels/Shorts), kompetisi sosial Android, dan konten *endgame* bebas aset berat.
-
-- **Paket Speech SFX Bahasa Sunda (Akting Mang Batagor)**: *"Gaskeun!"*, *"Raos pisan!"*, *"Mantap!"*, *"Kadé lada!"*, *"Aduh tutung!"*, *"Wilujeng tuang!"*, *"Hatur nuhun!"* (MP3 mono 32–48 kbps pendek + *auto-ducking* BGM).
-- **Integrasi Google Play Games Services (Android)**: Leaderboard (*Skor Klasik*, *Serbu Waktu*) dan Achievements (*Master Cibadak*, *Sultan Gedung Sate*, *Anti Tutung*, *Juragan Tur Bandung*).
-- **Mode Pedas (Hard Remix Stage 36–70)**: varian tantangan tingkat lanjut pada 7 peta Bandung yang sama (`0 KB` gambar baru).
-- **Tantangan Harian (*Daily Seeded Stage*)**: 1 stage acak harian seragam dengan peti *streak* 3/7 hari + *Pre-Stage Mercy Boost*.
 
 ### Visi Ekspansi Franchise — Tur Kuliner Nusantara (v1.7.0+ – v2.0.0+)
 

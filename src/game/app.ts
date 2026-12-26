@@ -507,7 +507,7 @@ export function startBatagorGame(
       if (c > 0) {
         saveCurrent();
         platform.playAudio('ui_unlock', 0.9);
-        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
+        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1270 });
         platform.vibrate('medium');
         vfx.showToast(formatTemplate(s.dailyChallengeToastClaim, { coins: c }), '#FFE866', 2.6);
       }
@@ -595,7 +595,7 @@ export function startBatagorGame(
       if (coins > 0) {
         saveCurrent();
         platform.playAudio('ui_unlock', 0.9);
-        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
+        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1270 });
         platform.vibrate('medium');
         vfx.showToast(
           formatTemplate(s.sagaVaultClaimToast, { coins }),
@@ -628,7 +628,7 @@ export function startBatagorGame(
       if (c > 0) {
         saveCurrent();
         platform.playAudio('ui_unlock', 0.9);
-        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
+        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1270 });
         platform.vibrate('medium');
         vfx.showToast(formatTemplate(s.dailyToastClaimed, { coins: c }), '#FFE866', 2.4);
       }
@@ -640,7 +640,7 @@ export function startBatagorGame(
       if (c > 0) {
         saveCurrent();
         platform.playAudio('ui_unlock', 0.9);
-        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
+        playVoice('voice_hatur_nuhun', { force: true, duckMs: 1270 });
         platform.vibrate('medium');
         vfx.showToast(formatTemplate(s.dailyToastClaimed, { coins: c }), '#FFE866', 2.4);
       }
@@ -739,7 +739,7 @@ export function startBatagorGame(
     if (buttonId === 'toggle_voice') {
       const enabled = engine.toggleVoice();
       if (enabled && !engine.save.muted) {
-        playVoice('voice_mantap', { force: true, duckMs: 700 });
+        playVoice('voice_mantap', { force: true, duckMs: 1770 });
       }
       saveCurrent();
       return;
@@ -804,7 +804,7 @@ export function startBatagorGame(
         if (res.action === 'unlocked') {
           saveCurrent();
           platform.playAudio('ui_unlock', 0.9);
-          playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
+          playVoice('voice_hatur_nuhun', { force: true, duckMs: 1270 });
           platform.vibrate('medium');
           vfx.showToast(
             formatTemplate(s.shopUnlockedToast, { item: s.bladeNames[bladeId] }),
@@ -827,7 +827,7 @@ export function startBatagorGame(
         if (res.action === 'unlocked') {
           saveCurrent();
           platform.playAudio('ui_unlock', 0.9);
-          playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
+          playVoice('voice_hatur_nuhun', { force: true, duckMs: 1270 });
           platform.vibrate('medium');
           vfx.showToast(
             formatTemplate(s.shopUnlockedToast, { item: s.boardNames[boardId] }),
@@ -917,7 +917,15 @@ export function startBatagorGame(
               : ev.tier === 'raoseun'
                 ? 'voice_raos_pisan'
                 : 'voice_mantap',
-            { cooldownMs: 1400, duckMs: 1000 },
+            {
+              cooldownMs: 1400,
+              duckMs:
+                ev.tier === 'gaskeun'
+                  ? 1400
+                  : ev.tier === 'raoseun'
+                    ? 1720
+                    : 1770,
+            },
           );
           platform.vibrate('medium');
           break;
@@ -958,7 +966,7 @@ export function startBatagorGame(
             isBanner: true,
           });
           platform.playAudio('kuah_splash', 0.95);
-          playVoice('voice_raos_pisan', { force: true, duckMs: 1100 });
+          playVoice('voice_raos_pisan', { force: true, duckMs: 1720 });
           platform.vibrate('heavy');
           break;
         }
@@ -1008,7 +1016,7 @@ export function startBatagorGame(
             isBanner: true,
           });
           platform.playAudio('cabai_boom', 0.95);
-          playVoice('voice_kade_lada', { force: true, duckMs: 1200 });
+          playVoice('voice_kade_lada', { force: true, duckMs: 1220 });
           platform.vibrate('heavy');
           break;
         }
@@ -1026,7 +1034,7 @@ export function startBatagorGame(
             isBanner: true,
           });
           platform.playAudio('gosong_cough', 0.85);
-          playVoice('voice_aduh_tutung', { cooldownMs: 1600, duckMs: 1400 });
+          playVoice('voice_aduh_tutung', { cooldownMs: 1600, duckMs: 1350 });
           platform.vibrate('medium');
           break;
         }
@@ -1086,7 +1094,7 @@ export function startBatagorGame(
         }
         case 'stage_intro_complete': {
           if (!engine.stageIntroExpress) {
-            playVoice('voice_gaskeun', { force: true, duckMs: 900 });
+            playVoice('voice_gaskeun', { force: true, duckMs: 1400 });
           }
           platform.vibrate('light');
           break;
@@ -1101,7 +1109,7 @@ export function startBatagorGame(
         }
         case 'plating_sauce_pour': {
           platform.playAudio('sauce_pour', 0.86);
-          playVoice('voice_wilujeng_tuang', { force: true, duckMs: 1350 });
+          playVoice('voice_wilujeng_tuang', { force: true, duckMs: 1250 });
           platform.vibrate('light');
           break;
         }
@@ -1155,7 +1163,7 @@ export function startBatagorGame(
             3.0,
           );
           platform.playAudio('ui_unlock', 0.9);
-          playVoice('voice_hatur_nuhun', { force: true, duckMs: 1200 });
+          playVoice('voice_hatur_nuhun', { force: true, duckMs: 1270 });
           void platform.unlockAchievement?.(ev.achievementId);
           dirty = true;
           break;
