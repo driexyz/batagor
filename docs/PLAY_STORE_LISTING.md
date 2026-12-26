@@ -1,140 +1,130 @@
-# Batagor Slayer — Google Play Store Release Kit (`DarDerDor Games`)
+# Batagor Slayer — Google Play Store Listing & Metadata (`v1.6.1`)
 
 **Package ID:** `com.darderdor.batagorslayer`  
-**App / Icon Name:** `Batagor Slayer`  
+**App / Launcher Name:** `Batagor Slayer`  
 **Developer Name:** `DarDerDor Games`  
-**Target SDK:** Android 16 (**API 36**), Min SDK: Android 7.0 (**API 24**)  
-**Stack:** Capacitor 8 + Vite + Canvas 2D + Google AdMob 8 (`@capacitor-community/admob`)
+**Current Version:** `v1.6.1` (`versionCode 10`)  
+**Target SDK:** Android 16 (**API 36**) • **Min SDK:** Android 7.0 (**API 24**)  
+**Stack:** Capacitor 8 + Vite + Canvas 2D + Google AdMob 8 + Google Play Games Services v2
 
 ---
 
-## 1. Ready-to-Paste Play Store Listing (ASO Optimized)
-
-### English (`en-US`)
-
-- **App Name (26 / 30 chars):**
-  `Batagor Slayer: Food Slice`
-- **Short Description (79 / 80 chars):**
-  `Slice crispy Bandung batagor, siomay & snacks! Dodge spicy cabai in fast arcade!`
-  *(Double-check length in Console: 80 chars exact — safe!)*
-- **Full Description:**
-  > Slice, combo, and master the crispy flavors of Bandung street food in **Batagor Slayer**!
-  >
-  > Toss golden Batagor Tahu, Siomay Goreng, Pangsit Goreng, Telur, and Kentang across your wooden *gerobak* cart. Slash fast for juicy peanut-sauce combos (`MANTAP!`, `RAOSEUN!`, `LADA PISAN!`, `GASKEUN!`) — just watch out for explosive **Cabai Rawit Bombs** and burnt **Batagor Gosong**!
-  >
-  > **GAME MODES**
-  > - **Classic:** 3 lives — miss three snacks or hit a Cabai Bomb and your run is on the line!
-  > - **Arcade Rush:** 60 seconds of frantic non-stop slicing. Trigger **Bumbu Frenzy** (`2×` Score!) with Jeruk Limau and slash **Batagor Emas** piñatas for massive coin bursts!
-  >
-  > **WARUNG SHOP**
-  > Spend earned **Koin Kacang** to unlock:
-  > - **4 Blade Trails:** Pisau Dapur, Golok Sunda, Sodet Wajan, and Sumpit Emas (with interactive blade test pad!)
-  > - **3 Bandung Boards:** Gerobak Klasik, Braga Night, and Alun-Alun Festival
-  >
-  > **FEATURES**
-  > - Crisp 60 FPS touch slicing built for one-handed portrait play
-  > - Vibrant hand-crafted cel-shaded Bandung street-food art
-  > - Original Sundanese-inspired pentatonic soundtrack & crunchy SFX
-  > - Bilingual **English / Bahasa Indonesia** toggle built right in
-  > - Optional rewarded ads for Revive, 2× Coins, and Free Shop Coins
-  > - Play offline anytime!
+## 1. Copy-Paste Store Listing (ASO Optimized)
 
 ### Bahasa Indonesia (`id`)
 
-- **Nama Aplikasi (28 / 30 karakter):**
-  `Batagor Slayer: Potong Jajan`
-- **Deskripsi Singkat (79 / 80 karakter):**
-  `Potong batagor, siomay & jajanan Bandung! Hindari bom cabai di game arcade seru!`
+- **Nama Aplikasi (`28 / 30` karakter):**
+  ```
+  Batagor Slayer: Potong Jajan
+  ```
+- **Deskripsi Singkat (`72 / 80` karakter):**
+  ```
+  Potong batagor & jajanan Bandung! Taklukkan 70 stage, hindari bom cabai!
+  ```
 - **Deskripsi Lengkap:**
-  > Iris, kombo, dan kuasai serunya jajanan kaki lima khas Bandung di **Batagor Slayer**!
-  >
-  > Lempar dan potong Batagor Tahu, Siomay Goreng, Pangsit Goreng, Telur, dan Kentang di atas talenan *gerobak* kayu. Ciptakan kombo bumbu kacang dahsyat (`MANTAP!`, `RAOSEUN!`, `LADA PISAN!`, `GASKEUN!`) — tapi hati-hati dengan **Bom Cabai Rawit** dan **Batagor Gosong**!
-  >
-  > **MODE PERMAINAN**
-  > - **Klasik:** 3 nyawa — hindari bom cabai dan jangan biarkan jajanan jatuh!
-  > - **Serbu Waktu:** 60 detik penuh aksi tanpa henti! Aktifkan **Bumbu Frenzy** (`Skor 2×!`) lewat Jeruk Limau dan serbu **Batagor Emas** untuk hujan Koin Kacang!
-  >
-  > **TOKO WARUNG**
-  > Kumpulkan **Koin Kacang** untuk membuka:
-  > - **4 Jejak Pisau:** Pisau Dapur, Golok Sunda, Sodet Wajan, dan Sumpit Emas (lengkap dengan area uji coba tebasan!)
-  > - **3 Tema Talenan:** Gerobak, Malam Braga, dan Festival Alun-Alun
-  >
-  > **FITUR UNGGULAN**
-  > - Aksi iris 60 FPS responsif dalam mode potret satu tangan
-  > - Grafis kartun cel-shaded kuliner Bandung yang meriah
-  > - Musik & efek suara pentatonis khas Sunda yang renyah
-  > - Pilihan bahasa **Indonesia / Inggris** instan
-  > - Iklan berhadiah opsional untuk Bangkit, Koin 2×, & Koin Gratis
-  > - Bisa dimainkan offline kapan saja!
+  ```
+  Iris, kombo, dan kuasai serunya jajanan kaki lima khas Bandung di Batagor Slayer!
+
+  Lempar dan potong 10 jajanan Bandung ikonik—Batagor Tahu, Siomay Goreng, Pangsit Goreng, Telur Batagor, Kentang, Cireng, Gehu Jeletot, Odading, Bala-Bala, hingga Cimol Meletus—di atas talenan gerobak kayu. Ciptakan kombo bumbu kacang dahsyat (MANTAP!, RAOS PISAN!, LADA PISAN!, GASKEUN!) lengkap dengan teriakan suara khas Sunda Mang Batagor, lalu sajikan tumpukan Gunung Batagor 1:1 di atas Piring Ayam Jago!
+
+  FITUR UTAMA
+  • Tur Kuliner Bandung (70 Stage & 210 Bintang!): Jelajahi 7 landmark ikonik—Gerobak Cibadak, Jalan Braga, Alun-Alun, Gedung Sate, Sudirman-Cibadak, Flyover Pasupati, dan Lembang—dalam 35 stage Normal + 35 stage Hard Remix MODE PEDAS!
+  • 8 Tipe Objektif & Boss 3 Fase: Kejar pesanan pelanggan, pesta kombo, tumpukan piring, anti-tutung, gerobak bersih, hingga rombongan wisatawan Boss tiap bab.
+  • Mode Klasik & Serbu Waktu: Main santai 3 nyawa atau aksi cepat 60 detik nonstop!
+  • Tantangan Harian & Streak Chest: Stage acak harian yang sama untuk semua pemain dengan hadiah peti streak 3 hari (+200 Koin) dan 7 hari (+500 Koin)!
+  • Item Spesial, Hazard & Komedi Kocak: Aktifkan Bumbu Frenzy (Skor 2x) lewat Jeruk Limau, hangatkan ronde dengan Batagor Kuah, hajar Batagor Emas, tapi awas Bom Cabai Rawit, Batagor Gosong, Pare Pahit, serta 6 item komedi receh!
+  • Toko Warung Lengkap: Buka 5 jejak pisau keren (termasuk Gunting Gerobak dengan efek X-snip!) dan 7 tema talenan landmark Bandung.
+  • Liga Juragan & Google Play Games: Kejar rekor pribadi, 6 trofi eksklusif (+50 Koin tiap trofi), Leaderboard, dan Achievements Google Play!
+  • Voice SFX Sunda Asli & Dwibahasa: Dilengkapi 7 suara khas Sunda (bisa diatur on/off) dan tombol ganti Bahasa Indonesia / Inggris instan.
+  • Ringan & Bisa Offline: Aksi 60 FPS potret satu tangan, iklan berhadiah 100% opsional, tanpa timer nyawa/energi!
+
+  Siap jadi Master Batagor Bandung? Gaskeun!
+  ```
+
+### English (`en-US`)
+
+- **App Name (`26 / 30` chars):**
+  ```
+  Batagor Slayer: Food Slice
+  ```
+- **Short Description (`77 / 80` chars):**
+  ```
+  Slice crispy Bandung batagor & snacks! Dodge spicy cabai in 70 arcade stages!
+  ```
+- **Full Description:**
+  ```
+  Slice, combo, and master the crispy flavors of Bandung street food in Batagor Slayer!
+
+  Slash 10 authentic Bandung snacks—Batagor Tahu, Siomay Goreng, Pangsit Goreng, Telur, Kentang, Cireng, Gehu Jeletot, Odading, Bala-Bala, and popping Cimol Meletus—across iconic cutting boards. Build juicy peanut-sauce combos (MANTAP!, RAOS PISAN!, LADA PISAN!, GASKEUN!) with authentic Sundanese vendor voice lines, then stack every single sliced piece 1:1 into a towering Gunung Batagor on a classic rooster plate!
+
+  KEY FEATURES
+  • Bandung Culinary Tour (70 Stages & 210 Stars!): Explore 7 iconic Bandung landmarks—Cibadak Cart, Braga Street, Alun-Alun, Gedung Sate, Sudirman Night Alley, Pasupati Bridge, and Lembang Highlands—across 35 Normal stages plus 35 Spicy Mode Hard Remix stages!
+  • 8 Objective Types & 3-Phase Bosses: Customer orders, combo feasts, plate mountains, clean-plate runs, golden harvests, and exciting chapter bosses.
+  • Classic & Arcade Rush: Play 3-life Classic mode or non-stop 60-second Arcade Rush!
+  • Daily Seeded Challenge & Streak Chests: One shared challenge stage every day with 3-day (+200 Coins) and 7-day (+500 Coins) streak chests!
+  • Specials, Hazards & Slapstick Comedy: Trigger 2x Bumbu Frenzy with Jeruk Limau, slow time & heal with Batagor Kuah, smash Batagor Emas, and dodge Cabai Bombs, Burnt Batagor, Bitter Gourd (Pare), plus 6 goofy slapstick props!
+  • Warung Shop: Unlock 5 stylized blade trails (including Vendor Shears with X-snip sparks!) and 7 Bandung landmark cutting boards.
+  • Juragan League & Google Play Games: Track personal records, unlock 6 trophies (+50 Coins each), and compete via optional Play Games Leaderboards & Achievements!
+  • Sundanese Voice SFX & Bilingual UI: 7 expressive voice lines (toggleable on/off) with instant Indonesian / English switching.
+  • Smooth Offline Play: Crisp 60 FPS one-handed portrait slicing, 100% optional rewarded ads, and unlimited free retries!
+
+  Ready to become the ultimate Batagor Slayer? Gaskeun!
+  ```
 
 ---
 
-## 2. Store Graphics (Included in Repo)
+## 2. Release Notes / Catatan Rilis (`What's New` — `≤ 500` chars)
 
-- **App Icon (`512×512` PNG):** `store/play-store/icon-512x512.png`
-- **Feature Graphic (`1024×500` PNG):** `store/play-store/feature-graphic-1024x500.png`
-- **Adaptive Launcher Icons:** `android/app/src/main/res/mipmap-*/ic_launcher*.png` + `#4A220B` background
-- **Privacy Policy HTML:** `docs/privacy-policy.html` (enable GitHub Pages on `docs/` or host on your domain; replace `REPLACE_WITH_SUPPORT_EMAIL@example.com` with your real DarDerDor Games support email first!)
+### Bahasa Indonesia (`id` — ~285 chars)
+```
+Rilis Perdana Batagor Slayer v1.6.1!
+• 70 Stage Tur Kuliner Bandung (35 Normal + 35 Mode Pedas, 210★)
+• 10 jajanan Bandung, Batagor Kuah, Gunting Gerobak & Gunung Batagor 1:1
+• 7 Voice SFX Sunda baru (Gemini TTS) + kontrol SUARA MANG
+• Tantangan Harian, Peti Streak 3/7 hari & Liga Juragan
+```
 
----
-
-## 3. Switch from Google AdMob Test IDs → Production IDs (2 Lines)
-
-Current builds ship with **Google's official test AdMob IDs** so you can safely test on your own phones without invalid-traffic bans.
-
-Before uploading to Play Store Production:
-
-1. **`android/app/src/main/res/values/strings.xml`** — replace `admob_app_id`:
-   ```xml
-   <string name="admob_app_id">ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY</string>
-   ```
-2. **`android.config.json`** — set `"testing": false` and paste your live IDs:
-   ```json
-   "admob": {
-     "testing": false,
-     "androidAppId": "ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY",
-     "rewardedAdUnitId": "ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ"
-   }
-   ```
+### English (`en-US` — ~274 chars)
+```
+Batagor Slayer v1.6.1 Launch!
+• 70 Bandung Culinary Tour stages (35 Normal + 35 Spicy Mode, 210★)
+• 10 Bandung snacks, Batagor Kuah, Vendor Shears & 1:1 Plate Mountain
+• 7 crisp Sundanese voice lines (Gemini TTS) + Voice toggle
+• Daily Challenge, 3/7-day Streak Chests & Juragan League
+```
 
 ---
 
-## 4. Sign & Build Your Release `.aab` (DarDerDor Games Keystore)
+## 3. Inventaris Aset Toko (`store/play-store/`)
 
-> **Never commit `.jks` / `.keystore` / `keystore.properties` to Git.** (Already ignored in `.gitignore`.)
-
-1. **Create an upload keystore** (skip if you already have one for DarDerDor Games):
-   ```bash
-   keytool -genkey -v -keystore android/darderdor-upload.jks \
-     -alias batagorslayer -keyalg RSA -keysize 2048 -validity 10000
-   ```
-2. **Create `android/keystore.properties`:**
-   ```properties
-   storeFile=darderdor-upload.jks
-   storePassword=YOUR_STORE_PASSWORD
-   keyAlias=batagorslayer
-   keyPassword=YOUR_KEY_PASSWORD
-   ```
-   *(Or export `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.)*
-3. **Build signed Play Store bundle (`.aab`) + installable test APK:**
-   ```bash
-   npm run build:android
-   ```
-   Outputs:
-   - Signed Play Store bundle: `android/app/build/outputs/bundle/release/app-release.aab`
-   - Installable test APK: `android/app/build/outputs/apk/debug/app-debug.apk`
+| File | Spesifikasi | Kegunaan di Play Console |
+| --- | --- | --- |
+| `store/play-store/icon-512x512.png` | `512×512` PNG RGBA | App icon (Store listing) |
+| `store/play-store/feature-graphic-1024x500.png` | `1024×500` PNG RGB | Feature graphic |
+| `store/play-store/screenshots/01_title_batagor_slayer.png` | `1080×1920` PNG | Phone screenshot #1 (Title Screen) |
+| `store/play-store/screenshots/02_tur_bandung_saga_map.png` | `1080×1920` PNG | Phone screenshot #2 (Saga Map Paspor Kuliner) |
+| `store/play-store/screenshots/03_aksi_iris_bandung.png` | `1080×1920` PNG | Phone screenshot #3 (Live Slicing Action) |
+| `store/play-store/screenshots/04_gunung_batagor_plating.png` | `1080×1920` PNG | Phone screenshot #4 (Gunung Batagor 180-slice) |
+| `store/play-store/screenshots/05_toko_warung.png` | `1080×1920` PNG | Phone screenshot #5 (Toko Warung & Blades) |
+| `store/play-store/screenshots/06_liga_juragan.png` | `1080×1920` PNG | Phone screenshot #6 (Liga Juragan & Trophies) |
+| `store/play-store/achievements/ach_*.png` | `6 × 512×512` PNG RGB | 6 Ikon medali Achievement GPGS (tanpa teks) |
+| `store/play-store/achievements-import.zip` | Flat ZIP (`8` file) | Bulk-import Achievements EN (1 klik) |
+| `store/play-store/achievements-import-bilingual-en-id.zip` | Flat ZIP (`9` file) | Bulk-import Achievements EN + ID (`locale=id`) |
+| `store/play-store/batagor-slayer-v1.6.1-publish-kit.zip` | Master ZIP | Bundel lengkap seluruh aset + ZIP + dokumen |
 
 ---
 
-## 5. Google Play Console Declarations Cheat Sheet
+## 4. Google Play Console Declarations Cheat Sheet
 
-| Section | Recommended Answer |
+| Bagian Play Console | Jawaban Rekomendasi |
 | --- | --- |
-| **App Category** | Game → **Arcade** |
+| **App or Game / Category** | **Game → Arcade** |
+| **Free or Paid** | **Free** |
 | **Contains Ads?** | **Yes** (Rewarded Video via Google AdMob) |
-| **Target Audience** | **13+** (avoid <13 "Families" unless enabling strict COPPA AdMob flags) |
-| **Data Safety → Collects / Shares Data?** | **Yes** (via Google Mobile Ads SDK): *Device or other IDs (Advertising ID)*, *Approximate location*, *App interactions / Diagnostics* — Purpose: Advertising, Analytics, Fraud prevention — Encrypted in transit: **Yes** — Can user request deletion: **No** (no user accounts) |
-| **Advertising ID (`AD_ID`) Declaration** | **Yes** — Used for Advertising or marketing (Google AdMob) |
-| **Content Rating (IARC)** | Cartoon street-food slicing, no realistic violence/blood, no gambling/chat → typically **E / PEGI 3 / Rated 3+** |
-| **Store Listing Countries** | All regions (Indonesia + global English) |
-| **2017 Account Advantage** | Exempt from the 14-day / 12-tester closed test rule — can submit directly to **Production**! |
+| **App Access** | All functionality is available without special access |
+| **Target Audience** | **13+** *(hindari `<13` Families kecuali Anda mengaktifkan mode COPPA ketat di AdMob)* |
+| **Content Rating (IARC)** | Kartun iris makanan jalanan, komedi slapstick ringan (*cicak autotomi tanpa darah*), tanpa kekerasan realistis/judi/chat → **Everyone / PEGI 3 / 3+** |
+| **Data Safety → Collects / Shares Data?** | **Yes**: <br>• **Google AdMob:** *Device or other IDs (Advertising ID)*, *Approximate location*, *App interactions & Diagnostics* (Advertising, Analytics, Fraud prevention; encrypted in transit).<br>• **Google Play Games (jika diaktifkan):** *Personal info / User IDs (Player ID / Gamer tag)* & *App activity / Game scores & achievements* (App functionality).<br>• **Account deletion:** No user account managed by DarDerDor Games. |
+| **Advertising ID (`AD_ID`)** | **Yes** — Used for Advertising or marketing (Google AdMob) |
+| **Countries / Regions** | Semua negara (fokus utama Indonesia + global English) |
+| **Keunggulan Akun 2017** | Akun developer **DarDerDor Games (2017)** **bebas syarat wajib 12 tester × 14 hari** untuk akun personal baru — bisa langsung mengajukan ke **Production**! |
