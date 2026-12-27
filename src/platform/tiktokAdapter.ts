@@ -15,6 +15,7 @@ import {
   type TikTokConfig,
   type TouchPoint,
 } from '../types/contracts';
+import { setGameFontFamily } from '../game/typography';
 import { normalizeRevisitScene } from './revisitRewards';
 import type {
   TTGameAPI,
@@ -25,7 +26,7 @@ import type {
   TTTouchEvent,
 } from './ttminis';
 
-const MAX_DPR = 1.75;
+const MAX_DPR = 2.0;
 const SFX_POOL_SIZE = 3;
 const REVISIT_TIMEOUT_MS = 6000;
 const SHARE_TIMEOUT_MS = 8000;
@@ -82,8 +83,33 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
 
   private readonly api: TTGameAPI;
   private readonly config: TikTokConfig;
-  private readonly viewport: ViewportTransform;
-  private readonly metrics: SystemMetrics;
+  private viewport: ViewportTransform = {
+    windowWidth: LOGICAL_WIDTH,
+    windowHeight: LOGICAL_HEIGHT,
+    dpr: 1,
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+  };
+  private metrics: SystemMetrics = {
+    windowWidth: LOGICAL_WIDTH,
+    windowHeight: LOGICAL_HEIGHT,
+    pixelRatio: 1,
+    safeArea: { top: 0, bottom: 0, left: 0, right: 0 },
+    screenSafeInset: { top: 0, bottom: 0, left: 0, right: 0 },
+    bleed: {
+      left: 0,
+      top: 0,
+      right: LOGICAL_WIDTH,
+      bottom: LOGICAL_HEIGHT,
+      width: LOGICAL_WIDTH,
+      height: LOGICAL_HEIGHT,
+    },
+    capsuleClearanceRight: CAPSULE_CLEARANCE_RIGHT,
+    capsuleClearanceBottom: MIN_CAPSULE_BOTTOM,
+    localeHint: 'en',
+    platformName: 'tiktok',
+  };
 
   private readonly touchStartListeners = new Set<(pt: TouchPoint) => void>();
   private readonly touchMoveListeners = new Set<(pt: TouchPoint) => void>();
@@ -120,8 +146,13 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
   private readonly handleNativeTouchCancel = (event: TTTouchEvent): void => {
     this.dispatchTouches(event, this.touchCancelListeners);
   };
+  private readonly handleNativeResize = (res?: { windowWidth?: number; windowHeight?: number }): void => {
+    if (this.disposed) return;
+    this.updateViewportMetrics(res?.windowWidth, res?.windowHeight);
+  };
   private readonly handleNativeShow = (): void => {
     if (this.disposed) return;
+    this.updateViewportMetrics();
     if (!this.adInProgress) {
       this.resumeBgm();
     }
@@ -137,26 +168,78 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
     this.api = injectedApi ?? resolveRuntimeApi();
     this.config = config;
 
+    this.canvas = this.api.createCanvas();
+    this.updateViewportMetrics();
+
+    if (typeof this.api.loadFont === 'function') {
+      try {
+        const family = this.api.loadFont('assets/fonts/Fredoka-Bold.ttf');
+        if (typeof family === 'string' && family.trim().length > 0) {
+          setGameFontFamily(family);
+        }
+      } catch {
+        // Ignore font loading errors on older clients
+      }
+    }
+
+    // Single native input & lifecycle subscriptions
+    this.api.onTouchStart(this.handleNativeTouchStart);
+    this.api.onTouchMove(this.handleNativeTouchMove);
+    this.api.onTouchEnd(this.handleNativeTouchEnd);
+    this.api.onTouchCancel(this.handleNativeTouchCancel);
+    this.api.onShow(this.handleNativeShow);
+    this.api.onHide(this.handleNativeHide);
+    this.api.onWindowResize?.(this.handleNativeResize);
+  }
+
+  private updateViewportMetrics(overrideWidth?: number, overrideHeight?: number): void {
     const sys = this.safeGetSystemInfo();
-    const windowWidth = Math.max(1, sys.windowWidth || LOGICAL_WIDTH);
-    const windowHeight = Math.max(1, sys.windowHeight || LOGICAL_HEIGHT);
+    const windowWidth = Math.max(
+      1,
+      (overrideWidth && overrideWidth > 0 ? overrideWidth : sys.windowWidth) || LOGICAL_WIDTH,
+    );
+    const windowHeight = Math.max(
+      1,
+      (overrideHeight && overrideHeight > 0 ? overrideHeight : sys.windowHeight) || LOGICAL_HEIGHT,
+    );
     const dpr = clamp(sys.pixelRatio || 1, 1, MAX_DPR);
 
-    const scale = Math.min(windowWidth / LOGICAL_WIDTH, windowHeight / LOGICAL_HEIGHT);
-    const offsetX = (windowWidth - LOGICAL_WIDTH * scale) / 2;
-    const offsetY = (windowHeight - LOGICAL_HEIGHT * scale) / 2;
+    const scale = Math.min(windowWidth / LOGICAL_WIDTH, windowHeight / LOGICAL_HEIGHT) || 1;
+    const offsetX = (windowWidth - LOGICAL_WIDTH * scale) * 0.5;
+    const offsetY = (windowHeight - LOGICAL_HEIGHT * scale) * 0.5;
 
     this.viewport = { windowWidth, windowHeight, dpr, scale, offsetX, offsetY };
 
-    const screenCanvas = this.api.createCanvas();
-    screenCanvas.width = Math.round(windowWidth * dpr);
-    screenCanvas.height = Math.round(windowHeight * dpr);
-    this.canvas = screenCanvas;
+    const targetW = Math.round(windowWidth * dpr);
+    const targetH = Math.round(windowHeight * dpr);
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+    }
 
-    const rawTop = sys.safeArea?.top ?? sys.statusBarHeight ?? 0;
-    const rawBottomEdge = sys.safeArea?.bottom ?? windowHeight;
-    const rawLeft = sys.safeArea?.left ?? 0;
-    const rawRightEdge = sys.safeArea?.right ?? windowWidth;
+    const bleedLeft = -offsetX / scale;
+    const bleedTop = -offsetY / scale;
+    const bleedWidth = windowWidth / scale;
+    const bleedHeight = windowHeight / scale;
+
+    // Guard safeArea=0 bug on certain TikTok clients where uninitialized safeArea returns all zeros
+    const sa = sys.safeArea;
+    const statusBarTop = sys.statusBarHeight && sys.statusBarHeight > 0 ? sys.statusBarHeight : 0;
+    const saTop = sa?.top && sa.top > 0 ? sa.top : 0;
+    const rawTop = Math.max(saTop, statusBarTop);
+
+    const saBottomValid =
+      sa?.bottom !== undefined && sa.bottom > rawTop && sa.bottom <= windowHeight;
+    const rawBottomEdge = saBottomValid ? sa!.bottom! : windowHeight;
+    const rawBottom = Math.max(0, windowHeight - rawBottomEdge);
+
+    const saLeftValid = sa?.left !== undefined && sa.left > 0 && sa.left < windowWidth;
+    const rawLeft = saLeftValid ? sa!.left! : 0;
+
+    const saRightValid =
+      sa?.right !== undefined && sa.right > rawLeft && sa.right <= windowWidth;
+    const rawRightEdge = saRightValid ? sa!.right! : windowWidth;
+    const rawRight = Math.max(0, windowWidth - rawRightEdge);
 
     const safeTop = Math.max(0, Math.round((rawTop - offsetY) / scale));
     const safeBottom = Math.max(
@@ -169,6 +252,39 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
       Math.round(LOGICAL_WIDTH - (rawRightEdge - offsetX) / scale),
     );
 
+    const screenSafeInset = {
+      top: Math.max(0, Math.round(rawTop / scale)),
+      bottom: Math.max(0, Math.round(rawBottom / scale)),
+      left: Math.max(0, Math.round(rawLeft / scale)),
+      right: Math.max(0, Math.round(rawRight / scale)),
+    };
+
+    // Dynamic TikTok capsule clearance via getMenuButtonBoundingClientRect()
+    let capsuleClearanceRight = CAPSULE_CLEARANCE_RIGHT;
+    let capsuleClearanceBottom = Math.max(
+      bleedTop + screenSafeInset.top + CAPSULE_TOP_PADDING,
+      safeTop + CAPSULE_TOP_PADDING,
+      MIN_CAPSULE_BOTTOM,
+    );
+    if (typeof this.api.getMenuButtonBoundingClientRect === 'function') {
+      try {
+        const rect = this.api.getMenuButtonBoundingClientRect();
+        if (rect && rect.width > 0 && rect.height > 0 && rect.bottom > 0) {
+          capsuleClearanceRight = clamp(
+            Math.ceil(LOGICAL_WIDTH - (rect.left - offsetX) / scale + 10),
+            96,
+            200,
+          );
+          capsuleClearanceBottom = Math.max(
+            bleedTop + screenSafeInset.top + 44,
+            Math.ceil((rect.bottom - offsetY) / scale + 8),
+          );
+        }
+      } catch {
+        // Fallback constants remain active
+      }
+    }
+
     this.metrics = {
       windowWidth,
       windowHeight,
@@ -179,19 +295,20 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
         left: safeLeft,
         right: safeRight,
       },
-      capsuleClearanceRight: CAPSULE_CLEARANCE_RIGHT,
-      capsuleClearanceBottom: Math.max(safeTop + CAPSULE_TOP_PADDING, MIN_CAPSULE_BOTTOM),
+      screenSafeInset,
+      bleed: {
+        left: bleedLeft,
+        top: bleedTop,
+        right: bleedLeft + bleedWidth,
+        bottom: bleedTop + bleedHeight,
+        width: bleedWidth,
+        height: bleedHeight,
+      },
+      capsuleClearanceRight,
+      capsuleClearanceBottom,
       localeHint: detectLocaleFromTag(sys.language),
       platformName: 'tiktok',
     };
-
-    // Single native input & lifecycle subscriptions
-    this.api.onTouchStart(this.handleNativeTouchStart);
-    this.api.onTouchMove(this.handleNativeTouchMove);
-    this.api.onTouchEnd(this.handleNativeTouchEnd);
-    this.api.onTouchCancel(this.handleNativeTouchCancel);
-    this.api.onShow(this.handleNativeShow);
-    this.api.onHide(this.handleNativeHide);
   }
 
   private safeGetSystemInfo() {
@@ -222,9 +339,14 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
   toGamePoint(windowX: number, windowY: number): { x: number; y: number } {
     const x = (windowX - this.viewport.offsetX) / this.viewport.scale;
     const y = (windowY - this.viewport.offsetY) / this.viewport.scale;
+    const bleed = this.metrics.bleed;
+    const minX = bleed ? bleed.left : 0;
+    const maxX = bleed ? bleed.right : LOGICAL_WIDTH;
+    const minY = bleed ? bleed.top : 0;
+    const maxY = bleed ? bleed.bottom : LOGICAL_HEIGHT;
     return {
-      x: clamp(x, 0, LOGICAL_WIDTH),
-      y: clamp(y, 0, LOGICAL_HEIGHT),
+      x: clamp(x, minX, maxX),
+      y: clamp(y, minY, maxY),
     };
   }
 
@@ -862,6 +984,7 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
     this.api.offTouchCancel?.(this.handleNativeTouchCancel);
     this.api.offShow?.(this.handleNativeShow);
     this.api.offHide?.(this.handleNativeHide);
+    this.api.offWindowResize?.(this.handleNativeResize);
 
     try {
       this.bgmCtx?.destroy?.();

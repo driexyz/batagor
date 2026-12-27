@@ -10,8 +10,8 @@ import type { GameEngine } from './engine';
 import { formatTemplate, type TranslationBundle } from './i18n';
 import type { LoadedAssets } from './renderer';
 import { getTotalSagaStars } from './sagaCatalog';
+import { fontSpec } from './typography';
 
-const FONT_FAMILY = '"Trebuchet MS", "Arial Rounded MT Bold", "Helvetica Neue", sans-serif';
 export const SHARE_CARD_WIDTH = 540;
 export const SHARE_CARD_HEIGHT = 720;
 
@@ -82,7 +82,7 @@ export function renderShareCard(
     brandTitle,
     SHARE_CARD_WIDTH * 0.5,
     58,
-    `900 32px ${FONT_FAMILY}`,
+    fontSpec(900, 32),
     '#FFD84D',
     '#2E1103',
     7,
@@ -101,7 +101,7 @@ export function renderShareCard(
     badgeText,
     SHARE_CARD_WIDTH * 0.5,
     99,
-    `900 13px ${FONT_FAMILY}`,
+    fontSpec(900, 13),
     '#FFF5D1',
     '#1C0B02',
     2,
@@ -114,7 +114,7 @@ export function renderShareCard(
       `♛ ${s.shareCardCrownTag}`,
       SHARE_CARD_WIDTH * 0.5,
       133,
-      `900 11px ${FONT_FAMILY}`,
+      fontSpec(900, 11),
       '#FFFDE0',
       '#3B1806',
       2,
@@ -164,7 +164,7 @@ export function renderShareCard(
     s.finalScoreLabel,
     144,
     562,
-    `800 13px ${FONT_FAMILY}`,
+    fontSpec(800, 13),
     '#754721',
     '#FFFDF2',
     0,
@@ -174,7 +174,7 @@ export function renderShareCard(
     String(engine.score),
     144,
     604,
-    `900 48px ${FONT_FAMILY}`,
+    fontSpec(900, 48),
     '#3A1804',
     '#FFFDF5',
     3,
@@ -185,7 +185,7 @@ export function renderShareCard(
       plating.heightCm >= 100
         ? formatTemplate(s.mountainHeightM, { m: (plating.heightCm / 100).toFixed(1) })
         : formatTemplate(s.mountainHeightCm, { cm: plating.heightCm });
-    ctx.font = `800 13px ${FONT_FAMILY}`;
+    ctx.font = fontSpec(800, 13);
     ctx.fillStyle = '#5C2C14';
     ctx.textAlign = 'center';
     ctx.fillText(formatTemplate(s.platedCountLabel, { n: plating.totalSliced }), 370, 566);
@@ -208,7 +208,7 @@ export function renderShareCard(
     s.serveSubtitle,
     SHARE_CARD_WIDTH * 0.5,
     676,
-    `900 18px ${FONT_FAMILY}`,
+    fontSpec(900, 18),
     '#FFE98A',
     '#240D02',
     4,

@@ -10,7 +10,7 @@ const outDir = path.join(repoRoot, 'dist', 'ttmg');
 const configPath = path.join(repoRoot, 'tiktok.config.json');
 const entryPath = path.join(repoRoot, 'src', 'entries', 'ttmg-entry.ts');
 
-const ASSET_SUBDIRS = ['sprites', 'boards', 'landmarks', 'icons', 'audio'];
+const ASSET_SUBDIRS = ['sprites', 'boards', 'landmarks', 'icons', 'audio', 'ui', 'fonts'];
 
 function copyDirRecursive(srcDir, destDir) {
   let fileCount = 0;
@@ -24,6 +24,7 @@ function copyDirRecursive(srcDir, destDir) {
     if (entry.name.startsWith('.')) continue;
     if (entry.isDirectory() && path.basename(srcDir) === 'audio' && entry.name === 'voice') continue;
     if (entry.isFile() && path.basename(srcDir) === 'audio' && entry.name.toLowerCase().endsWith('.wav')) continue;
+    if (entry.isFile() && path.basename(srcDir) === 'fonts' && entry.name.toLowerCase().endsWith('.woff2')) continue;
     const srcPath = path.join(srcDir, entry.name);
     const destPath = path.join(destDir, entry.name);
     if (entry.isDirectory()) {

@@ -136,6 +136,15 @@ export interface TTReportSceneOptions {
   complete?: () => void;
 }
 
+export interface TTMenuButtonRect {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
 export interface TTLaunchOptions {
   scene?: number | string;
   query?: Record<string, string>;
@@ -147,6 +156,10 @@ export interface TTGameAPI {
   createImage(): TTImage;
   createInnerAudioContext(): TTInnerAudioContext;
   getSystemInfoSync(): TTSystemInfo;
+  getMenuButtonBoundingClientRect?(): TTMenuButtonRect;
+  onWindowResize?(cb: (res?: { windowWidth?: number; windowHeight?: number }) => void): void;
+  offWindowResize?(cb: (res?: { windowWidth?: number; windowHeight?: number }) => void): void;
+  loadFont?(path: string): string | null;
 
   onTouchStart(cb: (event: TTTouchEvent) => void): void;
   onTouchMove(cb: (event: TTTouchEvent) => void): void;

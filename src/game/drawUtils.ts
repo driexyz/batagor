@@ -1,3 +1,7 @@
+import type { PlatformImage } from '../types/contracts';
+import { fontSpec } from './typography';
+import { drawAtlasAwning } from './uiAtlas';
+
 export interface Rect {
   x: number;
   y: number;
@@ -12,6 +16,14 @@ export interface HitRegion {
 
 export type ButtonTheme = 'gold' | 'emerald' | 'crimson' | 'wood' | 'cream' | 'slate';
 
+export type PanelVariant =
+  | 'warung'
+  | 'clipboard'
+  | 'trophy_cabinet'
+  | 'chili_alert'
+  | 'chalkboard'
+  | 'receipt';
+
 export interface ButtonStyleOptions {
   theme: ButtonTheme;
   subLabel?: string;
@@ -21,6 +33,8 @@ export interface ButtonStyleOptions {
   pressed?: boolean;
   disabled?: boolean;
   activeTab?: boolean;
+  leftInset?: number;
+  rightInset?: number;
 }
 
 const BUTTON_PALETTES: Record<
@@ -158,6 +172,43 @@ export function drawOutlinedText(
   ctx.restore();
 }
 
+export function drawAutoFitOutlinedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  baseSize: number,
+  minSize: number,
+  weight: number,
+  fill: string | CanvasGradient,
+  stroke = '#2C1407',
+  strokeWidth = 5,
+  align: CanvasTextAlign = 'center',
+  baseline: CanvasTextBaseline = 'middle',
+): void {
+  const safeMax = Math.max(16, maxWidth);
+  let size = baseSize;
+  ctx.save();
+  ctx.font = fontSpec(weight, size);
+  while (size > minSize && ctx.measureText(text).width > safeMax) {
+    size -= 0.5;
+    ctx.font = fontSpec(weight, size);
+  }
+  ctx.textAlign = align;
+  ctx.textBaseline = baseline;
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
+  if (strokeWidth > 0) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeText(text, x, y, safeMax);
+  }
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y, safeMax);
+  ctx.restore();
+}
+
 export function drawStarPath(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -280,40 +331,66 @@ export function drawButton(
   ctx.fill();
   ctx.restore();
 
-  // Label
-  const fontSize = opts.fontSize ?? Math.max(15, Math.min(24, bh * 0.38));
+  // Pre-compute badge width so label/subLabel auto-fit cleanly inside remaining width
+  const badgeW = opts.badgeText ? Math.max(66, opts.badgeText.length * 7.8 + 18) : 0;
+  const padLeft = 10 + (opts.leftInset ?? 0);
+  const padRight = 10 + Math.max(opts.rightInset ?? 0, opts.badgeText ? badgeW + 14 : 0);
+  const availW = Math.max(20, bw - padLeft - padRight);
+  const textCenterX =
+    opts.leftInset || opts.rightInset || opts.badgeText
+      ? bx + padLeft + availW * 0.5
+      : bx + bw * 0.5;
+
+  // Auto-fit main label
+  let fontSize = opts.fontSize ?? Math.max(15, Math.min(24, bh * 0.38));
+  const minFont = Math.min(fontSize, 10);
   const hasSub = Boolean(opts.subLabel);
   const labelY = hasSub ? by + bh * 0.39 : by + bh * 0.51;
 
-  ctx.font = `900 ${fontSize}px "Trebuchet MS", "Arial Rounded MT Bold", "Helvetica Neue", sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  if (label) {
+    ctx.font = fontSpec(900, fontSize);
+    while (fontSize > minFont && ctx.measureText(label).width > availW) {
+      fontSize -= 0.5;
+      ctx.font = fontSpec(900, fontSize);
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
 
-  if (palette.text === '#FFFFFF' || palette.text === '#FFF3DA') {
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(25, 10, 4, 0.62)';
-    ctx.lineWidth = 4;
-    ctx.strokeText(label, bx + bw * 0.5, labelY);
+    if (palette.text === '#FFFFFF' || palette.text === '#FFF3DA') {
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(25, 10, 4, 0.62)';
+      ctx.lineWidth = 4;
+      ctx.strokeText(label, textCenterX, labelY, availW);
+    }
+    ctx.fillStyle = palette.text;
+    ctx.fillText(label, textCenterX, labelY, availW);
   }
-  ctx.fillStyle = palette.text;
-  ctx.fillText(label, bx + bw * 0.5, labelY);
 
   if (opts.subLabel) {
-    ctx.font = `700 ${Math.max(11, Math.round(fontSize * 0.58))}px "Trebuchet MS", "Helvetica Neue", sans-serif`;
+    let subSize = Math.max(11, Math.round((opts.fontSize ?? fontSize) * 0.56));
+    const minSub = 9;
+    ctx.font = fontSpec(700, subSize);
+    while (subSize > minSub && ctx.measureText(opts.subLabel).width > availW) {
+      subSize -= 0.5;
+      ctx.font = fontSpec(700, subSize);
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = palette.subText;
-    ctx.fillText(opts.subLabel, bx + bw * 0.5, by + bh * 0.72);
+    ctx.fillText(opts.subLabel, textCenterX, by + bh * 0.72, availW);
   }
 
   // Optional recessed inside pill badge (no overhanging sticker corners)
   if (opts.badgeText) {
-    const badgeW = Math.max(66, opts.badgeText.length * 7.8 + 18);
     const badgeH = 22;
     const badgeX = bx + bw - badgeW - 12;
     const badgeY = by + (bh - badgeH) * 0.5;
     drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 11, 'rgba(34, 16, 6, 0.85)', '#FFD43B', 1.8);
-    ctx.font = '800 11px "Trebuchet MS", "Helvetica Neue", sans-serif';
+    ctx.font = fontSpec(800, 11);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = '#FFE888';
-    ctx.fillText(opts.badgeText, badgeX + badgeW * 0.5, badgeY + badgeH * 0.52);
+    ctx.fillText(opts.badgeText, badgeX + badgeW * 0.5, badgeY + badgeH * 0.52, badgeW - 8);
   }
 
   ctx.restore();
@@ -325,7 +402,12 @@ export function drawWarungAwning(
   y: number,
   w: number,
   h: number,
+  uiAtlas?: PlatformImage,
 ): void {
+  if (drawAtlasAwning(ctx, uiAtlas, x, y, w, h)) {
+    return;
+  }
+
   const stripeCount = Math.max(6, Math.round(w / 46));
   const stripeW = w / stripeCount;
   const scallopR = stripeW * 0.5;
@@ -385,6 +467,294 @@ export function drawWarungAwning(
   ctx.restore();
 }
 
+export function drawThemedPanel(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  variant: PanelVariant,
+  accent = '#D89E36',
+  uiAtlas?: PlatformImage,
+): void {
+  // Ground drop shadow
+  drawRoundedRect(ctx, x, y + 10, w, h, 26, 'rgba(0, 0, 0, 0.44)');
+
+  if (variant === 'clipboard') {
+    // Warm bamboo/teak chef's clipboard board with brushed-steel top spring clip
+    const board = ctx.createLinearGradient(x, y, x, y + h);
+    board.addColorStop(0, '#B98249');
+    board.addColorStop(1, '#7A4D22');
+    drawRoundedRect(ctx, x, y, w, h, 24, board, '#2B1506', 4.5);
+
+    // Cream lined order-ticket sheet clamped inside
+    const sheet = ctx.createLinearGradient(x, y + 16, x, y + h - 14);
+    sheet.addColorStop(0, '#FFFDF4');
+    sheet.addColorStop(1, '#F3E3BE');
+    drawRoundedRect(ctx, x + 13, y + 18, w - 26, h - 32, 16, sheet, '#B89460', 2);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(154, 118, 78, 0.14)';
+    ctx.lineWidth = 1;
+    for (let gy = y + 48; gy < y + h - 24; gy += 24) {
+      ctx.beginPath();
+      ctx.moveTo(x + 24, gy);
+      ctx.lineTo(x + w - 24, gy);
+      ctx.stroke();
+    }
+    // Red margin line along left edge of clipboard pad
+    ctx.strokeStyle = 'rgba(200, 72, 54, 0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x + 30, y + 26);
+    ctx.lineTo(x + 30, y + h - 24);
+    ctx.stroke();
+    ctx.restore();
+
+    // Brushed-steel top spring clamp
+    const clipW = 136;
+    const clipX = x + (w - clipW) * 0.5;
+    const clipY = y - 16;
+    drawRoundedRect(ctx, clipX, clipY + 4, clipW, 38, 10, 'rgba(20,10,4,0.34)');
+    const metal = ctx.createLinearGradient(0, clipY, 0, clipY + 34);
+    metal.addColorStop(0, '#E2E8F0');
+    metal.addColorStop(0.5, '#94A3B8');
+    metal.addColorStop(1, '#475569');
+    drawRoundedRect(ctx, clipX, clipY, clipW, 34, 10, metal, '#1E293B', 3);
+    drawRoundedRect(ctx, clipX + 26, clipY - 10, clipW - 52, 18, 9, '#CBD5E1', '#1E293B', 2.5);
+    ctx.save();
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(x + w * 0.5, clipY - 1, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#F8FAFC';
+    ctx.beginPath();
+    ctx.arc(clipX + 18, clipY + 17, 3.8, 0, Math.PI * 2);
+    ctx.arc(clipX + clipW - 18, clipY + 17, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (variant === 'trophy_cabinet') {
+    // Deep roasted mahogany cabinet with antique gold filigree border & dark velvet interior
+    const mahog = ctx.createLinearGradient(x, y, x, y + h);
+    mahog.addColorStop(0, '#4E2414');
+    mahog.addColorStop(0.5, '#34160B');
+    mahog.addColorStop(1, '#260E07');
+    drawRoundedRect(ctx, x, y, w, h, 26, mahog, '#160703', 4.5);
+
+    // Antique gold outer filigree frame
+    drawRoundedRect(ctx, x + 8, y + 8, w - 16, h - 16, 20, undefined, '#E8B84B', 2.6);
+
+    // Warm dark velvet inner showcase cavity
+    const velvet = ctx.createLinearGradient(x, y + 16, x, y + h - 16);
+    velvet.addColorStop(0, '#3F2316');
+    velvet.addColorStop(1, '#2B160D');
+    drawRoundedRect(ctx, x + 14, y + 14, w - 28, h - 28, 16, velvet, '#A67C2D', 2);
+
+    // Brass corner flourishes
+    ctx.save();
+    ctx.fillStyle = '#F5CE62';
+    ctx.strokeStyle = '#3B1C06';
+    ctx.lineWidth = 1.4;
+    const corners = [
+      [x + 18, y + 18],
+      [x + w - 18, y + 18],
+      [x + 18, y + h - 18],
+      [x + w - 18, y + h - 18],
+    ];
+    for (let i = 0; i < corners.length; i += 1) {
+      drawStarPath(ctx, corners[i][0], corners[i][1], 4, 6.5, 2.5);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (variant === 'chili_alert') {
+    // Charcoal-iron & spicy crimson warning frame with diagonal hazard trim
+    const iron = ctx.createLinearGradient(x, y, x, y + h);
+    iron.addColorStop(0, '#4A1818');
+    iron.addColorStop(1, '#290B0B');
+    drawRoundedRect(ctx, x, y, w, h, 26, iron, '#160404', 4.5);
+
+    // Glowing ember rim
+    drawRoundedRect(ctx, x + 5, y + 5, w - 10, h - 10, 22, undefined, accent, 3);
+
+    // Warm parchment-tinted alert face inside dark iron trim
+    const face = ctx.createLinearGradient(x, y + 20, x, y + h - 20);
+    face.addColorStop(0, '#FFF1E6');
+    face.addColorStop(1, '#F5CEBC');
+    drawRoundedRect(ctx, x + 13, y + 22, w - 26, h - 44, 16, face, '#991B1B', 2.4);
+
+    // Diagonal caution stripes across top & bottom iron bars
+    ctx.save();
+    for (const barY of [y + 8, y + h - 18]) {
+      roundedRectPath(ctx, x + 22, barY, w - 44, 10, 4);
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = '#B91C1C';
+      ctx.fillRect(x + 22, barY, w - 44, 10);
+      ctx.fillStyle = '#FACC15';
+      for (let sx = x + 10; sx < x + w; sx += 24) {
+        ctx.beginPath();
+        ctx.moveTo(sx, barY + 10);
+        ctx.lineTo(sx + 10, barY);
+        ctx.lineTo(sx + 20, barY);
+        ctx.lineTo(sx + 10, barY + 10);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (variant === 'chalkboard') {
+    // Hanging dark slate-green warung chalkboard with twin twine suspension ropes
+    ctx.save();
+    ctx.strokeStyle = '#C99C67';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + 48, y + 4);
+    ctx.lineTo(x + 76, y - 34);
+    ctx.moveTo(x + w - 48, y + 4);
+    ctx.lineTo(x + w - 76, y - 34);
+    ctx.stroke();
+    ctx.fillStyle = '#F2C14E';
+    ctx.strokeStyle = '#3A1806';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x + 48, y + 12, 5, 0, Math.PI * 2);
+    ctx.arc(x + w - 48, y + 12, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    const frame = ctx.createLinearGradient(x, y, x, y + h);
+    frame.addColorStop(0, '#9B6032');
+    frame.addColorStop(1, '#583015');
+    drawRoundedRect(ctx, x, y, w, h, 24, frame, '#261005', 4.5);
+
+    const slate = ctx.createLinearGradient(x, y + 14, x, y + h - 14);
+    slate.addColorStop(0, '#2B4236');
+    slate.addColorStop(1, '#1B2C24');
+    drawRoundedRect(ctx, x + 14, y + 14, w - 28, h - 28, 16, slate, '#15201A', 2.4);
+
+    // Subtle chalk-dust inner border
+    ctx.save();
+    roundedRectPath(ctx, x + 22, y + 22, w - 44, h - 44, 12);
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.24)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([7, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
+
+  if (variant === 'receipt') {
+    // Crisp cream warung serving receipt with serrated top & bottom edges
+    const toothW = 16;
+    const teeth = Math.max(8, Math.round(w / toothW));
+    const step = w / teeth;
+
+    const traceReceipt = (offY: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x, y + 10 + offY);
+      for (let i = 0; i < teeth; i += 1) {
+        ctx.lineTo(x + i * step + step * 0.5, y + offY);
+        ctx.lineTo(x + (i + 1) * step, y + 10 + offY);
+      }
+      ctx.lineTo(x + w, y + h - 10 + offY);
+      for (let i = teeth - 1; i >= 0; i -= 1) {
+        ctx.lineTo(x + i * step + step * 0.5, y + h + offY);
+        ctx.lineTo(x + i * step, y + h - 10 + offY);
+      }
+      ctx.closePath();
+    };
+
+    ctx.save();
+    traceReceipt(8);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    ctx.fill();
+
+    const paper = ctx.createLinearGradient(x, y, x, y + h);
+    paper.addColorStop(0, '#FFFDF5');
+    paper.addColorStop(1, '#F2E3BF');
+    traceReceipt(0);
+    ctx.fillStyle = paper;
+    ctx.fill();
+    ctx.strokeStyle = '#5D3518';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    // Inner dashed sepia receipt trim
+    roundedRectPath(ctx, x + 14, y + 18, w - 28, h - 36, 12);
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.52;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
+
+  // Default: 'warung' — walnut frame, cream parchment, brass rivets & scalloped awning
+  const wood = ctx.createLinearGradient(x, y, x, y + h);
+  wood.addColorStop(0, '#854A24');
+  wood.addColorStop(1, '#4C2610');
+  drawRoundedRect(ctx, x, y, w, h, 26, wood, '#261005', 4.5);
+
+  const paper = ctx.createLinearGradient(x, y + 12, x, y + h - 12);
+  paper.addColorStop(0, '#FCF2DA');
+  paper.addColorStop(1, '#ECD6AA');
+  drawRoundedRect(ctx, x + 11, y + 11, w - 22, h - 22, 19, paper, '#B5813D', 2.5);
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(138, 86, 36, 0.08)';
+  ctx.lineWidth = 1.5;
+  for (let gy = y + 36; gy < y + h - 28; gy += 28) {
+    ctx.beginPath();
+    ctx.moveTo(x + 22, gy);
+    ctx.lineTo(x + w - 22, gy);
+    ctx.stroke();
+  }
+  roundedRectPath(ctx, x + 19, y + 19, w - 38, h - 38, 14);
+  ctx.strokeStyle = accent;
+  ctx.globalAlpha = 0.52;
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([6, 5]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  ctx.save();
+  ctx.fillStyle = '#F2C14E';
+  ctx.strokeStyle = '#3A1806';
+  ctx.lineWidth = 1.4;
+  const rivets = [
+    [x + 15, y + h - 15],
+    [x + w - 15, y + h - 15],
+    [x + 15, y + 15],
+    [x + w - 15, y + 15],
+  ];
+  for (let i = 0; i < rivets.length; i += 1) {
+    ctx.beginPath();
+    ctx.arc(rivets[i][0], rivets[i][1], 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  drawWarungAwning(ctx, x - 6, y - 16, w + 12, 46, uiAtlas);
+}
+
 export function drawStampBadge(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -399,7 +769,7 @@ export function drawStampBadge(
   ctx.rotate(angleRad);
   ctx.scale(scale, scale);
 
-  ctx.font = '900 18px "Trebuchet MS", "Arial Rounded MT Bold", sans-serif';
+  ctx.font = fontSpec(900, 18);
   const tw = ctx.measureText(text).width;
   const w = Math.max(122, tw + 34);
   const h = 42;

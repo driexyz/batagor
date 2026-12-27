@@ -1,6 +1,6 @@
 {
   "name": "batagor-master",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "private": true,
   "description": "Batagor Master (TikTok) & Batagor Slayer (Android/Play Store) — Bandung/Sundanese street-food arcade slicer",
   "type": "module",
@@ -26,6 +26,7 @@
   "devDependencies": {
     "@capacitor/android": "^8.7.2",
     "@capacitor/cli": "^8.7.2",
+    "@fontsource/fredoka": "^6.0.0",
     "@types/node": "^22.20.8",
     "esbuild": "^0.24.2",
     "tsx": "^4.23.16",

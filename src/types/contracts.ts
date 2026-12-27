@@ -256,6 +256,15 @@ export interface SafeArea {
   right: number;
 }
 
+export interface LogicalViewportBounds {
+  left: number; // <= 0
+  top: number; // <= 0
+  right: number; // >= LOGICAL_WIDTH
+  bottom: number; // >= LOGICAL_HEIGHT
+  width: number; // right - left
+  height: number; // bottom - top
+}
+
 export interface SystemMetrics {
   windowWidth: number;
   windowHeight: number;
@@ -265,6 +274,8 @@ export interface SystemMetrics {
   capsuleClearanceBottom: number; // bottom of top capsule zone in logical coords
   localeHint: Locale;
   platformName: 'tiktok' | 'web' | 'android';
+  bleed?: LogicalViewportBounds; // full physical screen bounds in logical coords
+  screenSafeInset?: SafeArea; // raw device cutout/bar insets in logical units (never clamped by offsetY)
 }
 
 export interface PlatformImage {
@@ -372,6 +383,7 @@ export interface AssetManifest {
     koin: string;
     revisitReward180: string;
     logo: string;
+    uiAtlas: string;
   };
   audio: Record<AudioId, string>;
 }

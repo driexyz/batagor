@@ -124,6 +124,7 @@ export const ASSET_MANIFEST: AssetManifest = {
     koin: 'assets/icons/koin.png',
     revisitReward180: 'assets/icons/revisit-reward-koin-180.png',
     logo: 'assets/icons/logo.png',
+    uiAtlas: 'assets/ui/ui_atlas.png',
   },
   audio: {
     swipe_1: 'assets/audio/swipe_1.mp3',

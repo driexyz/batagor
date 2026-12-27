@@ -1,10 +1,29 @@
 # Roadmap — Batagor Master (TikTok) & Batagor Slayer (Android)
 
-Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — batas ketat `4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.6.1` / `versionCode 10`).
+Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — batas ketat `4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.7.0` / `versionCode 11`).
 
 ---
 
 ## Rilis Saat Ini
+
+### v1.7.0 — Polish Anti-AI-Slop, Multi-Resolusi Full-Bleed & Overhaul UI/VFX
+
+Fokus: mengeksekusi seluruh 3 gelombang perbaikan hasil kritik UI/UX, artistik 2D, dan rekayasa multi-resolusi agar kualitas visual setara game unggulan di semua rasio layar ponsel/tablet tanpa mengorbankan 60 FPS atau batas `4.00 MB` TikTok.
+
+- **Wave C — Aset 2D Anti-AI-Slop (`scripts/process-assets.py`)**
+  - Mengganti 4 papan (*board*) menjadi ilustrasi 2D matte hangat: `board_gedung_sate`, `board_sudirman_cibadak`, `board_pasupati`, dan `board_lembang`.
+  - Menghapus bingkai stiker putih di sprite hasil *sheet*, membersihkan kebocoran magenta (`0` piksel bocor), kompresi `pngquant`, mengunci `logo.png` tepat `256×256`, menjaga `revisit-reward-koin-180.png` sebagai RGBA 32-bit (`colorType=6`), serta memperbaiki potongan autotomi `cicak_body.png` & `cicak_tail.png`.
+  - Total aset visual terproses: `78 file = 1.822 MB` (`< 2.2 MB`).
+- **Wave A — Full-Bleed Multi-Resolusi & Safe-Area Insets**
+  - Menambahkan plugin native [`DisplayInsetsPlugin.java`](../android/app/src/main/java/com/darderdor/batagorslayer/DisplayInsetsPlugin.java) dan mengaktifkan `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` / `SHORT_EDGES` di [`MainActivity.java`](../android/app/src/main/java/com/darderdor/batagorslayer/MainActivity.java).
+  - Memperbarui seluruh adapter platform (`androidAdapter.ts`, `tiktokAdapter.ts`, `webMockAdapter.ts`, `ttminis.d.ts`) untuk *full-bleed* `9:16`, `20:9`, dan `4:3` (**`0` piksel *letterbox/pillarbox* `#1C120D`**), *safe-area inset* notch/gesture bar, kapsul TikTok, `onWindowResize`, `tt.loadFont`, dan pemetaan sentuhan di area *bleed*.
+- **Wave B — Font Display, Atlas Ikon 2D, Hub Harian, 6 Skin Modal & VFX Aditif**
+  - Font display tunggal **`BatagorDisplay` (`Fredoka-Bold`)** via `src/game/typography.ts` (`15.4 KB` `.woff2` web/Android, `35.0 KB` `.ttf` TikTok) + auto-fit teks `drawAutoFitOutlinedText()` & `drawButton()` untuk string ID/EN.
+  - Atlas ikon 2D **`assets/ui/ui_atlas.png` (`512×256`, `46.1 KB`, `0` magenta leak)** lewat `scripts/build-ui-atlas.py` & `src/game/uiAtlas.ts`.
+  - Penyatuan modal **`HARIAN`** 2 tab (`MISI HARIAN` & `TANTANGAN`) dengan badge gabungan.
+  - 6 tema modal berbeda di `src/game/drawUtils.ts`: `warung`, `clipboard`, `trophy_cabinet`, `chili_alert`, `chalkboard`, dan `receipt` + papan kayu & garis buku kontinyu penuh pada Peta Saga.
+  - Efek **`lighter` aditif** untuk jejak bilah tebasan, kilatan, partikel bintang/berlian, dan ring + klip kotak *preview* pisau di `TOKO WARUNG` agar kilatan `Golok Sunda` & `Sumpit Emas` tetap rapi di dalam bingkai.
+- **Verifikasi `v1.7.0`**: `typecheck` 0 error, `vitest` **11/11 file (91/91 tes)** PASS, `dist/ttmg` **`2.43 MB / 4.00 MB`** (`114` file, `audit:ttmg` PASS), Android `BUILD SUCCESSFUL`, QA visual Playwright `9:16` / `20:9` (simulasi inset `36px/24px`) / `4:3` (`0` error console/page, `0` bar `#1C120D`, sentuhan area *bleed* aktif).
 
 ### v1.6.1 — Upgrade Voice SFX Sunda (Gemini TTS)
 
@@ -101,30 +120,122 @@ Fokus: memperkaya variasi visual, mekanik risiko-hadiah, pengalaman opening para
 
 ---
 
-## Rencana Pengembangan (Upcoming)
+## Rencana Pengembangan (Upcoming) — Roadmap Retensi (`v1.8.0` – `v2.0.0`)
 
-### Visi Ekspansi Franchise — Tur Kuliner Nusantara (v1.7.0+ – v2.0.0+)
+Disusun dari audit bersama **Retention Game Designer** (ekonomi, progresi, loop D1–D30+) dan **Coherent Game Artist / Art Director** (identitas visual anti-AI-slop, tata letak multi-resolusi `9:16` / `20:9` / `4:3`, dan disiplin anggaran `< 4.00 MB` TikTok).
 
-Memanfaatkan arsitektur `regionId` yang sudah disiapkan sejak `v1.5.0` untuk menghadirkan Selektor Peta Wilayah lintas kota & provinsi Indonesia lengkap dengan jajanan khas dan landmark ikonik masing-masing.
+**Prinsip Non-Negosiasi:** tanpa sistem *energy/5-heart timer*, tanpa *pay-to-win*, iklan berhadiah 100% opsional, patuh rating **`Everyone 3+`**, 60 FPS Canvas 2D, hitbox tombol `TITLE` terkunci (`android-hooks.test.ts`), dan tidak menambah *skin* modal baru di luar 6 permukaan `v1.7.0` + Paspor Kuliner.
 
-- **Strategi Pengelolaan Ukuran Paket Dual-Platform**
-  - **Android (Google Play)**: **Play Asset Delivery (PAD)** / *on-demand regional packs* agar unduhan awal tetap ringan.
-  - **TikTok Native Mini Games (batas ketat `4.00 MB`)**: *TikTok Subpackages* (`subpackages` di `game.json`) atau rotasi *Tur Musiman (Seasonal Tour)*.
-- **`v1.7.0` — Region 2: Tur Jawa Barat (*Priangan & Pantura*)**
-  - **Subang** — *Nanas Madu Subang* (segar manis, cipratan jus keemasan)
-  - **Cirebon** — *Udang Cirebon* (sajian/kerupuk udang gurih pesisir)
-  - **Garut** — *Kerupuk Seblak Rafael* (kerupuk mawar pedas kencur viral)
-  - **Tasikmalaya** — *Kupat Tahu Tasik* (ketupat & tahu bumbu kacang khas Priangan Timur)
-- **`v1.8.0` — Region 3: Tur Jawa Tengah, DIY & Jawa Timur**
-  - **Semarang** — *Lumpia Semarang* & *Perkedel*
-  - **Yogyakarta** — *Tengkleng Jogja*
-  - **Madiun** — *Pecel Madiun*
-  - **Surabaya** — *Ote-Ote Surabaya* (bakwan udang/weci khas Suroboyo)
-- **`v2.0.0` — Region 4: Tur Nusantara (*Lintas Pulau*)**
-  - **Palembang** — *Pempek Palembang* (kapal selam/lenjer + cuko)
-  - **Makassar** — *Jalangkote* (pastel renyah + sambal cair)
-  - **Manado** — *Panada* (roti goreng isi cakalang pedas)
-  - Terbuka untuk destinasi Nusantara berikutnya (Padang, Bali, Medan, Pontianak, dll.) sebagai update live-ops musiman.
+---
+
+### 1. Diagnosis Celah Retensi & Inflasi Koin (`v1.7.0` Baseline)
+
+| Sumber Koin Saat Ini | Koin Kacang | Total *Coin Sink* Toko Warung Saat Ini | Koin Kacang |
+|---|---:|---|---:|
+| Bandung Normal (`1-1..7-5`) + Boss Chests + Vaults + Skor | **~6.245** | 4 Pisau berbayar (`150+300+500+650`) | `1.600` |
+| Mode Pedas (`36..70` + Vaults `125★..210★`) | `~9.028` | 6 Talenan berbayar (`250..1.100`) | `4.050` |
+| Hub Harian (`~473/hari` ≈ `3.310/mgg`) + Trofi | `~3.610+` | Sink berulang / *plating* / *prestige* | **`0`** |
+| **Total Pekan 1 (Normal saja)** | **`~6.245`** | **TOTAL SINK SEUMUR HIDUP SAAT INI** | **`5.650`** |
+
+- **Masalah Utama:**
+  1. **Inflasi Minggu ke-1:** Menamatkan Bandung Normal saja sudah memborong seluruh Toko Warung (`5.650 Koin`), sehingga koin dari Mode Pedas, Misi Harian, dan iklan berhadiah menjadi koin mati di Hari ke-5–7.
+  2. **Rookie Funnel D1:** Saat `totalSliced === 0`, mengiris item mengambang di Layar Judul melempar pemain baru ke **Mode Klasik** (*instant-death* Bom Cabai), melewati Stage `1-1` (*Pesanan Pertama*) yang bebas hazard.
+  3. **Streak Reset Keras (`dailyChallenge.ts`):** Absen 1 hari langsung mereset *streak* & progres peti 3/7 hari ke `0` tanpa pelindung.
+  4. **Belum Ada Loop Koleksi/Mastery:** 22 entitas unik hanya tercatat sebagai angka tunggal `totalSliced`, belum ada kompendium **Buku Resep**.
+  5. **Tab Wilayah Kosong & Share Pasif:** `JBR/JTG/JTM/NSR` masih berupa halaman *Segera Hadir*, sementara Share Card belum memiliki kode tantangan teman.
+
+---
+
+### 2. Ringkasan Fase, Coin Sink Kumulatif & Anggaran Paket
+
+| Rilis | Tema Utama | Target Retensi (KPI) | Sink Koin Kumulatif | Estimasi `dist/ttmg` Utama |
+|---|---|---|---:|---:|
+| **`v1.7.0`** *(Live)* | Polish Anti-AI-Slop, Full-Bleed Multi-Res & UI/VFX | Baseline visual & konversi | `5.650` | **`2.43 MB / 4.00 MB`** (`1.57 MB` sisa) |
+| **`v1.8.0`** | **Absen Warung, Buku Resep & Tur Jawa Barat (`JBR`)** | D1 `+6–9pp`, D7 `+5–8pp`, survival streak `>65%` | **`11.200+`** *(+150/mgg)* | **`~2.89 MB / 4.00 MB`** (`+475 KB`, single) |
+| **`v1.9.0`** | **Meja Saji (Plating), Shift Malam & Tur Jawa (`JTG`+`JTM`)** | D14–D30 `+6–10pp`, durasi sesi `+25%` | **`28.250+`** | **`~3.46 MB / 4.00 MB`** (`+578 KB`, single*) |
+| **`v2.0.0`** | **Tur Nusantara (`NSR`), Festival Mingguan & Renovasi Gerobak** | D30+ `10–14%+`, retensi mingguan `>35%` | **`52.650+`** | **`~2.70 MB / 4.00 MB`** *(via `subpackages`)* |
+
+*\*Guard otomatis: jika RC `v1.9.0` melewati `3.65 MB`, pecah `subpkg_jtm` (`~220 KB`) lebih awal. Di Android (AAB), seluruh 5 wilayah tetap dibundel lokal (~4.5 MB, instan 0 ms).*
+
+---
+
+### 3. Spesifikasi Terpadu per Rilis (Desain × Artistik)
+
+#### `v1.8.0` — Absen Warung, Buku Resep & Tur Jawa Barat (`JBR`)
+1. **D1 Smart Entry, 7-Day Absen Warung & Kupon Cuti (Pelindung Streak)**
+   - Saat `totalSliced === 0`, swipe item di Layar Judul masuk **Stage `1-1`** (0 hazard) + *hook* hari ke-2 di layar hasil (*"Balik besok: Absen Hari 2 dapat +100 Koin!"*).
+   - **Tab 1 di `clipboard` Hub `HARIAN`** (3 tab ringkas: **`ABSEN | MISI | TANTANGAN`** / **`CHECK-IN | MISSIONS | DAILY`**, `tabW = 138px`, titik notifikasi merah dipindah ke sudut luar rim tab agar tidak memotong teks). Grid `3×2` (Hari 1–6: `+50`, `+100`, `1× Kupon Cuti`, `+150`, `Uji Pisau 24 Jam`, `+250`) + banner emas Hari 7 (`+400` & stempel *Absen Emas*; siklus berikutnya `+500`).
+   - **Kupon Cuti** (stok maks `3`): otomatis menyelamatkan *streak* saat absen 1 hari; bisa dibeli **`150 Koin`** (sink berulang) atau opsional Rewarded Ad `streak_rescue` bila stok `0`.
+   - **Micro-Nudge Halus:** titik emas kecil `6.5px` tanpa angka di sudut `shopRect` Layar Judul (tunduk pada badge merah `HARIAN`, hitbox utuh) + strip kupon `32px` di dalam kartu `receipt` `GAME_OVER` bila ada misi harian `≥ 70%` selesai.
+2. **Buku Resep Mang (Kompendium & Mastery 4 Tier)**
+   - **Tab 2 di `LIGA JURAGAN`** (`TROFI | RESEP` / `TROPHIES | RECIPES`). Kartu krem `#FCF2DA` grid **`3×3` berhalaman (`‹ 1/3 ›`)** di dalam kabinet beludru gelap `trophy_cabinet`.
+   - 4 Tier per jajanan (`0` siluet `???`, **Cicip `15`**, **Langganan `75`** bingkai perak, **Andalan `200`** segel lilin emas + stiker Share Card, **Legenda `500`** segel foil merah-emas) + popover detail *lore* & klaim koin (`+25/+50/+100/+150`).
+3. **Region 2 Live — Tur Jawa Barat (`JBR`: 20 Normal + 20 Pedas = 120★)**
+   - Terbuka penuh usai **Bandung Stage 35 (Lembang Normal)** + **1× Tiket Cicip Subang** gratis usai **Stage 15** (pita voucher emas di Stage `JBR 1-1`).
+   - 4 bab & jajanan: **Subang** (*Nanas Madu* — daya tarik kombo ringan), **Cirebon** (*Udang Pesisir* — `+2 Poin`), **Garut** (*Kerupuk Seblak Rafael* — perpanjang jendela kombo `+0.18 dtk`), **Tasikmalaya** (*Kupat Tahu* — irisan ganda opsional).
+   - 4 talenan (`700..1.100`, total `3.600 Koin`), 4 *postcard* landmark, dan 2 pisau kosmetik (`pisau_nanas` `750`, `kujang_sunda` `1.200` — jejak prosedural 0 KB).
+4. **Share Card v2 & Ekspansi Tunggal `ui_atlas.png` (`512×256` → `512×320`)**
+   - Share Card `540×720`: kapsul *streak* kiri atas, stempel wilayah kanan atas, 1 pil Gelar Aktif terpadu, Gunung Batagor bersih di tengah, footer kode `#HARI-YYYY-MM-DD`, bonus **`+25 Koin/hari`**.
+   - Tambah 1 baris (`y=256`, 8 slot `64×64`) pada `ui_atlas.png` sekaligus untuk seluruh `v1.8–v2.0` (`+~20 KB`): `calendar_stamp`, `ticket_cuti`, `recipe_book`, `share_card`, `plate_atelier`, `night_lantern`, `festival_banner`, `gerobak_wrench`.
+
+#### `v1.9.0` — Meja Saji (Plating Atelier), Shift Malam & Tur Jawa (`JTG` + `JTM`)
+1. **Meja Saji (`SAJIAN` — Tab 3 `TOKO WARUNG`, total sink `10.200 Koin`)**
+   - Tab `PISAU | TALENAN | SAJIAN` (`144px` masing-masing) dilengkapi **panggung mini-plating `144px`** di bagian atas + 3 sub-filter `PIRING | MANGKOK | TOPPING`.
+   - **5 Piring** (`356×250` RGBA, tunduk pada **Hukum Cekungan Terang / *Bright-Basin Law*** agar tumpukan batagor emas tak pernah menyatu dengan piring): `piring_ayam_jago` (Gratis), `piring_anyaman_bambu` (`400`, **dialasi daun pisang hijau `#4D8B31`**), `piring_keramik_cirebon` (`800`, cekungan porselen biru pucat `#EEF6FA` + Mega Mendung di tepi), `piring_batik_jogja` (`1.200`, cekungan krem gading `#FBF2DC` + Parang di bibir), `piring_sultan_emas` (`2.200`, enamel mutiara `#FFF8EA` + bingkai emas 24K).
+   - **4 Mangkok Bumbu** (`160×160` RGBA): `mangkok_kacang` (Gratis), `cobek_batu_sambal` (`550`), `mangkok_cuko_palembang` (`900`), `mangkok_kuah_emas` (`1.500`).
+   - **4 Hiasan Puncak** (`toppers_atlas.png` `384×128`, ~14 KB): `none`, `kerupuk_putih` (`350`), `tusuk_gedung_sate` (`700`), `mahkota_juragan` (`1.600` / gratis di `210★`).
+2. **Shift Malam (*Antrean Pelanggan* — Endless Skill Mode)**
+   - Timer `25 dtk`, `+8 dtk`/pesanan (maks `35 dtk`), Tip Multiplier `1.0× → 3.0×`, **Rombongan VIP** tiap pesanan ke-5, `1×` *rescue* opsional (`shift_continue`), leaderboard GPGS `shift_malam_orders`.
+   - **Tanpa merusak HUD atau Layar Judul:** diakses lewat Hero Card `68px` di Tab 1 `LIGA JURAGAN` (4 stat dipadatkan `54px`, 12 trofi dipaginasi `2×2` `‹ 1/3 ›`) & pembagian tombol `dcRect` di header Peta Saga (`[HARIAN] | [SHIFT MALAM]`). Tiket pesanan memakai ulang slot `pillY` sebagai struk kertas bergerigi.
+3. **Regions 3 & 4 Live — Tur `JTG` & `JTM` (40 Stage incl. Pedas = 120★)**
+   - **Semarang** (*Lumpia Semarang* — `+2 Poin`), **Yogyakarta** (*Tengkleng Jogja* — **mangkok terakota kuah gulai kuning hangat ramah `Everyone 3+`, tanpa tulang mentah**; menetralkan 1 hazard terdekat), **Madiun** (*Pecel Madiun* — pincuk daun pisang, bonus `2×` irisan berikutnya), **Surabaya** (*Ote-Ote* — muncul kembar).
+   - 4 talenan (`900..1.300` = `4.300 Koin`), 4 landmark, 2 pisau (`sumpit_wayang` `1.100`, `sodet_suroboyo` `1.450`), +6 trofi baru (total 12).
+4. **Kode Tantangan Teman (0 KB)**
+   - Kode 6 karakter (`KODE: X7K-92P`) pada Share Card + tombol **Tantang Kode** di Hub Harian + kapsul emas `TARGET {score}` di sub-slot `BEST` HUD (berubah hijau `✓ MENANG!` saat terlampaui).
+
+#### `v2.0.0` — Tur Nusantara (`NSR`), Festival Mingguan & Renovasi Gerobak
+1. **Region 5 Live — Tur Nusantara (`NSR`: 15 Normal + 15 Pedas = 90★)**
+   - **Palembang** (*Pempek Palembang* — cipratan cuko memperlambat hazard), **Makassar** (*Jalangkote* — `+1 Koin` dalam kombo `3+`), **Manado** (*Panada Cakalang* — 3 irisan memicu Mini-Frenzy `3 dtk`).
+   - 3 talenan (`3.600 Koin`), 3 landmark, 2 pisau (`bilah_ampera` `1.300`, `ombak_bunaken` `1.500`), **Sampul Paspor Emas Nusantara** + toggle *Menu Campuran Nusantara*.
+2. **Festival Kuliner Mingguan (`FESTIVAL` — Tab 3 `LIGA JURAGAN`: `TROFI | RESEP | FESTIVAL`)**
+   - 8 modifier mingguan deterministik berbasis ISO-week (`YYYY-Www`, tanpa server), 5 divisi (`Kaki Lima` → `Legenda Nusantara`), peti hadiah mingguan (`+250..1.000 Koin`), dan stiker koleksi (`passport_stickers_atlas.png` `256×256`, ~26 KB).
+3. **Renovasi Gerobak (`GEROBAK` — Tab 4 `TOKO WARUNG`, sink `~18.000 Koin`)**
+   - Rel kayu terbenam 4-tab (`PISAU | TALENAN | SAJIAN | GEROBAK` / `BLADES | BOARDS | PLATES | CART`) + **Diorama Gerobak `148px`**.
+   - 5 modul × 3 tier visual memakai **`gerobak_props_atlas.png` (`512×256`, ~55 KB)**: *Tenda & Lampu*, *Kayu & Roda*, *Kompor & Wajan*, *Etalase & Stiker*, dan *Kotak Tip Pelanggan* (bonus sambutan harian `+20 / +40 / +75 Koin/hari`).
+   - Tunduk pada **Hukum Bingkai Tepi (*Perimeter Framing Law*)**: props di Layar Judul hanya menghiasi bingkai luar & plakat peringkat kuningan (`y=790..820`), menjaga stack CTA tengah 100% bersih dan hitbox terkunci.
+4. **TikTok `subpackages` & Live-Ops Musiman Prosedural (0 KB)**
+   - Memindahkan `subpkg_jbr` (`440 KB`), `subpkg_jtg` (`220 KB`), `subpkg_jtm` (`220 KB`), dan `subpkg_nsr` (`330 KB`) ke *subpackage* TikTok (`main = ~2.70 MB`, Bandung instan 100%).
+   - **Travel-Stamp Loader** (tanpa layar hitam/spinner): halaman buku langsung terbuka 0 ms dengan pita progres sepia + gerobak kayu mini meluncur saat mengunduh paket wilayah.
+   - Overlay musiman prosedural 0 KB (Ramadhan/Lebaran, HUT RI 17 Agustus, Imlek, Tahun Baru) khusus di header Title & Saga Map.
+
+---
+
+### 4. Kontrak Konsistensi Visual & Anti-AI-Slop (Designer × Artist)
+
+#### Palet Aksen Provinsi Paspor Kuliner (Kertas Dasar Krem Terkunci `#FBF2DC` / Pedas `#FBE2C6`)
+
+| Provinsi | Warna Tab / Bibir | Garis Margin | Judul / Tinta Menu | Washi Tape & Motif | Tinta Rute Terbuka | Coretan Sepia 2D |
+|---|---|---|---|---|---|---|
+| **BDG** | `#F4A926` / `#B4690E` | `#B64E38` | `#7E2318` | `#C85C3A` · Batik Diamond | `#C86D12` | Batagor, Limau, Cabai |
+| **JBR** | `#C96D50` / `#8F432B` | `#B85234` | `#8A321B` | `#C96D50` · Mega Mendung | `#C2512D` | Nanas, Udang, Ketupat |
+| **JTG** | `#4F929F` / `#2F6470` | `#2F6E7A` | `#1F4F5A` | `#3D7F8C` · Parang | `#2B7A88` | Gunungan, Lumpia, Teratai |
+| **JTM** | `#6C9B60` / `#466C3C` | `#4A7C44` | `#2F592B` | `#5B8A50` · Kawung | `#3D7A38` | Pincuk, Ombak, Rempeyek |
+| **NSR** | `#C8AC54` / `#8D762D` | `#A67C21` | `#6E4609` | `#B88A24` · Songket | `#B87D14` | Phinisi, Ampera, Karang |
+
+#### Kunci Prompt & Gerbang QA Aset (`scripts/process-assets.py` & `build-ui-atlas.py`)
+- **Gaya Wajib:** ilustrasi 2D *hand-painted matte* hangat, outline cokelat tua `#3B1A08`, latar chroma murni `#FF00FF`, **tanpa** tepi stiker putih, bayangan jatuh, teks, 3D CGI, atau neon plastik; ramah **`Everyone 3+`**.
+- **Audit Otomatis Wajib:** **`0` piksel bocor magenta**, **`white_edge ≤ 3.0%`**, `pngquant` untuk sprite/atlas (kecuali `revisit-reward-koin-180.png` wajib tetap `colorType=6`), JPEG progresif `q75` (`540×960`) untuk papan/landmark baru (`~42–44 KB`).
+- **Disiplin UI:** satu font (`BatagorDisplay`), maks 3 tab (`clipboard`/`trophy_cabinet`) atau 4 segmen (`warung`), label ≤ 9 karakter (ID/EN), serta wajib lulus QA visual 3 viewport (`9:16`, `20:9` + inset + kapsul TikTok, `4:3`).
+- **Ekspansi Lanjutan (`v2.1+` Plug-and-Play):** Padang (*Keripik Balado*), Bali (*Sate Lilit / Pie Susu*), Medan (*Bika Ambon*), Pontianak (*Chai Kue*).
+
+#### Tabel Anggaran KB Aset Terpadu (`dist/ttmg`, Batas `4.00 MB`)
+
+| Rilis | Aset Baru & Format Kompresi | Delta | Total Utama (`dist/ttmg`) | Sisa Headroom |
+|---|---|---:|---:|---:|
+| **`v1.7.0`** | Baseline BDG (`7` board, `7` landmark, `19` entitas), `ui_atlas.png` `512×256`, `BatagorDisplay` | — | **`2.43 MB`** (`2.488 KB`) | `1.608 KB` |
+| **`v1.8.0`** | `JBR`: `4` board q75 (`168 KB`), `4` landmark q75 (`176 KB`), `12` PNG snack (`96 KB`), `ui_atlas` → `512×320` (`+20 KB`), JS (`+15 KB`) | `+475 KB` | **`2.89 MB`** (`2.963 KB`) | `1.133 KB` |
+| **`v1.9.0`** | `JTG`+`JTM`: `4` board (`168 KB`), `4` landmark (`176 KB`), `12` PNG snack (`96 KB`), `4` piring (`76 KB`), `3` mangkok (`30 KB`), `toppers_atlas` (`14 KB`), JS (`+18 KB`) | `+578 KB` | **`3.46 MB`** (`3.541 KB`) | `555 KB` |
+| **`v2.0.0`** | Pindah `subpkg_jbr/jtg/jtm` (`-880 KB`) + baru `subpkg_nsr` (`330 KB` on-demand); tambah main `gerobak_props_atlas` (`55 KB`) + `passport_stickers_atlas` (`26 KB`) + JS (`+22 KB`) | **`-777 KB`** *(main)* | **`2.70 MB`** (`2.764 KB`) *(total subpkg `1.21 MB`)* | **`1.332 KB`** |
 
 ---
 

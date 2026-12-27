@@ -281,6 +281,11 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
     };
 
     this.updateCanvasSize();
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      void document.fonts.load('700 24px "BatagorDisplay"').catch(() => {
+        // Fallback font stack stays active
+      });
+    }
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.updateCanvasSize());
@@ -331,11 +336,25 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
     this.offsetX = (this.cssWidth - LOGICAL_WIDTH * this.scale) / 2;
     this.offsetY = (this.cssHeight - LOGICAL_HEIGHT * this.scale) / 2;
 
+    const bleedLeft = -this.offsetX / this.scale;
+    const bleedTop = -this.offsetY / this.scale;
+    const bleedWidth = this.cssWidth / this.scale;
+    const bleedHeight = this.cssHeight / this.scale;
+
     this.cachedMetrics = {
       windowWidth: this.cssWidth,
       windowHeight: this.cssHeight,
       pixelRatio: this.dpr,
       safeArea: { top: 0, bottom: 0, left: 0, right: 0 },
+      screenSafeInset: { top: 0, bottom: 0, left: 0, right: 0 },
+      bleed: {
+        left: bleedLeft,
+        top: bleedTop,
+        right: bleedLeft + bleedWidth,
+        bottom: bleedTop + bleedHeight,
+        width: bleedWidth,
+        height: bleedHeight,
+      },
       capsuleClearanceRight: CAPSULE_CLEARANCE_RIGHT,
       capsuleClearanceBottom: CAPSULE_CLEARANCE_BOTTOM,
       localeHint: this.localeHint,
@@ -346,10 +365,15 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
   private clientToGamePoint(clientX: number, clientY: number, id: number): TouchPoint {
     const localX = clientX - this.rectLeft;
     const localY = clientY - this.rectTop;
+    const bleed = this.cachedMetrics.bleed;
+    const minX = bleed ? bleed.left : 0;
+    const maxX = bleed ? bleed.right : LOGICAL_WIDTH;
+    const minY = bleed ? bleed.top : 0;
+    const maxY = bleed ? bleed.bottom : LOGICAL_HEIGHT;
     return {
       id,
-      x: clamp((localX - this.offsetX) / this.scale, 0, LOGICAL_WIDTH),
-      y: clamp((localY - this.offsetY) / this.scale, 0, LOGICAL_HEIGHT),
+      x: clamp((localX - this.offsetX) / this.scale, minX, maxX),
+      y: clamp((localY - this.offsetY) / this.scale, minY, maxY),
     };
   }
 

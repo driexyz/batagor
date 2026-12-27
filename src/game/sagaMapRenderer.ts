@@ -1,15 +1,18 @@
 import {
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
+  type LogicalViewportBounds,
   type PlatformCanvas,
   type PlatformImage,
   type SagaDifficulty,
   type SagaProvinceTabId,
 } from '../types/contracts';
 import { getBladeDef } from './catalog';
+import { canClaimStreakChest } from './dailyChallenge';
 import { countClaimableDailyRewards } from './dailyMissions';
 import {
   createHitRegistry,
+  drawAutoFitOutlinedText,
   drawButton,
   drawOutlinedText,
   drawRoundedRect,
@@ -18,12 +21,13 @@ import {
   roundedRectPath,
 } from './drawUtils';
 import {
-  SAGA_VIEWPORT_BOTTOM,
   SAGA_VIEWPORT_TOP,
   type GameEngine,
 } from './engine';
 import { formatTemplate, type TranslationBundle } from './i18n';
 import type { LoadedAssets } from './renderer';
+import { fontSpec, getFontFamily } from './typography';
+import { drawAtlasIcon } from './uiAtlas';
 import {
   SAGA_PAPER_CENTER,
   SAGA_PAPER_LEFT,
@@ -46,7 +50,6 @@ import {
   type SagaVaultLayout,
 } from './sagaCatalog';
 
-const FONT_FAMILY = '"Trebuchet MS", "Arial Rounded MT Bold", "Helvetica Neue", sans-serif';
 const PAPER_W = SAGA_PAPER_RIGHT - SAGA_PAPER_LEFT; // 464px
 const TILE_HEIGHT = 512;
 const TILE_SLOT_COUNT = 3;
@@ -127,7 +130,7 @@ function traceRightTabPath(
   ctx.closePath();
 }
 
-/** Tiny crisp vector padlock icon (avoids OS emoji/glyph font quirks). */
+/** Tiny crisp padlock icon (prefers painted UI atlas, falls back to vector). */
 function drawMiniPadlock(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -135,7 +138,11 @@ function drawMiniPadlock(
   scale = 1,
   bodyColor = '#E7AE37',
   strokeColor = '#3E220D',
+  uiAtlas?: PlatformImage,
 ): void {
+  if (drawAtlasIcon(ctx, uiAtlas, 'padlock', cx, cy, 20 * scale)) {
+    return;
+  }
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
@@ -235,41 +242,48 @@ function drawSepiaDoodle(
   ctx.restore();
 }
 
-/** Rustic dark gerobak wood plank background behind the open scrapbook. */
-function drawWoodDesk(ctx: CanvasRenderingContext2D): void {
-  const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+/** Rustic dark gerobak wood plank background behind the open scrapbook (full-bleed). */
+function drawWoodDesk(ctx: CanvasRenderingContext2D, bleed: LogicalViewportBounds): void {
+  const grad = ctx.createLinearGradient(0, bleed.top, 0, bleed.bottom);
   grad.addColorStop(0, '#5B371F');
   grad.addColorStop(0.5, '#432512');
   grad.addColorStop(1, '#54311B');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+  ctx.fillRect(bleed.left, bleed.top, bleed.width, bleed.height);
 
-  // Subtle horizontal plank seams
-  const seams = [92, 238, 392, 546, 704, 858];
-  ctx.strokeStyle = 'rgba(22, 10, 3, 0.42)';
+  // Subtle horizontal plank seams covering full bleed height & width
   ctx.lineWidth = 2;
-  for (let i = 0; i < seams.length; i += 1) {
+  const firstSeam = Math.floor(bleed.top / 154) * 154 + 92;
+  for (let sy = firstSeam; sy < bleed.bottom; sy += 154) {
+    ctx.strokeStyle = 'rgba(22, 10, 3, 0.42)';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(0, seams[i]);
-    ctx.lineTo(LOGICAL_WIDTH, seams[i]);
+    ctx.moveTo(bleed.left, sy);
+    ctx.lineTo(bleed.right, sy);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(176, 122, 76, 0.14)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, seams[i] + 2);
-    ctx.lineTo(LOGICAL_WIDTH, seams[i] + 2);
+    ctx.moveTo(bleed.left, sy + 2);
+    ctx.lineTo(bleed.right, sy + 2);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(22, 10, 3, 0.42)';
-    ctx.lineWidth = 2;
   }
 
   // Light wood grain streaks
   ctx.strokeStyle = 'rgba(228, 178, 122, 0.08)';
   ctx.lineWidth = 1.4;
-  for (let gy = 18; gy < LOGICAL_HEIGHT; gy += 34) {
+  const firstGrain = Math.floor(bleed.top / 34) * 34 + 18;
+  for (let gy = firstGrain; gy < bleed.bottom; gy += 34) {
     ctx.beginPath();
-    ctx.moveTo(0, gy);
-    ctx.bezierCurveTo(160, gy + ((gy % 3) - 1) * 4, 380, gy - ((gy % 2) ? 3 : -2), LOGICAL_WIDTH, gy + 1);
+    ctx.moveTo(bleed.left, gy);
+    ctx.bezierCurveTo(
+      bleed.left + bleed.width * 0.3,
+      gy + ((Math.round(gy) % 3) - 1) * 4,
+      bleed.left + bleed.width * 0.7,
+      gy - ((Math.round(gy) % 2) ? 3 : -2),
+      bleed.right,
+      gy + 1,
+    );
     ctx.stroke();
   }
 }
@@ -490,6 +504,7 @@ export class SagaMapRenderer {
     h: number,
     isActive: boolean,
     isPressed: boolean,
+    uiAtlas?: PlatformImage,
   ): void {
     const pressOffset = isPressed ? 2 : 0;
     const tx = x + (isActive ? 0 : 2) + pressOffset;
@@ -559,7 +574,7 @@ export class SagaMapRenderer {
       }
       ctx.restore();
 
-      ctx.font = `900 12px ${FONT_FAMILY}`;
+      ctx.font = `900 12px ${getFontFamily()}`;
       ctx.fillStyle = tab.textColor;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -569,13 +584,13 @@ export class SagaMapRenderer {
       ctx.save();
       ctx.translate(labelCx, labelCy - 7);
       ctx.rotate(Math.PI * 0.5);
-      ctx.font = `900 13px ${FONT_FAMILY}`;
+      ctx.font = `900 13px ${getFontFamily()}`;
       ctx.fillStyle = tab.textColor;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(tab.code, 0, 0);
       ctx.restore();
-      drawMiniPadlock(ctx, labelCx, labelCy + 20, 0.55, '#F8E3B5', '#3A1804');
+      drawMiniPadlock(ctx, labelCx, labelCy + 20, 0.55, '#F8E3B5', '#3A1804', uiAtlas);
     }
 
     ctx.restore();
@@ -637,7 +652,7 @@ export class SagaMapRenderer {
 
     // Caption strip
     const cap = s.localeCode === 'ID' ? chapter.nameId : chapter.nameEn;
-    ctx.font = `800 10px ${FONT_FAMILY}`;
+    ctx.font = `800 10px ${getFontFamily()}`;
     ctx.fillStyle = '#4E2A12';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -716,6 +731,7 @@ export class SagaMapRenderer {
     t: number,
     s: TranslationBundle,
     _chapter: SagaChapterDef,
+    uiAtlas?: PlatformImage,
   ): void {
     const cx = node.x + shakeOffsetX;
     const cy = screenY;
@@ -772,20 +788,20 @@ export class SagaMapRenderer {
 
       // Small top label ("KULINER" / "CULINARY") + Stage number + bottom "BOSS"
       const textCol = isLocked ? '#5F492F' : '#4E2506';
-      ctx.font = `900 7.5px ${FONT_FAMILY}`;
+      ctx.font = `900 7.5px ${getFontFamily()}`;
       ctx.fillStyle = textCol;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(s.sagaBossTopLabel, cx, cy - 17);
 
-      ctx.font = `900 22px ${FONT_FAMILY}`;
+      ctx.font = `900 22px ${getFontFamily()}`;
       ctx.fillText(String(stage.id), cx, cy + 1);
 
-      ctx.font = `900 8.5px ${FONT_FAMILY}`;
+      ctx.font = `900 8.5px ${getFontFamily()}`;
       ctx.fillText(s.sagaBossBadge, cx, cy + 18);
 
       if (isLocked) {
-        drawMiniPadlock(ctx, cx + 26, cy + 22, 0.9, '#E6AD36', '#3A210D');
+        drawMiniPadlock(ctx, cx + 26, cy + 22, 0.9, '#E6AD36', '#3A210D', uiAtlas);
       }
       ctx.restore();
     } else if (isActive) {
@@ -823,7 +839,7 @@ export class SagaMapRenderer {
         String(stage.id),
         cx,
         cy + 1,
-        `900 22px ${FONT_FAMILY}`,
+        fontSpec(900, 22),
         '#FFFDF2',
         '#6A2A06',
         3,
@@ -868,7 +884,7 @@ export class SagaMapRenderer {
       ctx.strokeStyle = '#6A2A06';
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      ctx.font = `900 10.5px ${FONT_FAMILY}`;
+      ctx.font = fontSpec(900, 10.5);
       ctx.fillStyle = '#FFF9EE';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -905,7 +921,7 @@ export class SagaMapRenderer {
       ctx.fill();
 
       // Stage number in bold stamp ink
-      ctx.font = `900 21px ${FONT_FAMILY}`;
+      ctx.font = fontSpec(900, 21);
       ctx.fillStyle = stars >= 3 ? '#9E2A1E' : '#1F5C38';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -938,14 +954,14 @@ export class SagaMapRenderer {
       ctx.stroke();
 
       // Gently embossed stage numeral
-      ctx.font = `900 19px ${FONT_FAMILY}`;
+      ctx.font = fontSpec(900, 19);
       ctx.fillStyle = '#6B4E31';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(String(stage.id), cx, cy + 1);
 
       // Cute brass padlock on bottom-right rim
-      drawMiniPadlock(ctx, cx + 22, cy + 20, 0.85, '#E6AD36', '#3A210D');
+      drawMiniPadlock(ctx, cx + 22, cy + 20, 0.85, '#E6AD36', '#3A210D', uiAtlas);
     }
 
     // 3 golden stars under completed nodes (non-locked, stars > 0)
@@ -955,12 +971,14 @@ export class SagaMapRenderer {
         const sx = cx + (i - 1) * 17;
         const sy = syBase + (i === 1 ? 3 : 0);
         const lit = i < stars;
-        drawStarPath(ctx, sx, sy, 5, 7.8, 3.6);
-        ctx.fillStyle = lit ? '#FFD43B' : '#D5C3A2';
-        ctx.fill();
-        ctx.strokeStyle = '#573307';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+        if (!drawAtlasIcon(ctx, uiAtlas, lit ? 'star_full' : 'star_empty', sx, sy, 18)) {
+          drawStarPath(ctx, sx, sy, 5, 7.8, 3.6);
+          ctx.fillStyle = lit ? '#FFD43B' : '#D5C3A2';
+          ctx.fill();
+          ctx.strokeStyle = '#573307';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
       }
     }
 
@@ -977,6 +995,7 @@ export class SagaMapRenderer {
     claimed: boolean,
     t: number,
     s: TranslationBundle,
+    uiAtlas?: PlatformImage,
   ): void {
     const unlocked = totalStars >= vault.starsRequired;
     const ready = unlocked && !claimed;
@@ -1001,22 +1020,26 @@ export class SagaMapRenderer {
     // Shadow
     drawRoundedRect(ctx, -26, -18, 52, 40, 8, 'rgba(64, 34, 12, 0.24)');
 
-    // Hand-inked wooden chest body + lid
-    const woodBody = claimed ? '#A89F92' : ready ? '#E5A332' : '#C68646';
-    const woodLid = claimed ? '#8D8478' : ready ? '#F5BE42' : '#D99B58';
-    drawRoundedRect(ctx, -25, -4, 50, 24, 5, woodBody, '#4D280E', 2.2);
-    drawRoundedRect(ctx, -27, -20, 54, 19, 8, woodLid, '#4D280E', 2.2);
-    // Plank strap bands
-    ctx.fillStyle = claimed ? '#78716C' : '#F4C95D';
-    ctx.fillRect(-16, -20, 5, 40);
-    ctx.fillRect(11, -20, 5, 40);
-    // Brass keyhole plate
-    drawRoundedRect(ctx, -6, -9, 12, 14, 3, '#FEF08A', '#4D280E', 1.6);
-    ctx.fillStyle = '#4D280E';
-    ctx.beginPath();
-    ctx.arc(0, -3.5, 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(-1, -2.5, 2, 4);
+    if (claimed) {
+      ctx.globalAlpha = 0.58;
+    }
+    if (!drawAtlasIcon(ctx, uiAtlas, 'chest', 0, -2, 54)) {
+      // Hand-inked wooden chest body + lid fallback
+      const woodBody = claimed ? '#A89F92' : ready ? '#E5A332' : '#C68646';
+      const woodLid = claimed ? '#8D8478' : ready ? '#F5BE42' : '#D99B58';
+      drawRoundedRect(ctx, -25, -4, 50, 24, 5, woodBody, '#4D280E', 2.2);
+      drawRoundedRect(ctx, -27, -20, 54, 19, 8, woodLid, '#4D280E', 2.2);
+      ctx.fillStyle = claimed ? '#78716C' : '#F4C95D';
+      ctx.fillRect(-16, -20, 5, 40);
+      ctx.fillRect(11, -20, 5, 40);
+      drawRoundedRect(ctx, -6, -9, 12, 14, 3, '#FEF08A', '#4D280E', 1.6);
+      ctx.fillStyle = '#4D280E';
+      ctx.beginPath();
+      ctx.arc(0, -3.5, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(-1, -2.5, 2, 4);
+    }
+    ctx.globalAlpha = 1;
 
     // Pill label beneath chest
     ctx.rotate(-wiggle);
@@ -1036,7 +1059,7 @@ export class SagaMapRenderer {
       '#F8DC81',
       1.6,
     );
-    ctx.font = `900 10px ${FONT_FAMILY}`;
+    ctx.font = fontSpec(900, 10);
     ctx.fillStyle = '#FFF9DC';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1153,13 +1176,13 @@ export class SagaMapRenderer {
     ctx.fill();
     ctx.restore();
 
-    ctx.font = `900 20px ${FONT_FAMILY}`;
+    ctx.font = `900 20px ${getFontFamily()}`;
     ctx.fillStyle = '#4E2510';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(regionName.toUpperCase(), cx, frameY + 112);
 
-    ctx.font = `700 13px ${FONT_FAMILY}`;
+    ctx.font = `700 13px ${getFontFamily()}`;
     ctx.fillStyle = '#875731';
     ctx.fillText(subtitle, cx, frameY + 136);
     ctx.restore();
@@ -1170,7 +1193,7 @@ export class SagaMapRenderer {
     ctx.rotate(-0.14);
     drawRoundedRect(ctx, -92, -20, 184, 40, 6, 'rgba(251, 242, 220, 0.88)', '#B83B28', 3);
     drawRoundedRect(ctx, -86, -14, 172, 28, 4, undefined, '#B83B28', 1.4);
-    ctx.font = `900 16px ${FONT_FAMILY}`;
+    ctx.font = `900 16px ${getFontFamily()}`;
     ctx.fillStyle = '#B83B28';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1186,7 +1209,7 @@ export class SagaMapRenderer {
     drawRoundedRect(ctx, cardX + 2, cardY + 4, cardW, cardH, 12, 'rgba(62, 34, 14, 0.14)');
     drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 12, '#FFF9EB', '#9C6B39', 2);
 
-    ctx.font = `900 12px ${FONT_FAMILY}`;
+    ctx.font = `900 12px ${getFontFamily()}`;
     ctx.fillStyle = '#7E2318';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1208,7 +1231,7 @@ export class SagaMapRenderer {
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      ctx.font = `800 14px ${FONT_FAMILY}`;
+      ctx.font = `800 14px ${getFontFamily()}`;
       ctx.fillStyle = '#4A250E';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
@@ -1228,7 +1251,7 @@ export class SagaMapRenderer {
 
     // 4. Encouraging sepia hint line (wrapped safely if wide)
     const hintY = Math.min(pageBottom - 108, cardY + cardH + 34);
-    ctx.font = `700 12.5px ${FONT_FAMILY}`;
+    ctx.font = `700 12.5px ${getFontFamily()}`;
     ctx.fillStyle = '#754926';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1291,7 +1314,8 @@ export class SagaMapRenderer {
     stage: SagaStageDef,
     registry: ReturnType<typeof createHitRegistry>,
     pressedId: string | null,
-    safeBottom: number,
+    viewSafeBottom: number,
+    bleed: LogicalViewportBounds,
   ): void {
     const p = engine.sagaSheetAnim;
     const easeOutBack = 1 + 2.1 * Math.pow(p - 1, 3) + 1.1 * Math.pow(p - 1, 2);
@@ -1299,19 +1323,24 @@ export class SagaMapRenderer {
     const showMercy = failStreak >= 2;
     const sheetH = showMercy ? 476 : 420;
     const slideY = (1 - easeOutBack) * (sheetH + 10);
-    const sheetY = LOGICAL_HEIGHT - safeBottom - sheetH + slideY;
+    const sheetY = viewSafeBottom - sheetH + slideY;
     const sheetX = 16;
     const sheetW = LOGICAL_WIDTH - 32;
 
     ctx.save();
     ctx.fillStyle = `rgba(18, 8, 3, ${Math.min(0.56, p * 0.56)})`;
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
-    registry.add('saga_sheet_backdrop', { x: 0, y: 0, w: LOGICAL_WIDTH, h: Math.max(0, sheetY) });
+    ctx.fillRect(bleed.left, bleed.top, bleed.width, bleed.height);
+    registry.add('saga_sheet_backdrop', {
+      x: bleed.left,
+      y: bleed.top,
+      w: bleed.width,
+      h: Math.max(0, sheetY - bleed.top),
+    });
     registry.add('saga_sheet_panel', { x: sheetX, y: sheetY, w: sheetW, h: sheetH });
 
     // Cream recipe card body with warung awning
     drawRoundedRect(ctx, sheetX, sheetY + 18, sheetW, sheetH - 18, 22, '#FCF2DA', '#3C1B06', 4);
-    drawWarungAwning(ctx, sheetX - 4, sheetY, sheetW + 8, 34);
+    drawWarungAwning(ctx, sheetX - 4, sheetY, sheetW + 8, 38, assets.icons.uiAtlas);
 
     // Chapter badge + Close button
     const ch = getSagaChapter(stage.chapterIndex, stage.regionId);
@@ -1319,7 +1348,7 @@ export class SagaMapRenderer {
     const stageTitle = s.localeCode === 'ID' ? stage.titleId : stage.titleEn;
 
     drawRoundedRect(ctx, sheetX + 18, sheetY + 46, 220, 24, 12, '#6E3B1B', '#FCD34D', 1.8);
-    ctx.font = `800 11px ${FONT_FAMILY}`;
+    ctx.font = `800 11px ${getFontFamily()}`;
     ctx.fillStyle = '#FFF3D1';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1343,7 +1372,7 @@ export class SagaMapRenderer {
       `${formatTemplate(s.sagaStageLabel, { code: stage.code })}: ${stageTitle}`,
       LOGICAL_WIDTH * 0.5,
       sheetY + 94,
-      `900 21px ${FONT_FAMILY}`,
+      `900 21px ${getFontFamily()}`,
       '#3A1804',
       '#FFFDF2',
       0,
@@ -1366,7 +1395,7 @@ export class SagaMapRenderer {
         stage.starMetric === 'time_left'
           ? `${stage.starThresholds[i]}s`
           : String(stage.starThresholds[i]);
-      ctx.font = `800 10px ${FONT_FAMILY}`;
+      ctx.font = `800 10px ${getFontFamily()}`;
       ctx.fillStyle = '#754721';
       ctx.textAlign = 'center';
       ctx.fillText(metricTxt, sx, sy + 22);
@@ -1379,7 +1408,7 @@ export class SagaMapRenderer {
     const slipH = 122;
     drawRoundedRect(ctx, slipX, slipY, slipW, slipH, 16, '#F4DFB4', '#9C6B39', 2.6);
 
-    ctx.font = `900 12px ${FONT_FAMILY}`;
+    ctx.font = `900 12px ${getFontFamily()}`;
     ctx.fillStyle = '#78350F';
     ctx.textAlign = 'center';
     ctx.fillText(s.sagaArchetypeNames[stage.archetype].toUpperCase(), LOGICAL_WIDTH * 0.5, slipY + 18);
@@ -1406,11 +1435,11 @@ export class SagaMapRenderer {
         if (isImgReady(sprite)) {
           ctx.drawImage(sprite as unknown as CanvasImageSource, ix + 8, iy + 7, 36, 36);
         }
-        ctx.font = `900 15px ${FONT_FAMILY}`;
+        ctx.font = `900 15px ${getFontFamily()}`;
         ctx.fillStyle = '#3A1804';
         ctx.textAlign = 'left';
         ctx.fillText(`×${entry.count}`, ix + 48, iy + 22);
-        ctx.font = `700 10px ${FONT_FAMILY}`;
+        ctx.font = `700 10px ${getFontFamily()}`;
         ctx.fillStyle = '#754721';
         ctx.fillText(s.snackNames[entry.entityId], ix + 48, iy + 36);
       }
@@ -1440,7 +1469,7 @@ export class SagaMapRenderer {
         goalText,
         LOGICAL_WIDTH * 0.5,
         slipY + 58,
-        `900 18px ${FONT_FAMILY}`,
+        `900 18px ${getFontFamily()}`,
         '#3A1804',
         '#FFFDF2',
         0,
@@ -1454,7 +1483,7 @@ export class SagaMapRenderer {
         : formatTemplate(s.sagaSheetHazardWarn, {
             items: stage.allowedHazards.map((h) => s.hazardNames[h]).join(', '),
           });
-    ctx.font = `800 11px ${FONT_FAMILY}`;
+    ctx.font = `800 11px ${getFontFamily()}`;
     ctx.fillStyle = stage.allowedHazards.length === 0 ? '#15803D' : '#B91C1C';
     ctx.textAlign = 'center';
     ctx.fillText(`${timerTxt}   •   ${hazardTxt}`, LOGICAL_WIDTH * 0.5, slipY + 102);
@@ -1467,7 +1496,7 @@ export class SagaMapRenderer {
     ctx.beginPath();
     ctx.arc(bladeRect.x + 20, bladeRect.y + 18, 8, 0, Math.PI * 2);
     ctx.fill();
-    ctx.font = `800 12px ${FONT_FAMILY}`;
+    ctx.font = `800 12px ${getFontFamily()}`;
     ctx.fillStyle = '#3A1804';
     ctx.textAlign = 'left';
     ctx.fillText(
@@ -1525,6 +1554,16 @@ export class SagaMapRenderer {
     capsuleBottom: number,
     t: number,
     hasCapsule: boolean,
+    bleed: LogicalViewportBounds = {
+      left: 0,
+      top: 0,
+      right: LOGICAL_WIDTH,
+      bottom: LOGICAL_HEIGHT,
+      width: LOGICAL_WIDTH,
+      height: LOGICAL_HEIGHT,
+    },
+    viewSafeTop = bleed.top + safeTop,
+    viewSafeBottom = bleed.bottom - safeBottom,
   ): void {
     const difficulty = engine.sagaDifficulty;
     this.ensureDifficulty(difficulty);
@@ -1537,21 +1576,22 @@ export class SagaMapRenderer {
     const activeTabId: SagaProvinceTabId = engine.sagaActiveTab;
     const activeTabDef = getSagaProvinceTab(activeTabId);
     const scrollY = engine.sagaScrollY;
+    const uiAtlas = assets.icons.uiAtlas;
 
-    const topY = safeTop + 8;
+    const topY = viewSafeTop + 8;
     const pageTop = Math.max(topY + 46, hasCapsule ? capsuleBottom + 4 : topY + 46);
-    const dockTop = LOGICAL_HEIGHT - safeBottom - 74;
+    const dockTop = viewSafeBottom - 74;
     const pageBottom = dockTop - 10;
-    const viewportTop = SAGA_VIEWPORT_TOP;
-    const viewportBottom = Math.min(SAGA_VIEWPORT_BOTTOM, pageBottom);
-    const viewportH = viewportBottom - viewportTop;
-    const headerFloorY = Math.max(viewportTop, pageTop + 66);
+    const headerFloorY = pageTop + 66;
     const ribbonY = headerFloorY + 2;
     const ribbonH = 32;
     const mapClipTop = activeTabId === 'bdg' ? ribbonY + ribbonH + 4 : headerFloorY - 2;
+    const mapOriginY = Math.round(
+      SAGA_VIEWPORT_TOP + (mapClipTop + pageBottom - (168 + 864)) * 0.5,
+    );
 
-    // 1. Rustic Gerobak Wood Plank Desk behind the open scrapbook
-    drawWoodDesk(ctx);
+    // 1. Rustic Gerobak Wood Plank Desk behind the open scrapbook (full-bleed!)
+    drawWoodDesk(ctx, bleed);
 
     // 2. Inactive Right-Edge Province Divider Tabs (tucked behind paper right edge)
     const tabW = 50;
@@ -1563,7 +1603,7 @@ export class SagaMapRenderer {
       const tab = SAGA_PROVINCE_TABS[i];
       if (tab.id === activeTabId) continue;
       const ty = tabStartY + i * (tabH + tabGap);
-      this.drawProvinceTab(ctx, tab, tabX, ty, tabW, tabH, false, pressedId === `saga_tab_${tab.id}`);
+      this.drawProvinceTab(ctx, tab, tabX, ty, tabW, tabH, false, pressedId === `saga_tab_${tab.id}`, uiAtlas);
     }
 
     // 3. Leather Book Cover Rim + Stacked Cream Page Edges (bled off-canvas on left)
@@ -1591,15 +1631,37 @@ export class SagaMapRenderer {
       ctx.rect(SAGA_PAPER_LEFT + 2, mapClipTop, PAPER_W - 4, pageBottom - mapClipTop - 2);
       ctx.clip();
 
+      // Continuous ruled horizontal lines & crimson double margin so tall 20:9 screens never show blank gaps past tile ends
+      ctx.strokeStyle = 'rgba(154, 118, 78, 0.16)';
+      ctx.lineWidth = 1;
+      const bgLineStart = Math.floor((mapClipTop - mapOriginY + scrollY) / LINE_SPACING) * LINE_SPACING;
+      for (let wy = bgLineStart; wy <= pageBottom - mapOriginY + scrollY + LINE_SPACING; wy += LINE_SPACING) {
+        const ly = mapOriginY + wy - scrollY + 0.5;
+        if (ly >= mapClipTop - 2 && ly <= pageBottom + 2) {
+          ctx.beginPath();
+          ctx.moveTo(SAGA_PAPER_LEFT, ly);
+          ctx.lineTo(SAGA_PAPER_RIGHT, ly);
+          ctx.stroke();
+        }
+      }
+      ctx.strokeStyle = 'rgba(182, 78, 56, 0.18)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(SAGA_PAPER_LEFT + 28.5, mapClipTop);
+      ctx.lineTo(SAGA_PAPER_LEFT + 28.5, pageBottom);
+      ctx.moveTo(SAGA_PAPER_LEFT + 32.5, mapClipTop);
+      ctx.lineTo(SAGA_PAPER_LEFT + 32.5, pageBottom);
+      ctx.stroke();
+
       // Cached aged ruled paper tiles (464 × 512 ring buffer)
-      const firstTile = Math.max(0, Math.floor(scrollY / TILE_HEIGHT));
+      const firstTile = Math.max(0, Math.floor((scrollY + mapClipTop - mapOriginY) / TILE_HEIGHT));
       const lastTile = Math.min(
         Math.ceil(layout.totalHeight / TILE_HEIGHT),
-        Math.floor((scrollY + viewportH) / TILE_HEIGHT),
+        Math.floor((scrollY + pageBottom - mapOriginY) / TILE_HEIGHT),
       );
       for (let tileIdx = firstTile; tileIdx <= lastTile; tileIdx += 1) {
         const worldTopY = tileIdx * TILE_HEIGHT;
-        const drawY = Math.round(viewportTop + (worldTopY - scrollY));
+        const drawY = Math.round(mapOriginY + (worldTopY - scrollY));
         const slot = this.getOrBakeTile(layout, tileIdx);
         if (slot) {
           ctx.drawImage(slot.canvas as unknown as CanvasImageSource, SAGA_PAPER_LEFT, drawY);
@@ -1626,11 +1688,11 @@ export class SagaMapRenderer {
         ctx.beginPath();
         for (let i = 0; i < unlockedCount; i += 1) {
           const a = layout.nodes[i];
-          const ay = viewportTop + (a.worldY - scrollY);
+          const ay = mapOriginY + (a.worldY - scrollY);
           if (i === 0) ctx.moveTo(a.x, ay);
           else {
             const prev = layout.nodes[i - 1];
-            const py = viewportTop + (prev.worldY - scrollY);
+            const py = mapOriginY + (prev.worldY - scrollY);
             const midY = (py + ay) * 0.5;
             ctx.bezierCurveTo(prev.x, midY, a.x, midY, a.x, ay);
           }
@@ -1648,8 +1710,8 @@ export class SagaMapRenderer {
       // Taped Vintage Landmark Postcards (batik washi tape + brass paperclip)
       for (let c = 0; c < layout.postcards.length; c += 1) {
         const pc = layout.postcards[c];
-        const screenY = viewportTop + (pc.worldY - scrollY);
-        if (screenY > viewportBottom + 44 || screenY + pc.h < mapClipTop - 44) continue;
+        const screenY = mapOriginY + (pc.worldY - scrollY);
+        if (screenY > pageBottom + 44 || screenY + pc.h < mapClipTop - 44) continue;
         const chapter = SAGA_REGIONS.bandung.chapters[pc.chapterIndex];
         const unlocked = progress.highestUnlocked >= chapter.stageIds[0] + stageOffset;
         this.drawPostcard(ctx, pc, chapter, assets, screenY, unlocked, s);
@@ -1658,11 +1720,11 @@ export class SagaMapRenderer {
       // Hand-inked Wooden Star Vault Chests
       for (let v = 0; v < layout.vaults.length; v += 1) {
         const vault = layout.vaults[v];
-        const screenY = viewportTop + (vault.worldY - scrollY);
-        if (screenY > viewportBottom + 60 || screenY < mapClipTop - 60) continue;
-        const anchorY = viewportTop + (vault.anchorY - scrollY);
+        const screenY = mapOriginY + (vault.worldY - scrollY);
+        if (screenY > pageBottom + 60 || screenY < mapClipTop - 60) continue;
+        const anchorY = mapOriginY + (vault.anchorY - scrollY);
         const claimed = progress.claimedVaults.includes(vault.starsRequired);
-        this.drawVaultChest(ctx, vault, screenY, anchorY, totalStars, claimed, t, s);
+        this.drawVaultChest(ctx, vault, screenY, anchorY, totalStars, claimed, t, s, uiAtlas);
         if (engine.sagaSelectedStageId === null) {
           registry.add(`saga_vault_${vault.starsRequired}`, {
             x: vault.x - 36,
@@ -1677,8 +1739,8 @@ export class SagaMapRenderer {
       const activeId = getNextUnfinishedStageId(progress, difficulty);
       for (let i = 0; i < layout.nodes.length; i += 1) {
         const node = layout.nodes[i];
-        const screenY = viewportTop + (node.worldY - scrollY);
-        if (screenY > viewportBottom + 90 || screenY < mapClipTop - 90) continue;
+        const screenY = mapOriginY + (node.worldY - scrollY);
+        if (screenY > pageBottom + 90 || screenY < mapClipTop - 90) continue;
         const stage = getSagaStage(node.stageId, engine.save.saga.activeRegion);
         const chapter = getSagaChapter(stage.chapterIndex, stage.regionId);
         const stars = progress.stars[String(node.stageId)] ?? 0;
@@ -1689,7 +1751,7 @@ export class SagaMapRenderer {
             ? Math.sin(engine.sagaLockedShakeTimer * 48) * 7
             : 0;
 
-        this.drawNode(ctx, node, screenY, stage, stars, isActive, isLocked, shakeX, t, s, chapter);
+        this.drawNode(ctx, node, screenY, stage, stars, isActive, isLocked, shakeX, t, s, chapter, uiAtlas);
 
         if (engine.sagaSelectedStageId === null) {
           const hitHalf = node.isBoss ? 46 : 36;
@@ -1708,7 +1770,7 @@ export class SagaMapRenderer {
 
       ctx.restore();
     } else {
-      const contentTop = Math.max(viewportTop, pageTop + 66);
+      const contentTop = pageTop + 66;
       this.drawComingSoonPage(ctx, activeTabDef, contentTop - 2, pageBottom - 2, s, registry, pressedId, t);
     }
 
@@ -1760,7 +1822,7 @@ export class SagaMapRenderer {
     const activeTabIdx = SAGA_PROVINCE_TABS.findIndex((tb) => tb.id === activeTabId);
     if (activeTabIdx >= 0) {
       const ty = tabStartY + activeTabIdx * (tabH + tabGap);
-      this.drawProvinceTab(ctx, activeTabDef, tabX, ty, tabW, tabH, true, pressedId === `saga_tab_${activeTabId}`);
+      this.drawProvinceTab(ctx, activeTabDef, tabX, ty, tabW, tabH, true, pressedId === `saga_tab_${activeTabId}`, uiAtlas);
     }
     // Register hit targets for all 5 right-edge province tabs
     if (engine.sagaSelectedStageId === null) {
@@ -1835,17 +1897,23 @@ export class SagaMapRenderer {
 
       const chTitle = s.localeCode === 'ID' ? curCh.nameId : curCh.nameEn;
       const pedasTag = difficulty === 'pedas' ? ` · ${s.sagaPedasHeaderTag}` : '';
-      ctx.font = `900 15.5px ${FONT_FAMILY}`;
-      ctx.fillStyle = difficulty === 'pedas' ? '#B91C1C' : '#7E2318';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
+      drawAutoFitOutlinedText(
+        ctx,
         `${s.sagaChapterPrefix} ${chIdx + 1} · ${chTitle.toUpperCase()}${pedasTag}`,
         SAGA_PAPER_CENTER,
         pageTop + 26,
+        PAPER_W - 104,
+        15.5,
+        11,
+        900,
+        difficulty === 'pedas' ? '#B91C1C' : '#7E2318',
+        '#FFFDF2',
+        0,
       );
-      ctx.font = `800 10.5px ${FONT_FAMILY}`;
+      ctx.font = fontSpec(800, 10.5);
       ctx.fillStyle = difficulty === 'pedas' ? '#9A3412' : '#9C5E22';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.fillText(
         `★ ${chStars}/15   •   ${s.localeCode === 'ID' ? curCh.subtitleId : curCh.subtitleEn}`,
         SAGA_PAPER_CENTER,
@@ -1869,7 +1937,7 @@ export class SagaMapRenderer {
         8,
         difficulty === 'normal' ? '#6E3B1B' : 'rgba(0,0,0,0)',
       );
-      ctx.font = `900 10.5px ${FONT_FAMILY}`;
+      ctx.font = fontSpec(900, 10.5);
       ctx.fillStyle = difficulty === 'normal' ? '#FFF4D8' : '#6B4625';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1899,6 +1967,7 @@ export class SagaMapRenderer {
           0.56,
           '#E7AE37',
           '#4A2A11',
+          uiAtlas,
         );
       }
       if (engine.sagaSelectedStageId === null) {
@@ -1917,6 +1986,7 @@ export class SagaMapRenderer {
           fontSize: 10.5,
           radius: 10,
           pressed: pressedId === 'open_daily_challenge',
+          rightInset: dc.streak > 0 ? 40 : 0,
         },
       );
       if (dc.streak > 0) {
@@ -1931,7 +2001,7 @@ export class SagaMapRenderer {
           '#FDE68A',
           1.2,
         );
-        ctx.font = `900 9.5px ${FONT_FAMILY}`;
+        ctx.font = fontSpec(900, 9.5);
         ctx.fillStyle = '#FFF9DC';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -1942,7 +2012,7 @@ export class SagaMapRenderer {
       }
     } else {
       const regionName = s.localeCode === 'ID' ? activeTabDef.nameId : activeTabDef.nameEn;
-      ctx.font = `900 16.5px ${FONT_FAMILY}`;
+      ctx.font = fontSpec(900, 16.5);
       ctx.fillStyle = '#7E2318';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1982,15 +2052,17 @@ export class SagaMapRenderer {
     drawRoundedRect(ctx, starPillX, topY + 2, starPillW, 38, 12, 'rgba(30, 14, 5, 0.35)');
     drawRoundedRect(ctx, starPillX, topY, starPillW, 38, 12, '#734121', '#2B1306', 2.2);
     drawRoundedRect(ctx, starPillX + 2, topY + 2, starPillW - 4, 15, 9, 'rgba(255, 224, 178, 0.14)');
-    drawStarPath(ctx, starPillX + 18, topY + 19, 5, 8.5, 4);
-    ctx.fillStyle = '#FCD34D';
-    ctx.fill();
+    if (!drawAtlasIcon(ctx, uiAtlas, 'star_full', starPillX + 18, topY + 19, 20)) {
+      drawStarPath(ctx, starPillX + 18, topY + 19, 5, 8.5, 4);
+      ctx.fillStyle = '#FCD34D';
+      ctx.fill();
+    }
     drawOutlinedText(
       ctx,
       `${totalStars}/${maxDisplayStars}`,
       starPillX + 33,
       topY + 20,
-      `900 13.5px ${FONT_FAMILY}`,
+      fontSpec(900, 13.5),
       '#FFF5C0',
       '#1C0B02',
       2.4,
@@ -2011,7 +2083,7 @@ export class SagaMapRenderer {
       String(engine.save.coins),
       coinX + 35,
       topY + 20,
-      `900 14px ${FONT_FAMILY}`,
+      fontSpec(900, 14),
       '#FFE98A',
       '#1C0B02',
       2.4,
@@ -2030,32 +2102,34 @@ export class SagaMapRenderer {
       ctx.save();
       const jx = jumpRect.x + jumpRect.w * 0.5;
       const jy = jumpRect.y + (jumpPressed ? 19 : 17);
-      ctx.strokeStyle = '#3A1804';
-      ctx.fillStyle = '#3A1804';
-      ctx.lineWidth = 2.2;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(jx, jy, 6, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(jx, jy, 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(jx, jy - 10); ctx.lineTo(jx, jy - 7);
-      ctx.moveTo(jx, jy + 7); ctx.lineTo(jx, jy + 10);
-      ctx.moveTo(jx - 10, jy); ctx.lineTo(jx - 7, jy);
-      ctx.moveTo(jx + 7, jy); ctx.lineTo(jx + 10, jy);
-      ctx.stroke();
+      if (!drawAtlasIcon(ctx, uiAtlas, 'compass', jx, jy, 24)) {
+        ctx.strokeStyle = '#3A1804';
+        ctx.fillStyle = '#3A1804';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(jx, jy, 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(jx, jy, 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(jx, jy - 10); ctx.lineTo(jx, jy - 7);
+        ctx.moveTo(jx, jy + 7); ctx.lineTo(jx, jy + 10);
+        ctx.moveTo(jx - 10, jy); ctx.lineTo(jx - 7, jy);
+        ctx.moveTo(jx + 7, jy); ctx.lineTo(jx + 10, jy);
+        ctx.stroke();
+      }
       ctx.restore();
       registry.add('saga_jump_active', jumpRect);
     }
 
-    // 9. Rustic Bottom Wooden Dock (TOKO, MISI, LANJUT STAGE N)
+    // 9. Rustic Bottom Wooden Dock (full-bleed horizontally & downward!)
     const activeId = getNextUnfinishedStageId(progress, difficulty);
     ctx.fillStyle = 'rgba(28, 12, 4, 0.88)';
-    ctx.fillRect(0, dockTop - 6, LOGICAL_WIDTH, LOGICAL_HEIGHT - dockTop + 6);
+    ctx.fillRect(bleed.left, dockTop - 6, bleed.width, bleed.bottom - dockTop + 6);
     ctx.fillStyle = '#8F5B32';
-    ctx.fillRect(0, dockTop - 6, LOGICAL_WIDTH, 2.5);
+    ctx.fillRect(bleed.left, dockTop - 6, bleed.width, 2.5);
 
     const shopRect = { x: 16, y: dockTop + 4, w: 98, h: 54 };
     const shopPressed = pressedId === 'open_shop';
@@ -2065,20 +2139,22 @@ export class SagaMapRenderer {
       radius: 13,
       pressed: shopPressed,
     });
-    // Crisp vector warung icon + label
+    // Painted warung atlas icon (vector fallback) + label
     ctx.save();
     const syOff = shopPressed ? 2 : 0;
-    ctx.fillStyle = '#FCD34D';
-    ctx.fillRect(shopRect.x + 12, shopRect.y + 17 + syOff, 18, 6);
-    ctx.fillStyle = '#FFF3DA';
-    ctx.fillRect(shopRect.x + 14, shopRect.y + 23 + syOff, 14, 11);
-    ctx.fillStyle = '#6E3B1B';
-    ctx.fillRect(shopRect.x + 18, shopRect.y + 26 + syOff, 6, 8);
-    ctx.font = `900 13px ${FONT_FAMILY}`;
+    if (!drawAtlasIcon(ctx, uiAtlas, 'warung', shopRect.x + 21, shopRect.y + 25 + syOff, 24)) {
+      ctx.fillStyle = '#FCD34D';
+      ctx.fillRect(shopRect.x + 12, shopRect.y + 17 + syOff, 18, 6);
+      ctx.fillStyle = '#FFF3DA';
+      ctx.fillRect(shopRect.x + 14, shopRect.y + 23 + syOff, 14, 11);
+      ctx.fillStyle = '#6E3B1B';
+      ctx.fillRect(shopRect.x + 18, shopRect.y + 26 + syOff, 6, 8);
+    }
+    ctx.font = fontSpec(900, 12.5);
     ctx.fillStyle = '#FFF3DA';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(s.shopTitle.split(' ')[0], shopRect.x + 36, shopRect.y + 26 + syOff);
+    ctx.fillText(s.shopTitle.split(' ')[0], shopRect.x + 36, shopRect.y + 26 + syOff, 54);
     ctx.restore();
     registry.add('open_shop', shopRect);
 
@@ -2090,29 +2166,36 @@ export class SagaMapRenderer {
       radius: 13,
       pressed: dailyPressed,
     });
-    // Crisp vector checklist icon + label
+    // Painted daily clipboard atlas icon (vector fallback) + HARIAN/DAILY label
     ctx.save();
     const dyOff = dailyPressed ? 2 : 0;
-    drawRoundedRect(ctx, dailyRect.x + 12, dailyRect.y + 16 + dyOff, 16, 20, 3, '#FFF8E7', '#5C3216', 1.8);
-    ctx.strokeStyle = '#9C5E22';
-    ctx.lineWidth = 1.6;
-    for (let li = 0; li < 3; li += 1) {
-      const ly = dailyRect.y + 21 + li * 5 + dyOff;
-      ctx.beginPath();
-      ctx.moveTo(dailyRect.x + 15, ly);
-      ctx.lineTo(dailyRect.x + 25, ly);
-      ctx.stroke();
+    if (!drawAtlasIcon(ctx, uiAtlas, 'daily_clipboard', dailyRect.x + 21, dailyRect.y + 25 + dyOff, 24)) {
+      drawRoundedRect(ctx, dailyRect.x + 12, dailyRect.y + 16 + dyOff, 16, 20, 3, '#FFF8E7', '#5C3216', 1.8);
+      ctx.strokeStyle = '#9C5E22';
+      ctx.lineWidth = 1.6;
+      for (let li = 0; li < 3; li += 1) {
+        const ly = dailyRect.y + 21 + li * 5 + dyOff;
+        ctx.beginPath();
+        ctx.moveTo(dailyRect.x + 15, ly);
+        ctx.lineTo(dailyRect.x + 25, ly);
+        ctx.stroke();
+      }
     }
-    const dailyLabel = s.dailyMissionsButton.split(' ')[0];
-    ctx.font = `900 ${dailyLabel.length >= 7 ? 11 : 13}px ${FONT_FAMILY}`;
+    const dailyLabel = s.dailyHubButton;
+    ctx.font = fontSpec(900, dailyLabel.length >= 7 ? 11 : 12.5);
     ctx.fillStyle = '#3A1E0A';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(dailyLabel, dailyRect.x + 33, dailyRect.y + 26 + dyOff);
+    ctx.fillText(dailyLabel, dailyRect.x + 35, dailyRect.y + 26 + dyOff, 54);
     ctx.restore();
     registry.add('open_daily_missions', dailyRect);
 
-    const claimableDaily = countClaimableDailyRewards(engine.save.dailyMissions);
+    const dcState = engine.save.dailyChallenge;
+    const claimableDaily =
+      countClaimableDailyRewards(engine.save.dailyMissions) +
+      (canClaimStreakChest(dcState, 3) ? 1 : 0) +
+      (canClaimStreakChest(dcState, 7) ? 1 : 0) +
+      (!dcState.todayCleared ? 1 : 0);
     if (claimableDaily > 0) {
       ctx.save();
       ctx.fillStyle = '#E11D48';
@@ -2122,7 +2205,7 @@ export class SagaMapRenderer {
       ctx.strokeStyle = '#FFF9DC';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.font = `900 11px ${FONT_FAMILY}`;
+      ctx.font = fontSpec(900, 11);
       ctx.fillStyle = '#FFFFFF';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -2147,7 +2230,7 @@ export class SagaMapRenderer {
     // 10. Pre-Level Bottom Sheet ("Kertas Pesanan") when a stage node is selected
     if (engine.sagaSelectedStageId !== null) {
       const stage = getSagaStage(engine.sagaSelectedStageId, engine.save.saga.activeRegion);
-      this.drawOrderSheet(ctx, engine, assets, s, stage, registry, pressedId, safeBottom);
+      this.drawOrderSheet(ctx, engine, assets, s, stage, registry, pressedId, viewSafeBottom, bleed);
     }
   }
 }

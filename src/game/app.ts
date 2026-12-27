@@ -159,6 +159,9 @@ function preloadAssets(
   track(ASSET_MANIFEST.icons.logo, (img) => {
     assets.icons.logo = img;
   });
+  track(ASSET_MANIFEST.icons.uiAtlas, (img) => {
+    assets.icons.uiAtlas = img;
+  });
 
   // Preload audio clips via platform adapter
   const audioKeys = Object.keys(ASSET_MANIFEST.audio) as AudioId[];
@@ -490,6 +493,14 @@ export function startBatagorGame(
     }
     if (buttonId === 'open_daily_challenge') {
       engine.openDailyChallenge(engine.screen);
+      return;
+    }
+    if (buttonId === 'daily_hub_tab_missions') {
+      engine.switchDailyHubTab('missions');
+      return;
+    }
+    if (buttonId === 'daily_hub_tab_challenge') {
+      engine.switchDailyHubTab('challenge');
       return;
     }
     if (buttonId === 'close_daily_challenge') {
@@ -1529,6 +1540,17 @@ export function startBatagorGame(
     const scale = Math.min(cssW / LOGICAL_WIDTH, cssH / LOGICAL_HEIGHT);
     const offsetX = (cssW - LOGICAL_WIDTH * scale) * 0.5;
     const offsetY = (cssH - LOGICAL_HEIGHT * scale) * 0.5;
+    const bleed =
+      scale > 0
+        ? {
+            left: -offsetX / scale,
+            top: -offsetY / scale,
+            right: (cssW - offsetX) / scale,
+            bottom: (cssH - offsetY) / scale,
+            width: cssW / scale,
+            height: cssH / scale,
+          }
+        : metrics.bleed;
 
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
@@ -1539,6 +1561,7 @@ export function startBatagorGame(
       adBusy,
       titleOverride: options?.titleDisplay,
       qualityTier,
+      bleed,
     });
 
     ctx.restore();

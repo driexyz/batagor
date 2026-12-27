@@ -8,7 +8,7 @@ const __dirname = path.dirname(__filename);
 const repoRoot = __dirname;
 const assetsRoot = path.resolve(repoRoot, 'assets');
 const outDir = path.resolve(repoRoot, 'dist/android-web');
-const ASSET_FOLDERS = ['sprites', 'boards', 'landmarks', 'icons', 'audio'] as const;
+const ASSET_FOLDERS = ['sprites', 'boards', 'landmarks', 'icons', 'audio', 'ui', 'fonts'] as const;
 
 const MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',
@@ -21,6 +21,8 @@ const MIME_TYPES: Record<string, string> = {
   '.wav': 'audio/wav',
   '.ogg': 'audio/ogg',
   '.m4a': 'audio/mp4',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
 };
 
 function copyDirRecursive(srcDir: string, destDir: string): void {
@@ -31,6 +33,7 @@ function copyDirRecursive(srcDir: string, destDir: string): void {
     if (entry.name.startsWith('.')) continue;
     if (entry.isDirectory() && path.basename(srcDir) === 'audio' && entry.name === 'voice') continue;
     if (entry.isFile() && path.basename(srcDir) === 'audio' && entry.name.toLowerCase().endsWith('.wav')) continue;
+    if (entry.isFile() && path.basename(srcDir) === 'fonts' && entry.name.toLowerCase().endsWith('.ttf')) continue;
     const srcPath = path.join(srcDir, entry.name);
     const destPath = path.join(destDir, entry.name);
     if (entry.isDirectory()) {

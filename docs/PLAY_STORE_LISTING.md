@@ -1,9 +1,9 @@
-# Batagor Slayer — Google Play Store Listing & Metadata (`v1.6.1`)
+# Batagor Slayer — Google Play Store Listing & Metadata (`v1.7.0`)
 
 **Package ID:** `com.darderdor.batagorslayer`  
 **App / Launcher Name:** `Batagor Slayer`  
 **Developer Name:** `DarDerDor Games`  
-**Current Version:** `v1.6.1` (`versionCode 10`)  
+**Current Version:** `v1.7.0` (`versionCode 11`)  
 **Target SDK:** Android 16 (**API 36**) • **Min SDK:** Android 7.0 (**API 24**)  
 **Stack:** Capacitor 8 + Vite + Canvas 2D + Google AdMob 8 + Google Play Games Services v2
 
@@ -75,22 +75,22 @@
 
 ## 2. Release Notes / Catatan Rilis (`What's New` — `≤ 500` chars)
 
-### Bahasa Indonesia (`id` — ~285 chars)
+### Bahasa Indonesia (`id` — ~306 chars)
 ```
-Rilis Perdana Batagor Slayer v1.6.1!
-• 70 Stage Tur Kuliner Bandung (35 Normal + 35 Mode Pedas, 210★)
-• 10 jajanan Bandung, Batagor Kuah, Gunting Gerobak & Gunung Batagor 1:1
-• 7 Voice SFX Sunda baru (Gemini TTS) + kontrol SUARA MANG
-• Tantangan Harian, Peti Streak 3/7 hari & Liga Juragan
+Pembaruan Besar Batagor Slayer v1.7.0!
+• Full-bleed multi-resolusi (tanpa garis hitam di HP 20:9 & tablet 4:3, aman notch)
+• Font display baru, atlas ikon 2D & 6 tema modal berbeda
+• Hub HARIAN 2 tab (Misi & Tantangan) + label auto-fit
+• 4 talenan 2D matte baru & VFX tebasan lebih tajam
 ```
 
-### English (`en-US` — ~274 chars)
+### English (`en-US` — ~298 chars)
 ```
-Batagor Slayer v1.6.1 Launch!
-• 70 Bandung Culinary Tour stages (35 Normal + 35 Spicy Mode, 210★)
-• 10 Bandung snacks, Batagor Kuah, Vendor Shears & 1:1 Plate Mountain
-• 7 crisp Sundanese voice lines (Gemini TTS) + Voice toggle
-• Daily Challenge, 3/7-day Streak Chests & Juragan League
+Batagor Slayer v1.7.0 Visual & Polish Update!
+• Full-bleed multi-resolution (zero black bars on 20:9 phones & 4:3 tablets, notch-safe)
+• New display font, 2D UI icon atlas & 6 distinct modal themes
+• Unified DAILY Hub (Missions & Challenge) + auto-fit labels
+• 4 matte 2D boards & glowing slash VFX
 ```
 
 ---
@@ -110,7 +110,7 @@ Batagor Slayer v1.6.1 Launch!
 | `store/play-store/achievements/ach_*.png` | `6 × 512×512` PNG RGB | 6 Ikon medali Achievement GPGS (tanpa teks) |
 | `store/play-store/achievements-import.zip` | Flat ZIP (`8` file) | Bulk-import Achievements EN (1 klik) |
 | `store/play-store/achievements-import-bilingual-en-id.zip` | Flat ZIP (`9` file) | Bulk-import Achievements EN + ID (`locale=id`) |
-| `store/play-store/batagor-slayer-v1.6.1-publish-kit.zip` | Master ZIP | Bundel lengkap seluruh aset + ZIP + dokumen |
+| `store/play-store/batagor-slayer-v1.7.0-publish-kit.zip` | Master ZIP | Bundel lengkap seluruh aset + ZIP + dokumen |
 
 ---
 

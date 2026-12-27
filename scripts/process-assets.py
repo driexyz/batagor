@@ -17,7 +17,10 @@ from __future__ import annotations
 
 import math
 import os
+import shutil
 import statistics
+import subprocess
+import tempfile
 from collections import deque
 from pathlib import Path
 from typing import Callable, Tuple
@@ -70,6 +73,22 @@ ALL_ENTITIES = [
     *V140_HAZARDS,
     *COMEDY_ENTITIES,
 ]
+
+# 12 sheet-cropped v1.3/v1.4 sprites with white die-cut sticker borders
+WHITE_STICKER_ENTITIES = {
+    "cireng",
+    "gehu_jeletot",
+    "odading",
+    "bala_bala",
+    "cimol_meletus",
+    "batagor_kuah",
+    "pare_pahit",
+    "cicak",
+    "kecoa",
+    "pesawat_kertas",
+    "telor_mentah",
+    "sendal_jepit",
+}
 
 SLICEABLE_ENTITIES = [
     "batagor_tahu",
@@ -414,6 +433,176 @@ def remove_magenta_bg(src_im: Image.Image, clear_interior_holes: bool = True) ->
     return rgba_im, stats
 
 
+def scrub_magenta_remnants(rgba_im: Image.Image) -> Image.Image:
+    """Remove any lingering magenta pixels (e.g. pink steam wisps) and despill fringes."""
+    im = rgba_im.convert("RGBA")
+    w, h = im.size
+    raw = bytearray(im.tobytes())
+    total = w * h
+    for i in range(total):
+        i4 = i * 4
+        a = raw[i4 + 3]
+        if a == 0:
+            continue
+        r, g, b = raw[i4], raw[i4 + 1], raw[i4 + 2]
+        m = min(r, b) - g
+        if m >= 28:
+            raw[i4] = 0
+            raw[i4 + 1] = 0
+            raw[i4 + 2] = 0
+            raw[i4 + 3] = 0
+        elif m > 16:
+            spill = m - 12
+            raw[i4] = int(clamp(r - spill * 0.72))
+            raw[i4 + 2] = int(clamp(b - spill * 1.0))
+    return Image.frombytes("RGBA", (w, h), bytes(raw))
+
+
+def strip_white_sticker_border(rgba_im: Image.Image, max_depth: int = 28) -> Tuple[Image.Image, int]:
+    """
+    Strip exterior die-cut white/off-white sticker borders using exterior-seeded BFS.
+    Stops strictly at dark cartoon outlines and enforces max_depth so white interiors
+    (e.g., pesawat_kertas, sendal_jepit, batagor_kuah, cireng) are never breached.
+    """
+    im = rgba_im.convert("RGBA")
+    w, h = im.size
+    raw = bytearray(im.tobytes())
+    total = w * h
+
+    def is_sticker_pixel(idx4: int, depth: int) -> bool:
+        r, g, b, a = raw[idx4], raw[idx4 + 1], raw[idx4 + 2], raw[idx4 + 3]
+        if a <= 16:
+            return True
+        mn = min(r, g, b)
+        mx = max(r, g, b)
+        chroma = mx - mn
+        luma = (r * 299 + g * 587 + b * 114) // 1000
+        # Bright low-chroma white/cream die-cut sticker ring
+        if mn >= 188 and chroma <= 40:
+            return True
+        # Faint outer grey die-cut bevel rim / soft anti-alias edge near exterior border
+        if depth <= 6 and luma >= 145 and chroma <= 26:
+            return True
+        return False
+
+    sticker_mask = bytearray(total)
+    dist = bytearray([255]) * total
+    q = deque()
+
+    # Seed BFS from non-transparent pixels touching transparent exterior (alpha <= 16)
+    for y in range(h):
+        for x in range(w):
+            i = y * w + x
+            if raw[i * 4 + 3] <= 16:
+                continue
+            touches_ext = (
+                x == 0
+                or y == 0
+                or x == w - 1
+                or y == h - 1
+                or raw[(i - 1) * 4 + 3] <= 16
+                or raw[(i + 1) * 4 + 3] <= 16
+                or raw[(i - w) * 4 + 3] <= 16
+                or raw[(i + w) * 4 + 3] <= 16
+            )
+            if touches_ext and is_sticker_pixel(i * 4, 1):
+                sticker_mask[i] = 1
+                dist[i] = 1
+                q.append(i)
+
+    removed = 0
+    while q:
+        i = q.popleft()
+        d = dist[i]
+        removed += 1
+        if d >= max_depth:
+            continue
+        x = i % w
+        y = i // w
+        nd = d + 1
+        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+            if 0 <= nx < w and 0 <= ny < h:
+                ni = ny * w + nx
+                if not sticker_mask[ni] and raw[ni * 4 + 3] > 16:
+                    if is_sticker_pixel(ni * 4, nd):
+                        sticker_mask[ni] = 1
+                        dist[ni] = nd
+                        q.append(ni)
+
+    # Clear marked sticker pixels
+    for i in range(total):
+        if sticker_mask[i]:
+            i4 = i * 4
+            raw[i4] = 0
+            raw[i4 + 1] = 0
+            raw[i4 + 2] = 0
+            raw[i4 + 3] = 0
+
+    # Unmix 1-2px newly exposed boundary against white (255,255,255) so outlines blend cleanly on dark wood
+    for y in range(h):
+        for x in range(w):
+            i = y * w + x
+            i4 = i * 4
+            if raw[i4 + 3] <= 16:
+                continue
+            adj_removed = (
+                (x > 0 and sticker_mask[i - 1])
+                or (x + 1 < w and sticker_mask[i + 1])
+                or (y > 0 and sticker_mask[i - w])
+                or (y + 1 < h and sticker_mask[i + w])
+            )
+            if not adj_removed:
+                continue
+            r, g, b, a = raw[i4], raw[i4 + 1], raw[i4 + 2], raw[i4 + 3]
+            mn = min(r, g, b)
+            mx = max(r, g, b)
+            if mn >= 135 and (mx - mn) <= 45:
+                # Feather chalky bright edge pixel toward transparent
+                alpha_f = clamp(1.0 - (mn - 125.0) / 115.0, 0.0, 1.0)
+                if alpha_f < 0.08:
+                    raw[i4] = raw[i4 + 1] = raw[i4 + 2] = raw[i4 + 3] = 0
+                else:
+                    ur = (r - (1.0 - alpha_f) * 255.0) / alpha_f
+                    ug = (g - (1.0 - alpha_f) * 255.0) / alpha_f
+                    ub = (b - (1.0 - alpha_f) * 255.0) / alpha_f
+                    raw[i4] = int(clamp(ur))
+                    raw[i4 + 1] = int(clamp(ug))
+                    raw[i4 + 2] = int(clamp(ub))
+                    raw[i4 + 3] = int(clamp(a * alpha_f))
+
+    # Remove tiny isolated specks (<= 28 px)
+    visited = bytearray(total)
+    for i in range(total):
+        if visited[i] or raw[i * 4 + 3] == 0:
+            continue
+        comp = []
+        cq = deque([i])
+        visited[i] = 1
+        while cq:
+            cur = cq.popleft()
+            comp.append(cur)
+            cx = cur % w
+            cy = cur // w
+            if cx > 0 and not visited[cur - 1] and raw[(cur - 1) * 4 + 3] > 0:
+                visited[cur - 1] = 1
+                cq.append(cur - 1)
+            if cx + 1 < w and not visited[cur + 1] and raw[(cur + 1) * 4 + 3] > 0:
+                visited[cur + 1] = 1
+                cq.append(cur + 1)
+            if cy > 0 and not visited[cur - w] and raw[(cur - w) * 4 + 3] > 0:
+                visited[cur - w] = 1
+                cq.append(cur - w)
+            if cy + 1 < h and not visited[cur + w] and raw[(cur + w) * 4 + 3] > 0:
+                visited[cur + w] = 1
+                cq.append(cur + w)
+        if len(comp) <= 28:
+            for p in comp:
+                p4 = p * 4
+                raw[p4] = raw[p4 + 1] = raw[p4 + 2] = raw[p4 + 3] = 0
+
+    return Image.frombytes("RGBA", (w, h), bytes(raw)), removed
+
+
 def fit_centered(im: Image.Image, target_w: int, target_h: int, inner_pad: int) -> Image.Image:
     """Autocrop to alpha > 16 bbox and center cleanly inside (target_w, target_h)."""
     alpha = im.split()[3]
@@ -623,19 +812,6 @@ def _cap_autotomy_seam(im: Image.Image, seam_points: list[Tuple[int, int]], outl
             a,
         )
 
-    # Add a soft 2px white sticker rim strictly outside the exposed boundary to match Nano Banana style
-    rim_candidates = set()
-    for x, y in seam_set:
-        if opx[x, y][3] > 80:
-            for dy in range(-2, 3):
-                for dx in range(-2, 3):
-                    if dx * dx + dy * dy <= 5:
-                        nx, ny = x + dx, y + dy
-                        if 0 <= nx < w and 0 <= ny < h and opx[nx, ny][3] == 0:
-                            rim_candidates.add((nx, ny))
-    for nx, ny in rim_candidates:
-        opx[nx, ny] = (252, 250, 244, 240)
-
     return out
 
 
@@ -648,17 +824,24 @@ def build_cicak_autotomy_sprites(cicak_sprite: Image.Image) -> Tuple[Image.Image
     w, h = rgba.size
     px = rgba.load()
 
+    def is_white_gap(p: Tuple[int, int, int, int]) -> bool:
+        if p[3] == 0:
+            return False
+        lum = (p[0] + p[1] + p[2]) / 3.0
+        sat = max(p[0], p[1], p[2]) - min(p[0], p[1], p[2])
+        return lum > 202 and sat < 34
+
     def is_tail_region(x: int, y: int) -> bool:
-        # Left curling vertical tail section (well clear of left front arm & left hind foot)
-        if x < 43 and y >= 82:
+        # Left curling vertical tail section (clear of left front arm & left hind foot)
+        if x < 42 and y >= 82:
             return True
-        # Lower tail bend passing strictly beneath the left hind toes (through the white sticker gap)
-        if 43 <= x < 48 and y >= 150:
+        # Lower-left tail bend passing strictly below the hind foot toes
+        if 42 <= x < 47 and y >= 153:
             return True
-        if 48 <= x < 76 and y >= 153:
+        if 47 <= x < 75 and y >= 158:
             return True
-        # Tail base curving cleanly beneath the rump between left hind foot (x<=76) and right thigh (x>=112)
-        if 76 <= x < 112 and y >= 146 + (x - 76) * 0.06:
+        # Tail base curving cleanly beneath the rump between left hind foot (x<=75) and right thigh (x>=112)
+        if 75 <= x < 112 and y >= 145 + (x - 75) * 0.04:
             return True
         return False
 
@@ -672,8 +855,8 @@ def build_cicak_autotomy_sprites(cicak_sprite: Image.Image) -> Tuple[Image.Image
             p = px[x, y]
             if p[3] == 0:
                 continue
-            # Drop tiny faint outer white sticker sliver left of the left hind foot on the body
-            if x <= 47 and 82 <= y <= 146 and p[0] > 225 and p[1] > 225 and p[2] > 225:
+            # Drop enclosed white pocket between the curling tail and left hind toes
+            if 36 <= x <= 80 and 138 <= y <= 162 and is_white_gap(p):
                 continue
             if is_tail_region(x, y):
                 tpx[x, y] = p
@@ -686,11 +869,6 @@ def build_cicak_autotomy_sprites(cicak_sprite: Image.Image) -> Tuple[Image.Image
     # Detect exposed join pixels on both sides (where one part touches the other's mask)
     bpx2 = body_im.load()
     tpx2 = tail_im.load()
-    # Clean any tiny stray white sticker pixel hanging on body left of x=48, y<=146
-    for y in range(82, 147):
-        for x in range(0, 48):
-            if bpx2[x, y][3] > 0 and bpx2[x, y][0] > 225 and bpx2[x, y][1] > 225 and bpx2[x, y][2] > 225:
-                bpx2[x, y] = (0, 0, 0, 0)
 
     body_seam: list[Tuple[int, int]] = []
     tail_seam: list[Tuple[int, int]] = []
@@ -703,9 +881,9 @@ def build_cicak_autotomy_sprites(cicak_sprite: Image.Image) -> Tuple[Image.Image
                 if any(bpx2[nx, ny][3] > 24 for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1), (x, y - 2))):
                     tail_seam.append((x, y))
 
-    # Only cap the actual rump/tail detachment neck (exclude the white sticker gap under the left foot!)
-    body_neck = [(x, y) for (x, y) in body_seam if 76 <= x <= 112 and 142 <= y <= 156]
-    tail_neck = [(x, y) for (x, y) in tail_seam if 76 <= x <= 112 and 142 <= y <= 156]
+    # Only cap the actual rump/tail detachment neck (exclude the gap under the left foot!)
+    body_neck = [(x, y) for (x, y) in body_seam if 74 <= x <= 112 and 141 <= y <= 155]
+    tail_neck = [(x, y) for (x, y) in tail_seam if 74 <= x <= 112 and 141 <= y <= 155]
 
     outline_rgb = (84, 52, 28)
     body_out = _cap_autotomy_seam(body_im, body_neck, outline_rgb)
@@ -716,13 +894,45 @@ def build_cicak_autotomy_sprites(cicak_sprite: Image.Image) -> Tuple[Image.Image
 
 def save_quantized_png(im: Image.Image, path: Path) -> None:
     """
-    Quantize RGBA PNG with Pillow FASTOCTREE (256 colors, preserving full RGBA alpha)
-    and optimize=True. Verify alpha wasn't dropped on round-trip.
+    Quantize RGBA PNG with pngquant (perceptual, --quality=75-95 --speed 1 --strip)
+    with Pillow FASTOCTREE fallback. Verify alpha round-trip integrity.
+    Note: DO NOT pass revisit-reward-koin-180.png here (audit requires colorType=6 RGBA).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     rgba = im.convert("RGBA")
-    q = rgba.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
-    q.save(path, format="PNG", optimize=True)
+    pngquant_bin = shutil.which("pngquant")
+    used_pngquant = False
+
+    if pngquant_bin:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            tmp_path = Path(tf.name)
+        try:
+            rgba.save(tmp_path, format="PNG")
+            proc = subprocess.run(
+                [
+                    pngquant_bin,
+                    "--force",
+                    "--speed",
+                    "1",
+                    "--quality=75-95",
+                    "--strip",
+                    "--output",
+                    str(path),
+                    str(tmp_path),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            if proc.returncode == 0 and path.exists() and path.stat().st_size > 0:
+                used_pngquant = True
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
+
+    if not used_pngquant:
+        q = rgba.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+        q.save(path, format="PNG", optimize=True)
 
     # Verify transparency round-trip integrity
     check = Image.open(path).convert("RGBA")
@@ -987,13 +1197,17 @@ def main() -> None:
     for eid in ALL_ENTITIES:
         raw_path = RAW_DIR / f"{eid}.png"
         src = Image.open(raw_path)
-        keyed, stats = remove_magenta_bg(src, clear_interior_holes=(eid != "batagor_kuah"))
+        keyed, stats = remove_magenta_bg(src, clear_interior_holes=True)
+        keyed = scrub_magenta_remnants(keyed)
+        sticker_removed = 0
+        if eid in WHITE_STICKER_ENTITIES:
+            keyed, sticker_removed = strip_white_sticker_border(keyed)
         sprite = fit_centered(keyed, 192, 192, inner_pad=10)
         out_path = SPRITES_DIR / f"{eid}.png"
         save_quantized_png(sprite, out_path)
         print(
             f"  [sprite] {eid:16s} bg={stats['bg']} holes={stats['holes_cleared']:5d} "
-            f"halo={stats['halo_cleaned']:5d} specks={stats['specks_removed']:2d} "
+            f"halo={stats['halo_cleaned']:5d} sticker={sticker_removed:5d} "
             f"size={out_path.stat().st_size/1024:5.1f} KB"
         )
 
@@ -1022,6 +1236,7 @@ def main() -> None:
     print("\n=== Processing Piring Ayam Jago, Mangkok Bumbu & Jeruk Nipis Props (border-only keying) ===")
     plate_raw = Image.open(RAW_DIR / "piring_ayam_jago.png")
     plate_keyed, p_stats = remove_magenta_bg(plate_raw, clear_interior_holes=False)
+    plate_keyed = scrub_magenta_remnants(plate_keyed)
     plate_out = fit_centered(plate_keyed, 384, 270, inner_pad=8)
     plate_path = SPRITES_DIR / "piring_ayam_jago.png"
     save_quantized_png(plate_out, plate_path)
@@ -1034,6 +1249,7 @@ def main() -> None:
     for prop_name, pw, ph in [("mangkok_bumbu", 192, 192), ("jeruk_nipis", 144, 144)]:
         raw_p = Image.open(RAW_DIR / f"{prop_name}.png")
         keyed_p, st_p = remove_magenta_bg(raw_p, clear_interior_holes=False)
+        keyed_p = scrub_magenta_remnants(keyed_p)
         out_im = fit_centered(keyed_p, pw, ph, inner_pad=8)
         out_p = SPRITES_DIR / f"{prop_name}.png"
         save_quantized_png(out_im, out_p)
@@ -1046,6 +1262,7 @@ def main() -> None:
     print("\n=== Processing Icons & Logo Emblem ===")
     koin_raw = Image.open(RAW_DIR / "koin_kacang.png")
     koin_keyed, k_stats = remove_magenta_bg(koin_raw)
+    koin_keyed = scrub_magenta_remnants(koin_keyed)
     koin_64 = fit_centered(koin_keyed, 64, 64, inner_pad=3)
     save_quantized_png(koin_64, ICONS_DIR / "koin.png")
     koin_180 = fit_centered(koin_keyed, 180, 180, inner_pad=8)
@@ -1058,8 +1275,9 @@ def main() -> None:
 
     logo_raw = Image.open(RAW_DIR / "logo_batagor_master.png")
     logo_keyed, l_stats = remove_magenta_bg(logo_raw)
-    logo_320 = fit_centered(logo_keyed, 320, 240, inner_pad=8)
-    save_quantized_png(logo_320, ICONS_DIR / "logo.png")
+    logo_keyed = scrub_magenta_remnants(logo_keyed)
+    logo_256 = fit_centered(logo_keyed, 256, 256, inner_pad=8)
+    save_quantized_png(logo_256, ICONS_DIR / "logo.png")
     print(
         f"  [icon] logo             bg={l_stats['bg']} holes={l_stats['holes_cleared']:5d} "
         f"halo={l_stats['halo_cleaned']:5d} -> logo.png ({(ICONS_DIR / 'logo.png').stat().st_size/1024:.1f} KB)"
@@ -1090,6 +1308,53 @@ def main() -> None:
     print(f"\n=== Processing {len(LANDMARKS)} Bandung Landmarks (540x960 progressive JPEG q78) ===")
     for raw_name, out_name in LANDMARKS:
         save_cover_jpg(raw_name, LANDMARKS_DIR / out_name, "landmark")
+
+    print("\n=== Automated Anti-Slop Post-Audit ===")
+    logo_check = Image.open(ICONS_DIR / "logo.png")
+    assert logo_check.size == (256, 256), f"Expected logo.png 256x256, got {logo_check.size}"
+    print(f"  [check] logo.png exact size: {logo_check.size[0]}x{logo_check.size[1]} PASS")
+
+    total_mag = 0
+    for folder in (SPRITES_DIR, ICONS_DIR):
+        for p in sorted(folder.glob("*.png")):
+            rgba = Image.open(p).convert("RGBA")
+            w, h = rgba.size
+            px = rgba.load()
+            mag = 0
+            for y in range(h):
+                for x in range(w):
+                    r, g, b, a = px[x, y]
+                    if a > 20 and min(r, b) - g > 28:
+                        mag += 1
+            if mag > 0:
+                print(f"  [FAIL] magenta leak in {p.name}: {mag} px")
+                total_mag += mag
+    assert total_mag == 0, f"Found {total_mag} magenta leak pixels across sprites/icons!"
+    print("  [check] magenta leak audit (sprites & icons): 0 pixels PASS")
+
+    for eid in sorted(WHITE_STICKER_ENTITIES):
+        p = SPRITES_DIR / f"{eid}.png"
+        rgba = Image.open(p).convert("RGBA")
+        w, h = rgba.size
+        px = rgba.load()
+        edge_total = 0
+        white_edge = 0
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = px[x, y]
+                if a <= 20:
+                    continue
+                is_edge = (
+                    x == 0 or y == 0 or x == w - 1 or y == h - 1
+                    or px[x - 1, y][3] <= 10 or px[x + 1, y][3] <= 10
+                    or px[x, y - 1][3] <= 10 or px[x, y + 1][3] <= 10
+                )
+                if is_edge:
+                    edge_total += 1
+                    if r > 220 and g > 220 and b > 220:
+                        white_edge += 1
+        pct = (white_edge / edge_total * 100.0) if edge_total else 0.0
+        print(f"  [edge] {eid:16s} white_edge={pct:4.1f}% ({white_edge}/{edge_total})")
 
     print("\n=== Size Audit ===")
     total_files = 0

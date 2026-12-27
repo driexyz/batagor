@@ -5,6 +5,7 @@ import {
   type BoardId,
   type EntityId,
   type HalvedEntityId,
+  type LogicalViewportBounds,
   type PlatformCanvas,
   type PlatformImage,
   type SystemMetrics,
@@ -20,13 +21,14 @@ import {
 } from './catalog';
 import {
   createHitRegistry,
+  drawAutoFitOutlinedText,
   drawButton,
   drawHeartPath,
   drawOutlinedText,
   drawRoundedRect,
   drawStampBadge,
   drawStarPath,
-  drawWarungAwning,
+  drawThemedPanel,
   hitTestRect,
   roundedRectPath,
   type HitRegion,
@@ -66,6 +68,8 @@ import {
   isPedasUnlocked,
 } from './sagaCatalog';
 import { SagaMapRenderer } from './sagaMapRenderer';
+import { fontSpec, getFontFamily } from './typography';
+import { drawAtlasIcon } from './uiAtlas';
 import type { QualityTier, TrailPoint, VfxSystem } from './vfx';
 
 export interface LoadedAssets {
@@ -84,6 +88,7 @@ export interface LoadedAssets {
     koin?: PlatformImage;
     revisitReward180?: PlatformImage;
     logo?: PlatformImage;
+    uiAtlas?: PlatformImage;
   };
 }
 
@@ -93,9 +98,9 @@ export interface RenderOptions {
   adBusy: boolean;
   titleOverride?: string;
   qualityTier?: QualityTier;
+  bleed?: LogicalViewportBounds;
 }
 
-const FONT_FAMILY = '"Trebuchet MS", "Arial Rounded MT Bold", "Helvetica Neue", sans-serif';
 const MAX_TRAIL_BUF = 64;
 
 interface BoardCache {
@@ -217,6 +222,18 @@ export class GameRenderer {
     }
     const screenAge = Math.max(0, t - this.screenEnteredAt);
 
+    const bleed: LogicalViewportBounds = options.bleed ?? metrics.bleed ?? {
+      left: 0,
+      top: 0,
+      right: LOGICAL_WIDTH,
+      bottom: LOGICAL_HEIGHT,
+      width: LOGICAL_WIDTH,
+      height: LOGICAL_HEIGHT,
+    };
+    const insetTop = metrics.screenSafeInset?.top ?? metrics.safeArea.top;
+    const insetBottom = metrics.screenSafeInset?.bottom ?? metrics.safeArea.bottom;
+    const viewSafeTop = bleed.top + Math.max(12, insetTop);
+    const viewSafeBottom = bleed.bottom - Math.max(12, insetBottom);
     const safeTop = Math.max(12, metrics.safeArea.top);
     const safeBottom = Math.max(12, metrics.safeArea.bottom);
     const hasCapsule = metrics.capsuleClearanceRight > 0;
@@ -224,15 +241,15 @@ export class GameRenderer {
       ? LOGICAL_WIDTH - Math.max(96, metrics.capsuleClearanceRight)
       : LOGICAL_WIDTH - 16;
     const capsuleBottom = hasCapsule
-      ? Math.max(58, metrics.capsuleClearanceBottom)
-      : safeTop + 56;
+      ? Math.max(viewSafeTop + 44, metrics.capsuleClearanceBottom)
+      : viewSafeTop + 56;
 
     const shake = vfx.getShakeOffset();
 
     ctx.save();
-    // Clip to logical portrait bounds
+    // Clip to full-bleed viewport bounds (no black/dark bars on 20:9 or 4:3!)
     ctx.beginPath();
-    ctx.rect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    ctx.rect(bleed.left, bleed.top, bleed.width, bleed.height);
     ctx.clip();
 
     // Fast path: full-screen Tur Kuliner Bandung Saga Map owns its own cached offscreen tiles!
@@ -250,9 +267,12 @@ export class GameRenderer {
         capsuleBottom,
         t,
         hasCapsule,
+        bleed,
+        viewSafeTop,
+        viewSafeBottom,
       );
       if (vfx.toast) {
-        this.drawToast(ctx, vfx.toast, Math.max(safeTop + 162, capsuleBottom + 106));
+        this.drawToast(ctx, vfx.toast, Math.max(viewSafeTop + 162, capsuleBottom + 106));
       }
       ctx.restore();
       return registry.regions;
@@ -285,10 +305,10 @@ export class GameRenderer {
       ctx.translate(LOGICAL_WIDTH * 0.5, LOGICAL_HEIGHT * 0.5);
       ctx.scale(diveZoom, diveZoom);
       ctx.translate(-LOGICAL_WIDTH * 0.5, -LOGICAL_HEIGHT * 0.5);
-      this.drawBoardBackground(ctx, activeBoardId, assets, t);
+      this.drawBoardBackground(ctx, activeBoardId, assets, t, bleed);
       ctx.restore();
     } else {
-      this.drawBoardBackground(ctx, activeBoardId, assets, t);
+      this.drawBoardBackground(ctx, activeBoardId, assets, t, bleed);
     }
 
     if (!isCleanStage) {
@@ -323,12 +343,12 @@ export class GameRenderer {
 
     // Golden Bumbu Frenzy rim pulse
     if (engine.frenzyTimer > 0 && engine.screen === 'PLAYING') {
-      this.drawFrenzyAura(ctx, engine.frenzyTimer, t);
+      this.drawFrenzyAura(ctx, engine.frenzyTimer, t, bleed);
     }
 
     // Warm Mode Kuah Hangat broth/scallion rim pulse
     if (engine.kuahTimer > 0 && engine.screen === 'PLAYING') {
-      this.drawKuahAura(ctx, engine.kuahTimer, t);
+      this.drawKuahAura(ctx, engine.kuahTimer, t, bleed);
     }
 
     // Screen flash overlay (bomb / frenzy / golden)
@@ -336,7 +356,7 @@ export class GameRenderer {
       ctx.save();
       ctx.globalAlpha = Math.min(0.65, vfx.flashAlpha);
       ctx.fillStyle = vfx.flashColor;
-      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      ctx.fillRect(bleed.left, bleed.top, bleed.width, bleed.height);
       ctx.restore();
     }
 
@@ -350,43 +370,43 @@ export class GameRenderer {
     // Screen UI layer
     switch (engine.screen) {
       case 'TITLE':
-        this.drawTitleOverlay(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, capsuleRight, t, hasCapsule, titleOverride);
+        this.drawTitleOverlay(ctx, engine, assets, strings, registry, pressedId, viewSafeTop, viewSafeBottom, capsuleRight, t, hasCapsule, titleOverride);
         // Live blade trail & sparks right on top of Title UI for Slice-to-Play feedback!
         this.drawSlashFlashes(ctx, vfx);
         this.drawParticles(ctx, vfx);
         this.drawBladeTrail(ctx, vfx.trail, engine.save.equippedBlade, t);
         break;
       case 'DAILY_MISSIONS':
-        this.drawDailyMissionsModal(ctx, engine, assets, strings, registry, pressedId, modalScale);
+        this.drawDailyHubModal(ctx, engine, assets, strings, registry, pressedId, modalScale, 'missions', bleed);
         break;
       case 'DAILY_CHALLENGE':
-        this.drawDailyChallengeModal(ctx, engine, assets, strings, registry, pressedId, modalScale);
+        this.drawDailyHubModal(ctx, engine, assets, strings, registry, pressedId, modalScale, 'challenge', bleed);
         break;
       case 'LIGA_JURAGAN':
-        this.drawLigaJuraganModal(ctx, engine, assets, strings, registry, pressedId, modalScale, options.metrics);
+        this.drawLigaJuraganModal(ctx, engine, assets, strings, registry, pressedId, modalScale, options.metrics, bleed);
         break;
       case 'STAGE_INTRO':
-        this.drawStageIntro(ctx, engine, assets, strings, safeTop, safeBottom, t);
+        this.drawStageIntro(ctx, engine, assets, strings, viewSafeTop, viewSafeBottom, t, bleed);
         break;
       case 'PLAYING':
-        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, pressedId, safeTop, capsuleRight, capsuleBottom, t, hasCapsule);
+        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, pressedId, viewSafeTop, capsuleRight, capsuleBottom, t, hasCapsule);
         break;
       case 'PAUSED':
-        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t, hasCapsule);
-        this.drawPausedModal(ctx, engine, strings, registry, pressedId, modalScale);
+        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, viewSafeTop, capsuleRight, capsuleBottom, t, hasCapsule);
+        this.drawPausedModal(ctx, engine, assets, strings, registry, pressedId, modalScale, bleed);
         break;
       case 'REVIVE_PROMPT':
-        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, safeTop, capsuleRight, capsuleBottom, t, hasCapsule);
-        this.drawReviveModal(ctx, engine, assets, strings, registry, pressedId, options.adBusy, t, modalScale);
+        this.drawPlayingHud(ctx, engine, vfx, assets, strings, registry, null, viewSafeTop, capsuleRight, capsuleBottom, t, hasCapsule);
+        this.drawReviveModal(ctx, engine, assets, strings, registry, pressedId, options.adBusy, t, modalScale, bleed);
         break;
       case 'PLATING_OUTRO':
-        this.drawPlatingOutro(ctx, engine, assets, strings, safeTop, safeBottom, t);
+        this.drawPlatingOutro(ctx, engine, assets, strings, viewSafeTop, viewSafeBottom, t, bleed);
         break;
       case 'GAME_OVER':
-        this.drawGameOverModal(ctx, engine, assets, strings, registry, pressedId, safeTop, safeBottom, options.adBusy, t, screenAge, modalScale, capsuleBottom, hasCapsule);
+        this.drawGameOverModal(ctx, engine, assets, strings, registry, pressedId, viewSafeTop, viewSafeBottom, options.adBusy, t, screenAge, modalScale, capsuleBottom, hasCapsule, bleed);
         break;
       case 'SHOP':
-        this.drawShopScreen(ctx, engine, vfx, assets, strings, registry, pressedId, safeTop, safeBottom, capsuleBottom, options.adBusy, t);
+        this.drawShopScreen(ctx, engine, vfx, assets, strings, registry, pressedId, viewSafeTop, viewSafeBottom, capsuleBottom, options.adBusy, t, bleed);
         break;
     }
 
@@ -394,8 +414,8 @@ export class GameRenderer {
     if (vfx.toast) {
       const toastY =
         engine.screen === 'SHOP'
-          ? Math.max(safeTop + 56, capsuleBottom - 6)
-          : Math.max(safeTop + 66, capsuleBottom + 10);
+          ? Math.max(viewSafeTop + 56, capsuleBottom - 6)
+          : Math.max(viewSafeTop + 66, capsuleBottom + 10);
       this.drawToast(ctx, vfx.toast, toastY);
     }
 
@@ -408,27 +428,39 @@ export class GameRenderer {
     boardId: BoardId,
     assets: LoadedAssets,
     t: number,
+    bleed: LogicalViewportBounds,
   ): void {
     const img = assets.boards[boardId];
     const hasImg = isImageReady(img);
-    const cacheKey = `${boardId}:${hasImg ? 'img' : 'fb'}`;
+    const cacheW = Math.max(LOGICAL_WIDTH, Math.ceil(bleed.width));
+    const cacheH = Math.max(LOGICAL_HEIGHT, Math.ceil(bleed.height));
+    const cacheKey = `${boardId}:${hasImg ? 'img' : 'fb'}:${cacheW}x${cacheH}`;
 
     if (this.createOffscreen) {
       if (!this.boardCache || this.boardCache.key !== cacheKey) {
-        const off = this.createOffscreen(LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        const off = this.createOffscreen(cacheW, cacheH);
         const offCtx = off?.getContext('2d', { alpha: false }) ?? off?.getContext('2d');
         if (off && offCtx) {
-          this.renderBoardToContext(offCtx, boardId, assets, t);
+          this.renderBoardToContext(offCtx, boardId, assets, t, cacheW, cacheH);
           this.boardCache = { key: cacheKey, canvas: off, ctx: offCtx };
         }
       }
       if (this.boardCache) {
-        ctx.drawImage(this.boardCache.canvas as unknown as CanvasImageSource, 0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        ctx.drawImage(
+          this.boardCache.canvas as unknown as CanvasImageSource,
+          bleed.left,
+          bleed.top,
+          bleed.width,
+          bleed.height,
+        );
         return;
       }
     }
 
-    this.renderBoardToContext(ctx, boardId, assets, t);
+    ctx.save();
+    ctx.translate(bleed.left, bleed.top);
+    this.renderBoardToContext(ctx, boardId, assets, t, bleed.width, bleed.height);
+    ctx.restore();
   }
 
   private renderBoardToContext(
@@ -436,34 +468,36 @@ export class GameRenderer {
     boardId: BoardId,
     assets: LoadedAssets,
     t: number,
+    w: number,
+    h: number,
   ): void {
     const def = getBoardDef(boardId);
     const img = assets.boards[boardId];
 
     if (isImageReady(img)) {
-      // Aspect-fill cover draw
-      const scale = Math.max(LOGICAL_WIDTH / img.width, LOGICAL_HEIGHT / img.height);
+      // Aspect-fill cover draw spanning full bleed dimensions
+      const scale = Math.max(w / img.width, h / img.height);
       const dw = img.width * scale;
       const dh = img.height * scale;
-      const dx = (LOGICAL_WIDTH - dw) * 0.5;
-      const dy = (LOGICAL_HEIGHT - dh) * 0.5;
+      const dx = (w - dw) * 0.5;
+      const dy = (h - dh) * 0.5;
       ctx.drawImage(img as unknown as CanvasImageSource, dx, dy, dw, dh);
     } else {
       // Rich procedural wood/festival cutting board fallback
-      const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0, def.fallbackTop);
       grad.addColorStop(1, def.fallbackBottom);
       ctx.fillStyle = grad;
-      ctx.fillRect(-20, -20, LOGICAL_WIDTH + 40, LOGICAL_HEIGHT + 40);
+      ctx.fillRect(-20, -20, w + 40, h + 40);
 
       // Subtle vertical wooden planks
       ctx.strokeStyle = def.plankLineColor;
       ctx.lineWidth = 3;
       const plankW = 90;
-      for (let x = plankW; x < LOGICAL_WIDTH; x += plankW) {
+      for (let x = plankW; x < w; x += plankW) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
-        ctx.lineTo(x, LOGICAL_HEIGHT);
+        ctx.lineTo(x, h);
         ctx.stroke();
       }
       // Subtle diagonal decorative weave / glow
@@ -471,9 +505,9 @@ export class GameRenderer {
       ctx.globalAlpha = 0.08;
       ctx.fillStyle = def.accentColor;
       for (let i = 0; i < 6; i += 1) {
-        const y = ((i * 190 + t * 8) % (LOGICAL_HEIGHT + 160)) - 80;
+        const y = ((i * 190 + t * 8) % (h + 160)) - 80;
         ctx.beginPath();
-        ctx.arc(i % 2 === 0 ? 70 : LOGICAL_WIDTH - 70, y, 65, 0, Math.PI * 2);
+        ctx.arc(i % 2 === 0 ? 70 : w - 70, y, 65, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -481,20 +515,21 @@ export class GameRenderer {
 
     // Subtle warm readability vignette around edges
     ctx.fillStyle = def.overlayColor;
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    ctx.fillRect(0, 0, w, h);
 
+    const vigOuter = Math.max(w, h) * 0.68;
     const vig = ctx.createRadialGradient(
-      LOGICAL_WIDTH * 0.5,
-      LOGICAL_HEIGHT * 0.45,
-      140,
-      LOGICAL_WIDTH * 0.5,
-      LOGICAL_HEIGHT * 0.5,
-      620,
+      w * 0.5,
+      h * 0.45,
+      Math.min(w, h) * 0.24,
+      w * 0.5,
+      h * 0.5,
+      vigOuter,
     );
     vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
     vig.addColorStop(1, 'rgba(18, 8, 4, 0.48)');
     ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    ctx.fillRect(0, 0, w, h);
   }
 
   private drawSplatters(ctx: CanvasRenderingContext2D, vfx: VfxSystem): void {
@@ -619,9 +654,10 @@ export class GameRenderer {
       const thickness = 11 * ratio;
 
       ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.translate(f.x, f.y);
       ctx.rotate(f.angle);
-      ctx.globalAlpha = Math.min(1, ratio * 1.25);
+      ctx.globalAlpha = Math.min(1, ratio * 1.1);
 
       // Outer tinted severance flash diamond
       ctx.fillStyle = f.color;
@@ -649,7 +685,12 @@ export class GameRenderer {
       const r = vfx.rings[i];
       if (!r.active) continue;
       const alpha = Math.max(0, r.life / r.maxLife);
+      const isSmokeRing =
+        r.color === '#4A4545' || r.color === '#5C5454' || r.color === '#2B1E1A';
       ctx.save();
+      if (!isSmokeRing) {
+        ctx.globalCompositeOperation = 'lighter';
+      }
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = r.color;
       ctx.lineWidth = r.lineWidth * alpha;
@@ -761,7 +802,7 @@ export class GameRenderer {
           strings.goldenHintLabel,
           e.x,
           e.y - e.radius - 20 + bob,
-          `900 18px ${FONT_FAMILY}`,
+          `900 18px ${getFontFamily()}`,
           '#FFF5B0',
           '#5C2A00',
           5,
@@ -1363,9 +1404,11 @@ export class GameRenderer {
       ctx.rotate(p.rotation);
 
       if (p.shape === 'star') {
+        ctx.globalCompositeOperation = 'lighter';
         drawStarPath(ctx, 0, 0, 4, p.size * 1.35, p.size * 0.45);
         ctx.fill();
       } else if (p.shape === 'diamond') {
+        ctx.globalCompositeOperation = 'lighter';
         ctx.beginPath();
         ctx.moveTo(0, -p.size);
         ctx.lineTo(p.size * 0.72, 0);
@@ -1466,7 +1509,7 @@ export class GameRenderer {
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
 
-      // Dark-steel outer bevel edges for twin blades
+      // Dark-steel outer bevel edges for twin blades (source-over silhouette)
       ctx.globalAlpha = Math.min(0.65, maxLifeRatio * 0.62);
       ctx.fillStyle = '#475569';
       traceBand(this.trailOuterLX, this.trailOuterLY, this.trailEdgeLX, this.trailEdgeLY);
@@ -1474,16 +1517,16 @@ export class GameRenderer {
       traceBand(this.trailEdgeRX, this.trailEdgeRY, this.trailOuterRX, this.trailOuterRY);
       ctx.fill();
 
-      // Brushed silver metallic ribbons
-      ctx.globalAlpha = Math.min(0.92, maxLifeRatio * 0.90);
+      // Additive lighter pass for brushed metallic glow, razor-white core, and X-snip tip glint
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(0.75, maxLifeRatio * 0.58);
       ctx.fillStyle = blade.glowColor;
       traceBand(this.trailOuterLX, this.trailOuterLY, this.trailInnerLX, this.trailInnerLY);
       ctx.fill();
       traceBand(this.trailInnerRX, this.trailInnerRY, this.trailOuterRX, this.trailOuterRY);
       ctx.fill();
 
-      // Crisp razor-white cutting edge highlights
-      ctx.globalAlpha = Math.min(1, maxLifeRatio * 0.98);
+      ctx.globalAlpha = Math.min(0.95, maxLifeRatio * 0.88);
       ctx.fillStyle = blade.coreColor;
       traceBand(this.trailInnerLX, this.trailInnerLY, this.trailEdgeLX, this.trailEdgeLY);
       ctx.fill();
@@ -1579,22 +1622,29 @@ export class GameRenderer {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
-    // Outer colored aura ribbon
-    ctx.globalAlpha = Math.min(0.82, maxLifeRatio * (blade.trailStyle === 'steel' ? 0.58 : 0.78));
+    // Subtle grounded base silhouette in source-over so blades read over bright sunlit boards
+    ctx.globalAlpha = Math.min(0.45, maxLifeRatio * 0.36);
+    ctx.fillStyle = blade.glowColor;
+    traceRibbon(this.trailOuterLX, this.trailOuterLY, this.trailOuterRX, this.trailOuterRY);
+    ctx.fill();
+
+    // Additive lighter glow pass for outer aura, accent edge, razor core & tip glint
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.min(0.68, maxLifeRatio * 0.56);
     ctx.fillStyle = blade.glowColor;
     traceRibbon(this.trailOuterLX, this.trailOuterLY, this.trailOuterRX, this.trailOuterRY);
     ctx.fill();
 
     // Secondary accent edge ribbon for themed Sundanese blades
     if (blade.trailStyle !== 'steel') {
-      ctx.globalAlpha = Math.min(0.88, maxLifeRatio * 0.76);
+      ctx.globalAlpha = Math.min(0.75, maxLifeRatio * 0.62);
       ctx.fillStyle = blade.accentColor;
       traceRibbon(this.trailEdgeLX, this.trailEdgeLY, this.trailEdgeRX, this.trailEdgeRY);
       ctx.fill();
     }
 
     // Razor bright core
-    ctx.globalAlpha = Math.min(1, maxLifeRatio * 0.96);
+    ctx.globalAlpha = Math.min(0.98, maxLifeRatio * 0.92);
     ctx.fillStyle = blade.coreColor;
     traceRibbon(this.trailInnerLX, this.trailInnerLY, this.trailInnerRX, this.trailInnerRY);
     ctx.fill();
@@ -1638,7 +1688,7 @@ export class GameRenderer {
           c.text,
           0,
           0,
-          `900 ${c.fontSize}px ${FONT_FAMILY}`,
+          `900 ${c.fontSize}px ${getFontFamily()}`,
           c.color,
           c.strokeColor,
           9,
@@ -1649,7 +1699,7 @@ export class GameRenderer {
             c.subText,
             0,
             c.fontSize * 0.72,
-            `900 ${Math.round(c.fontSize * 0.44)}px ${FONT_FAMILY}`,
+            `900 ${Math.round(c.fontSize * 0.44)}px ${getFontFamily()}`,
             '#FFFFFF',
             c.strokeColor,
             5,
@@ -1661,7 +1711,7 @@ export class GameRenderer {
           c.text,
           0,
           0,
-          `900 ${c.fontSize}px ${FONT_FAMILY}`,
+          `900 ${c.fontSize}px ${getFontFamily()}`,
           c.color,
           c.strokeColor,
           6,
@@ -1672,7 +1722,7 @@ export class GameRenderer {
             c.subText,
             0,
             22,
-            `800 15px ${FONT_FAMILY}`,
+            `800 15px ${getFontFamily()}`,
             '#FFE875',
             c.strokeColor,
             4,
@@ -1684,34 +1734,44 @@ export class GameRenderer {
     }
   }
 
-  private drawFrenzyAura(ctx: CanvasRenderingContext2D, frenzyTimer: number, t: number): void {
+  private drawFrenzyAura(
+    ctx: CanvasRenderingContext2D,
+    frenzyTimer: number,
+    t: number,
+    bleed: LogicalViewportBounds,
+  ): void {
     const pulse = 0.55 + Math.sin(t * 10) * 0.25;
     const strength = Math.min(1, frenzyTimer / 0.8) * pulse;
     ctx.save();
-    const borderGrad = ctx.createLinearGradient(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    const borderGrad = ctx.createLinearGradient(bleed.left, bleed.top, bleed.right, bleed.bottom);
     borderGrad.addColorStop(0, `rgba(255, 224, 66, ${0.75 * strength})`);
     borderGrad.addColorStop(0.5, `rgba(127, 216, 59, ${0.65 * strength})`);
     borderGrad.addColorStop(1, `rgba(255, 162, 0, ${0.78 * strength})`);
     ctx.strokeStyle = borderGrad;
     ctx.lineWidth = 16;
-    ctx.strokeRect(8, 8, LOGICAL_WIDTH - 16, LOGICAL_HEIGHT - 16);
+    ctx.strokeRect(bleed.left + 8, bleed.top + 8, bleed.width - 16, bleed.height - 16);
     ctx.restore();
   }
 
-  private drawKuahAura(ctx: CanvasRenderingContext2D, kuahTimer: number, t: number): void {
+  private drawKuahAura(
+    ctx: CanvasRenderingContext2D,
+    kuahTimer: number,
+    t: number,
+    bleed: LogicalViewportBounds,
+  ): void {
     const pulse = 0.58 + Math.sin(t * 7.5) * 0.22;
     const strength = Math.min(1, kuahTimer / 0.7) * pulse;
     ctx.save();
     ctx.strokeStyle = `rgba(252, 211, 77, ${0.62 * strength})`;
     ctx.lineWidth = 16;
-    ctx.strokeRect(8, 8, LOGICAL_WIDTH - 16, LOGICAL_HEIGHT - 16);
+    ctx.strokeRect(bleed.left + 8, bleed.top + 8, bleed.width - 16, bleed.height - 16);
     ctx.strokeStyle = `rgba(74, 222, 128, ${0.52 * strength})`;
     ctx.lineWidth = 6;
-    ctx.strokeRect(18, 18, LOGICAL_WIDTH - 36, LOGICAL_HEIGHT - 36);
+    ctx.strokeRect(bleed.left + 18, bleed.top + 18, bleed.width - 36, bleed.height - 36);
     // Gentle warm rising edge haze at bottom & top
     ctx.fillStyle = `rgba(254, 243, 199, ${0.14 * strength})`;
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, 26);
-    ctx.fillRect(0, LOGICAL_HEIGHT - 30, LOGICAL_WIDTH, 30);
+    ctx.fillRect(bleed.left, bleed.top, bleed.width, 26);
+    ctx.fillRect(bleed.left, bleed.bottom - 30, bleed.width, 30);
     ctx.restore();
   }
 
@@ -1760,7 +1820,7 @@ export class GameRenderer {
       String(coins),
       x + 40,
       y + h * 0.52,
-      `900 18px ${FONT_FAMILY}`,
+      fontSpec(900, 18),
       '#FFF3A8',
       '#241004',
       3,
@@ -1774,7 +1834,11 @@ export class GameRenderer {
     cy: number,
     muted: boolean,
     color: string,
+    uiAtlas?: PlatformImage,
   ): void {
+    if (drawAtlasIcon(ctx, uiAtlas, muted ? 'speaker_off' : 'speaker_on', cx, cy, 26)) {
+      return;
+    }
     ctx.save();
     ctx.translate(cx, cy);
     ctx.fillStyle = color;
@@ -1819,7 +1883,11 @@ export class GameRenderer {
     cx: number,
     cy: number,
     color: string,
+    uiAtlas?: PlatformImage,
   ): void {
+    if (drawAtlasIcon(ctx, uiAtlas, 'pause', cx, cy, 24)) {
+      return;
+    }
     ctx.save();
     ctx.fillStyle = color;
     roundedRectPath(ctx, cx - 7, cy - 8, 5, 16, 2);
@@ -1836,15 +1904,18 @@ export class GameRenderer {
     s: TranslationBundle,
     registry: ReturnType<typeof createHitRegistry>,
     pressedId: string | null,
-    safeTop: number,
-    safeBottom: number,
+    viewSafeTop: number,
+    viewSafeBottom: number,
     capsuleRight: number,
     t: number,
     hasCapsule = true,
     titleOverride?: string,
   ): void {
+    const uiAtlas = assets.icons.uiAtlas;
+    const hasAtlas = isImageReady(uiAtlas);
+
     // Top bar: left-packed clear of TikTok capsule, or balanced left/right on fullscreen native Android
-    const topY = safeTop + 8;
+    const topY = viewSafeTop + 8;
     const coinW = hasCapsule ? Math.min(138, Math.max(106, capsuleRight - 148)) : 142;
     this.drawCoinPill(ctx, 16, topY, coinW, 40, engine.save.coins, assets);
 
@@ -1866,6 +1937,7 @@ export class GameRenderer {
       soundRect.y + (pressedId === 'toggle_mute' ? 22 : 18),
       engine.save.muted,
       engine.save.muted ? '#E6ECF5' : '#3A1E0A',
+      uiAtlas,
     );
     registry.add('toggle_mute', soundRect);
 
@@ -1893,17 +1965,20 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    // Floating logo emblem
+    // Floating logo emblem (preserve native aspect ratio!)
     const bob = Math.sin(t * 2.4) * 6;
     const logoImg = assets.icons.logo;
     if (isImageReady(logoImg)) {
-      const logoSize = 186;
+      const maxLogo = 192;
+      const lScale = Math.min(maxLogo / logoImg.width, maxLogo / logoImg.height);
+      const lw = logoImg.width * lScale;
+      const lh = logoImg.height * lScale;
       ctx.drawImage(
         logoImg as unknown as CanvasImageSource,
-        LOGICAL_WIDTH * 0.5 - logoSize * 0.5,
-        118 + bob,
-        logoSize,
-        logoSize,
+        LOGICAL_WIDTH * 0.5 - lw * 0.5,
+        211 + bob - lh * 0.5,
+        lw,
+        lh,
       );
     } else {
       ctx.save();
@@ -1927,21 +2002,33 @@ export class GameRenderer {
     titleGrad.addColorStop(0, '#FFF9C4');
     titleGrad.addColorStop(0.55, '#FFD036');
     titleGrad.addColorStop(1, '#F27D16');
-    drawOutlinedText(ctx, titleOverride ?? s.titleMain, 0, 0, `900 44px ${FONT_FAMILY}`, titleGrad, '#3A1604', 11);
+    drawAutoFitOutlinedText(
+      ctx,
+      titleOverride ?? s.titleMain,
+      0,
+      0,
+      468,
+      44,
+      26,
+      900,
+      titleGrad,
+      '#3A1604',
+      11,
+    );
     ctx.restore();
 
     // Subtitle ribbon + playful Slice-to-Play cue
     drawRoundedRect(ctx, 118, 376, 304, 34, 17, 'rgba(58, 25, 8, 0.90)', '#FFD43B', 2.5);
-    drawOutlinedText(ctx, s.titleSub, LOGICAL_WIDTH * 0.5, 393, `800 16px ${FONT_FAMILY}`, '#FFF3D1', '#240D02', 3);
+    drawOutlinedText(ctx, s.titleSub, LOGICAL_WIDTH * 0.5, 393, fontSpec(800, 16), '#FFF3D1', '#240D02', 3);
 
     const cueAlpha = 0.8 + Math.sin(t * 4.2) * 0.2;
     ctx.save();
     ctx.globalAlpha = cueAlpha;
     drawRoundedRect(ctx, 152, 419, 236, 28, 14, 'rgba(34, 15, 6, 0.72)', 'rgba(255, 224, 102, 0.45)', 1.5);
-    drawOutlinedText(ctx, `✦ ${s.sliceToPlayHint} ✦`, LOGICAL_WIDTH * 0.5, 434, `800 13px ${FONT_FAMILY}`, '#FFF199', '#1E0B02', 3.5);
+    drawOutlinedText(ctx, `✦ ${s.sliceToPlayHint} ✦`, LOGICAL_WIDTH * 0.5, 434, fontSpec(800, 13), '#FFF199', '#1E0B02', 3.5);
     ctx.restore();
 
-    // Main menu CTA stack: Hero Tur Bandung -> Classic/Arcade pair -> Shop/Daily Missions pair
+    // Main menu CTA stack (exact hitbox coordinates preserved for android-hooks.test.ts!)
     const btnX = 68;
     const btnW = 404;
 
@@ -1962,6 +2049,7 @@ export class GameRenderer {
       subLabel: `${s.sagaChapterPrefix} ${activeChapter.index + 1} · ${activeStage.code} ${chLabel}`,
       badgeText: `★ ${totalStars}/${heroMaxStars}`,
       fontSize: 25,
+      leftInset: 58,
       pressed: pressedId === 'open_saga_map',
     });
     this.drawEntitySprite(
@@ -2001,19 +2089,42 @@ export class GameRenderer {
     drawButton(ctx, shopRect, s.shopButton, {
       theme: 'wood',
       fontSize: 16,
+      leftInset: hasAtlas ? 32 : 0,
       pressed: pressedId === 'open_shop',
     });
+    drawAtlasIcon(
+      ctx,
+      uiAtlas,
+      'warung',
+      shopRect.x + 26,
+      shopRect.y + (pressedId === 'open_shop' ? 32 : 28),
+      26,
+    );
     registry.add('open_shop', shopRect);
 
     const dailyRect = { x: btnX + halfW + colGap, y: 658, w: halfW, h: 60 };
-    drawButton(ctx, dailyRect, s.dailyMissionsButton, {
+    drawButton(ctx, dailyRect, s.dailyHubButton, {
       theme: 'cream',
       fontSize: 15,
+      leftInset: hasAtlas ? 32 : 0,
       pressed: pressedId === 'open_daily_missions',
     });
+    drawAtlasIcon(
+      ctx,
+      uiAtlas,
+      'daily_clipboard',
+      dailyRect.x + 26,
+      dailyRect.y + (pressedId === 'open_daily_missions' ? 32 : 28),
+      26,
+    );
     registry.add('open_daily_missions', dailyRect);
 
-    const claimableDaily = countClaimableDailyRewards(engine.save.dailyMissions);
+    const dc = engine.save.dailyChallenge;
+    const claimableDaily =
+      countClaimableDailyRewards(engine.save.dailyMissions) +
+      (canClaimStreakChest(dc, 3) ? 1 : 0) +
+      (canClaimStreakChest(dc, 7) ? 1 : 0) +
+      (!dc.todayCleared ? 1 : 0);
     if (claimableDaily > 0) {
       const pulse = 1 + Math.sin(t * 7) * 0.1;
       ctx.save();
@@ -2026,7 +2137,7 @@ export class GameRenderer {
       ctx.strokeStyle = '#FFF9DC';
       ctx.lineWidth = 2.2;
       ctx.stroke();
-      ctx.font = `900 12px ${FONT_FAMILY}`;
+      ctx.font = fontSpec(900, 12);
       ctx.fillStyle = '#FFFFFF';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -2040,13 +2151,22 @@ export class GameRenderer {
       badgeText: `${engine.save.unlockedAchievements.length}/${ACHIEVEMENT_LIST.length}`,
       fontSize: 15,
       radius: 16,
+      leftInset: hasAtlas ? 30 : 0,
       pressed: pressedId === 'open_liga_juragan',
     });
+    drawAtlasIcon(
+      ctx,
+      uiAtlas,
+      'trophy',
+      ligaRect.x + 26,
+      ligaRect.y + (pressedId === 'open_liga_juragan' ? 26 : 22),
+      24,
+    );
     registry.add('open_liga_juragan', ligaRect);
 
     // Bottom-left Equipped Gear Bar (leaves bottom-right peanut-sauce bowl & lime garnish unobstructed!)
     const blade = getBladeDef(engine.save.equippedBlade);
-    const gearY = LOGICAL_HEIGHT - safeBottom - 54;
+    const gearY = viewSafeBottom - 54;
     const gearRect = { x: 16, y: gearY, w: 326, h: 42 };
     drawRoundedRect(
       ctx,
@@ -2076,7 +2196,7 @@ export class GameRenderer {
       `${s.bladeNames[engine.save.equippedBlade]}  •  ${s.boardNames[engine.save.equippedBoard]}`,
       gearRect.x + 40,
       gearRect.y + 22,
-      `800 13px ${FONT_FAMILY}`,
+      fontSpec(800, 13),
       '#FFF3D1',
       '#1C0B02',
       2.5,
@@ -2087,7 +2207,7 @@ export class GameRenderer {
       '›',
       gearRect.x + gearRect.w - 16,
       gearRect.y + 20,
-      `900 22px ${FONT_FAMILY}`,
+      fontSpec(900, 22),
       '#FFD43B',
       '#1C0B02',
       2,
@@ -2099,17 +2219,18 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     engine: GameEngine,
     vfx: VfxSystem,
-    _assets: LoadedAssets,
+    assets: LoadedAssets,
     s: TranslationBundle,
     registry: ReturnType<typeof createHitRegistry>,
     pressedId: string | null,
-    safeTop: number,
+    viewSafeTop: number,
     capsuleRight: number,
     capsuleBottom: number,
     t: number,
     hasCapsule = true,
   ): void {
-    const topY = safeTop + 8;
+    const uiAtlas = assets.icons.uiAtlas;
+    const topY = viewSafeTop + 8;
 
     // Clean gameplay top-left: Pause ONLY (Mute moved out to Pause/Title to prevent accidental taps!)
     const pauseRect = { x: 16, y: topY, w: 46, h: 46 };
@@ -2124,6 +2245,7 @@ export class GameRenderer {
       pauseRect.x + pauseRect.w * 0.5,
       pauseRect.y + (pressedId === 'pause_game' ? 25 : 21),
       '#FFF3DA',
+      uiAtlas,
     );
     registry.add('pause_game', pauseRect);
 
@@ -2138,7 +2260,7 @@ export class GameRenderer {
       String(engine.score),
       0,
       0,
-      `900 42px ${FONT_FAMILY}`,
+      fontSpec(900, 42),
       engine.frenzyTimer > 0 ? '#FFE854' : '#FFF7D6',
       '#2B1203',
       8,
@@ -2151,7 +2273,7 @@ export class GameRenderer {
       `${s.bestLabel} ${engine.getBestForMode()}`,
       78,
       topY + 48,
-      `800 13px ${FONT_FAMILY}`,
+      fontSpec(800, 13),
       '#FFD98A',
       '#2B1203',
       3.5,
@@ -2160,7 +2282,7 @@ export class GameRenderer {
 
     if (engine.frenzyTimer > 0) {
       drawRoundedRect(ctx, 152, topY + 38, 42, 20, 10, '#E67700', '#FFF3A8', 2);
-      drawOutlinedText(ctx, '2×', 173, topY + 49, `900 12px ${FONT_FAMILY}`, '#FFFDE0', '#4A1E00', 2);
+      drawOutlinedText(ctx, '2×', 173, topY + 49, fontSpec(900, 12), '#FFFDE0', '#4A1E00', 2);
     }
 
     // Mode status (Lives or 60s Timer), clear of TikTok capsule or right-aligned on Android
@@ -2190,19 +2312,23 @@ export class GameRenderer {
           ctx.translate(hx, hy);
           ctx.scale(pulse, pulse);
           ctx.translate(-hx, -hy);
-          drawHeartPath(ctx, hx, hy, 22);
-          ctx.fillStyle = '#FF4D5A';
-          ctx.fill();
-          ctx.strokeStyle = '#3B080E';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
+          if (!drawAtlasIcon(ctx, uiAtlas, 'heart_full', hx, hy, 26)) {
+            drawHeartPath(ctx, hx, hy, 22);
+            ctx.fillStyle = '#FF4D5A';
+            ctx.fill();
+            ctx.strokeStyle = '#3B080E';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          }
         } else {
-          drawHeartPath(ctx, hx, hy, 22);
-          ctx.fillStyle = vfx.lifeLostTimer > 0 && i === engine.lives ? '#FF8787' : 'rgba(72, 48, 40, 0.75)';
-          ctx.fill();
-          ctx.strokeStyle = '#2B160C';
-          ctx.lineWidth = 2;
-          ctx.stroke();
+          if (!drawAtlasIcon(ctx, uiAtlas, 'heart_empty', hx, hy, 26)) {
+            drawHeartPath(ctx, hx, hy, 22);
+            ctx.fillStyle = vfx.lifeLostTimer > 0 && i === engine.lives ? '#FF8787' : 'rgba(72, 48, 40, 0.75)';
+            ctx.fill();
+            ctx.strokeStyle = '#2B160C';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
         }
         ctx.restore();
       }
@@ -2238,7 +2364,7 @@ export class GameRenderer {
         sagaUntimed ? '∞' : `${sec}s`,
         pillX + 70,
         statusY + (frozen ? 18 : 23),
-        `900 ${frozen ? 19 : 22}px ${FONT_FAMILY}`,
+        fontSpec(900, frozen ? 19 : 22),
         frozen ? '#BAE6FD' : urgent ? '#FF8787' : '#FFF4B8',
         '#240E04',
         4,
@@ -2249,7 +2375,7 @@ export class GameRenderer {
           s.kuahTimerFrozen,
           pillX + 70,
           statusY + 34,
-          `900 10px ${FONT_FAMILY}`,
+          fontSpec(900, 10),
           '#FCD34D',
           '#1E0B02',
           2.5,
@@ -2318,12 +2444,15 @@ export class GameRenderer {
         objLabel += `${engine.score}/${stage.scoreTarget ?? 0}`;
       }
 
-      drawOutlinedText(
+      drawAutoFitOutlinedText(
         ctx,
         objLabel,
         LOGICAL_WIDTH * 0.5,
         pillY + 17,
-        `800 12px ${FONT_FAMILY}`,
+        pillW - 24,
+        12,
+        9.5,
+        800,
         '#FFF6CE',
         '#1A0A02',
         2.5,
@@ -2352,7 +2481,7 @@ export class GameRenderer {
         `${s.frenzyBarLabel}  (${engine.frenzyTimer.toFixed(1)}s)`,
         LOGICAL_WIDTH * 0.5,
         barY + barH * 0.52,
-        `900 13px ${FONT_FAMILY}`,
+        fontSpec(900, 13),
         '#FFFFFF',
         '#3D1D00',
         3.5,
@@ -2380,7 +2509,7 @@ export class GameRenderer {
         `${s.kuahBarLabel}  (${engine.kuahTimer.toFixed(1)}s)`,
         LOGICAL_WIDTH * 0.5,
         barY + barH * 0.52,
-        `900 13px ${FONT_FAMILY}`,
+        fontSpec(900, 13),
         '#FFFFFF',
         '#2C1404',
         3.5,
@@ -2388,90 +2517,26 @@ export class GameRenderer {
     }
   }
 
-  private drawModalBackdrop(ctx: CanvasRenderingContext2D, tint = 'rgba(20, 10, 4, 0.68)'): void {
-    ctx.fillStyle = tint;
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
-  }
-
-  private drawWoodPanel(
+  private drawModalBackdrop(
     ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    accent = '#D89E36',
-    withAwning = true,
+    bleed: LogicalViewportBounds,
+    tint = 'rgba(20, 10, 4, 0.68)',
   ): void {
-    // Ground drop shadow
-    drawRoundedRect(ctx, x, y + 10, w, h, 26, 'rgba(0, 0, 0, 0.42)');
-
-    // Outer rich walnut frame
-    const wood = ctx.createLinearGradient(x, y, x, y + h);
-    wood.addColorStop(0, '#854A24');
-    wood.addColorStop(1, '#4C2610');
-    drawRoundedRect(ctx, x, y, w, h, 26, wood, '#261005', 4.5);
-
-    // Warm parchment menu card inside frame
-    const paper = ctx.createLinearGradient(x, y + 12, x, y + h - 12);
-    paper.addColorStop(0, '#FCF2DA');
-    paper.addColorStop(1, '#ECD6AA');
-    drawRoundedRect(ctx, x + 11, y + 11, w - 22, h - 22, 19, paper, '#B5813D', 2.5);
-
-    // Subtle horizontal paper/wood grain texture lines
-    ctx.save();
-    ctx.strokeStyle = 'rgba(138, 86, 36, 0.08)';
-    ctx.lineWidth = 1.5;
-    for (let gy = y + 36; gy < y + h - 28; gy += 28) {
-      ctx.beginPath();
-      ctx.moveTo(x + 22, gy);
-      ctx.lineTo(x + w - 22, gy);
-      ctx.stroke();
-    }
-
-    // Stitched dashed inner trim
-    roundedRectPath(ctx, x + 19, y + 19, w - 38, h - 38, 14);
-    ctx.strokeStyle = accent;
-    ctx.globalAlpha = 0.52;
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([6, 5]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-
-    // 4 brass corner rivets on wooden border
-    ctx.save();
-    ctx.fillStyle = '#F2C14E';
-    ctx.strokeStyle = '#3A1806';
-    ctx.lineWidth = 1.4;
-    const rivets = [
-      [x + 15, y + h - 15],
-      [x + w - 15, y + h - 15],
-      [x + 15, y + 15],
-      [x + w - 15, y + 15],
-    ];
-    for (let i = 0; i < rivets.length; i += 1) {
-      ctx.beginPath();
-      ctx.arc(rivets[i][0], rivets[i][1], 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Scalloped Bandung warung awning across top edge
-    if (withAwning) {
-      drawWarungAwning(ctx, x - 6, y - 16, w + 12, 42);
-    }
+    ctx.fillStyle = tint;
+    ctx.fillRect(bleed.left, bleed.top, bleed.width, bleed.height);
   }
 
   private drawPausedModal(
     ctx: CanvasRenderingContext2D,
     engine: GameEngine,
+    assets: LoadedAssets,
     s: TranslationBundle,
     registry: ReturnType<typeof createHitRegistry>,
     pressedId: string | null,
     modalScale: number,
+    bleed: LogicalViewportBounds,
   ): void {
-    this.drawModalBackdrop(ctx);
+    this.drawModalBackdrop(ctx, bleed);
     const px = 70;
     const py = 228;
     const pw = 400;
@@ -2482,10 +2547,10 @@ export class GameRenderer {
     ctx.scale(modalScale, modalScale);
     ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
 
-    this.drawWoodPanel(ctx, px, py, pw, ph);
+    drawThemedPanel(ctx, px, py, pw, ph, 'chalkboard', '#E8B84B', assets.icons.uiAtlas);
 
-    drawOutlinedText(ctx, s.pauseTitle, 270, py + 72, `900 36px ${FONT_FAMILY}`, '#F6A428', '#3A1804', 7);
-    drawOutlinedText(ctx, s.pausedHint, 270, py + 106, `700 14px ${FONT_FAMILY}`, '#754721', '#FFF4DA', 0);
+    drawOutlinedText(ctx, s.pauseTitle, 270, py + 72, fontSpec(900, 36), '#FFE46B', '#14221A', 7);
+    drawOutlinedText(ctx, s.pausedHint, 270, py + 106, fontSpec(700, 14), '#DCECE2', '#14221A', 0);
 
     const bx = px + 42;
     const bw = pw - 84;
@@ -2542,8 +2607,9 @@ export class GameRenderer {
     adBusy: boolean,
     t: number,
     modalScale: number,
+    bleed: LogicalViewportBounds,
   ): void {
-    this.drawModalBackdrop(ctx, 'rgba(54, 10, 8, 0.72)');
+    this.drawModalBackdrop(ctx, bleed, 'rgba(54, 10, 8, 0.72)');
     const px = 56;
     const py = 200;
     const pw = 428;
@@ -2555,7 +2621,16 @@ export class GameRenderer {
     ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
 
     const isSagaContinue = engine.reviveReason === 'saga_continue';
-    this.drawWoodPanel(ctx, px, py, pw, ph, isSagaContinue ? '#E89B2D' : '#D94136');
+    drawThemedPanel(
+      ctx,
+      px,
+      py,
+      pw,
+      ph,
+      'chili_alert',
+      isSagaContinue ? '#F59E0B' : '#EF4444',
+      assets.icons.uiAtlas,
+    );
 
     const titleText = isSagaContinue ? s.sagaNearMissTitle : s.reviveTitle;
     const pct = engine.sagaDirector
@@ -2572,12 +2647,12 @@ export class GameRenderer {
       titleText,
       270,
       py + 72,
-      `900 34px ${FONT_FAMILY}`,
+      fontSpec(900, 34),
       isSagaContinue ? '#D97706' : '#FF4D5A',
       '#3B080A',
       7,
     );
-    drawOutlinedText(ctx, subText, 270, py + 106, `700 15px ${FONT_FAMILY}`, '#5C2C14', '#FFF4DA', 0);
+    drawOutlinedText(ctx, subText, 270, py + 106, fontSpec(700, 15), '#5C2C14', '#FFF4DA', 0);
 
     const cx = 270;
     const cy = py + 210;
@@ -2616,7 +2691,7 @@ export class GameRenderer {
       String(Math.max(1, Math.ceil(engine.reviveTimer))),
       cx,
       cy + 58,
-      `900 28px ${FONT_FAMILY}`,
+      fontSpec(900, 28),
       '#FFF3A8',
       '#2B0804',
       6,
@@ -2689,9 +2764,10 @@ export class GameRenderer {
     engine: GameEngine,
     assets: LoadedAssets,
     s: TranslationBundle,
-    safeTop: number,
-    safeBottom: number,
+    viewSafeTop: number,
+    viewSafeBottom: number,
     t: number,
+    bleed: LogicalViewportBounds,
   ): void {
     const boardId = engine.getActiveBoardId();
     const elapsed = engine.stageIntroTimer;
@@ -2709,32 +2785,34 @@ export class GameRenderer {
         const kbScale = 1.04 + kbFrac * 0.09 + diveEase * 0.14;
         const kbPanX = Math.sin(kbFrac * Math.PI) * -10;
         const kbPanY = -diveEase * 320;
+        const bleedCx = bleed.left + bleed.width * 0.5;
+        const bleedCy = bleed.top + bleed.height * 0.5;
 
         ctx.save();
         ctx.globalAlpha = postcardAlpha;
-        ctx.translate(LOGICAL_WIDTH * 0.5 + kbPanX, LOGICAL_HEIGHT * 0.5 + kbPanY);
+        ctx.translate(bleedCx + kbPanX, bleedCy + kbPanY);
         ctx.scale(kbScale, kbScale);
-        ctx.translate(-LOGICAL_WIDTH * 0.5, -LOGICAL_HEIGHT * 0.5);
+        ctx.translate(-bleedCx, -bleedCy);
 
         const landmarkImg = assets.landmarks[boardId];
         if (isImageReady(landmarkImg)) {
-          const sc = Math.max(LOGICAL_WIDTH / landmarkImg.width, LOGICAL_HEIGHT / landmarkImg.height);
+          const sc = Math.max(bleed.width / landmarkImg.width, bleed.height / landmarkImg.height);
           const dw = landmarkImg.width * sc;
           const dh = landmarkImg.height * sc;
           ctx.drawImage(
             landmarkImg as unknown as CanvasImageSource,
-            (LOGICAL_WIDTH - dw) * 0.5,
-            (LOGICAL_HEIGHT - dh) * 0.5,
+            bleed.left + (bleed.width - dw) * 0.5,
+            bleed.top + (bleed.height - dh) * 0.5,
             dw,
             dh,
           );
         } else {
           const def = getBoardDef(boardId);
-          const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+          const grad = ctx.createLinearGradient(0, bleed.top, 0, bleed.bottom);
           grad.addColorStop(0, def.fallbackTop);
           grad.addColorStop(1, def.fallbackBottom);
           ctx.fillStyle = grad;
-          ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+          ctx.fillRect(bleed.left, bleed.top, bleed.width, bleed.height);
         }
         ctx.restore();
 
@@ -2749,33 +2827,34 @@ export class GameRenderer {
           t,
         );
 
-        // Warm cinematic top/bottom vignette over postcard
+        // Warm cinematic top/bottom vignette over postcard spanning full bleed
         ctx.save();
         ctx.globalAlpha = postcardAlpha;
-        const topVig = ctx.createLinearGradient(0, 0, 0, 210);
+        const topVig = ctx.createLinearGradient(0, bleed.top, 0, viewSafeTop + 190);
         topVig.addColorStop(0, 'rgba(20, 10, 4, 0.65)');
         topVig.addColorStop(1, 'rgba(20, 10, 4, 0)');
         ctx.fillStyle = topVig;
-        ctx.fillRect(0, 0, LOGICAL_WIDTH, 210);
+        ctx.fillRect(bleed.left, bleed.top, bleed.width, Math.max(210, viewSafeTop + 190 - bleed.top));
 
-        const botVig = ctx.createLinearGradient(0, LOGICAL_HEIGHT - 340, 0, LOGICAL_HEIGHT);
+        const botStart = viewSafeBottom - 320;
+        const botVig = ctx.createLinearGradient(0, botStart, 0, bleed.bottom);
         botVig.addColorStop(0, 'rgba(20, 10, 4, 0)');
         botVig.addColorStop(0.55, 'rgba(20, 10, 4, 0.72)');
         botVig.addColorStop(1, 'rgba(18, 9, 4, 0.90)');
         ctx.fillStyle = botVig;
-        ctx.fillRect(0, LOGICAL_HEIGHT - 340, LOGICAL_WIDTH, 340);
+        ctx.fillRect(bleed.left, botStart, bleed.width, bleed.bottom - botStart);
 
         // Top Bandung location ribbon
         const locW = 246;
         const locX = (LOGICAL_WIDTH - locW) * 0.5;
-        const locY = safeTop + 26 - diveEase * 48;
+        const locY = viewSafeTop + 26 - diveEase * 48;
         drawRoundedRect(ctx, locX, locY, locW, 32, 16, 'rgba(34, 16, 6, 0.84)', '#F5C451', 2);
         drawOutlinedText(
           ctx,
           `✦  ${s.introLocationBadge}  ✦`,
           LOGICAL_WIDTH * 0.5,
           locY + 17,
-          `800 12px ${FONT_FAMILY}`,
+          fontSpec(800, 12),
           '#FFE48A',
           '#1E0B02',
           2,
@@ -2788,7 +2867,7 @@ export class GameRenderer {
         const cardH = 128;
         const cardX = (LOGICAL_WIDTH - cardW) * 0.5;
         const cardY =
-          LOGICAL_HEIGHT - safeBottom - 208 + (1 - plateEase) * 80 + diveEase * 120;
+          viewSafeBottom - 208 + (1 - plateEase) * 80 + diveEase * 120;
 
         drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 20, 'rgba(36, 18, 8, 0.92)', '#F6BD45', 3.5);
         // Inner decorative brass hairline
@@ -2804,12 +2883,15 @@ export class GameRenderer {
           1.5,
         );
 
-        drawOutlinedText(
+        drawAutoFitOutlinedText(
           ctx,
           s.landmarkTitles[boardId],
           LOGICAL_WIDTH * 0.5,
           cardY + 42,
-          `900 28px ${FONT_FAMILY}`,
+          cardW - 36,
+          28,
+          18,
+          900,
           '#FFD65C',
           '#260E03',
           5,
@@ -2821,7 +2903,7 @@ export class GameRenderer {
           cardY + 76,
           cardW - 48,
           20,
-          `700 15px ${FONT_FAMILY}`,
+          fontSpec(700, 15),
           '#FFF3DA',
           '#1E0B02',
           2,
@@ -2835,7 +2917,7 @@ export class GameRenderer {
         ctx.save();
         ctx.globalAlpha = sw * 0.28;
         ctx.fillStyle = '#FFE499';
-        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        ctx.fillRect(bleed.left, bleed.top, bleed.width, bleed.height);
         ctx.restore();
       }
     }
@@ -2871,7 +2953,7 @@ export class GameRenderer {
         s.introReadyCallout,
         0,
         0,
-        `900 46px ${FONT_FAMILY}`,
+        fontSpec(900, 46),
         '#FFE44D',
         '#3A1603',
         10,
@@ -2884,13 +2966,13 @@ export class GameRenderer {
       const pulse = 0.62 + Math.sin(t * 5) * 0.18;
       ctx.save();
       ctx.globalAlpha = pulse;
-      drawRoundedRect(ctx, 180, LOGICAL_HEIGHT - safeBottom - 54, 180, 30, 15, 'rgba(20, 10, 4, 0.68)', 'rgba(255, 224, 138, 0.65)', 1.5);
+      drawRoundedRect(ctx, 180, viewSafeBottom - 54, 180, 30, 15, 'rgba(20, 10, 4, 0.68)', 'rgba(255, 224, 138, 0.65)', 1.5);
       drawOutlinedText(
         ctx,
         s.tapToSkipHint,
         LOGICAL_WIDTH * 0.5,
-        LOGICAL_HEIGHT - safeBottom - 38,
-        `800 11px ${FONT_FAMILY}`,
+        viewSafeBottom - 38,
+        fontSpec(800, 11),
         '#FFF2CC',
         '#140802',
         2,
@@ -3791,11 +3873,12 @@ export class GameRenderer {
     engine: GameEngine,
     assets: LoadedAssets,
     s: TranslationBundle,
-    safeTop: number,
-    safeBottom: number,
+    viewSafeTop: number,
+    viewSafeBottom: number,
     t: number,
+    bleed: LogicalViewportBounds,
   ): void {
-    this.drawModalBackdrop(ctx, 'rgba(24, 11, 5, 0.62)');
+    this.drawModalBackdrop(ctx, bleed, 'rgba(24, 11, 5, 0.62)');
 
     const plating = engine.plating;
     if (!plating) return;
@@ -3818,8 +3901,8 @@ export class GameRenderer {
     const localH = localBottom - targetPeak;
 
     const hasComedy = plating.comedyCount > 0;
-    const viewTop = safeTop + (hasComedy ? 200 : 174);
-    const viewBottom = LOGICAL_HEIGHT - safeBottom - 108;
+    const viewTop = viewSafeTop + (hasComedy ? 200 : 174);
+    const viewBottom = viewSafeBottom - 108;
     const viewH = Math.max(240, viewBottom - viewTop);
     const viewW = LOGICAL_WIDTH - 32;
 
@@ -3859,7 +3942,7 @@ export class GameRenderer {
               ? s.portionSpesial
               : s.portionHemat;
 
-    const topY = safeTop + 56;
+    const topY = viewSafeTop + 56;
     const ribW = 420;
     const ribX = (LOGICAL_WIDTH - ribW) * 0.5;
     drawRoundedRect(
@@ -3878,7 +3961,7 @@ export class GameRenderer {
       headerTitle.toUpperCase(),
       270,
       topY + 34,
-      `900 28px ${FONT_FAMILY}`,
+      fontSpec(900, 28),
       plating.tier === 'empty' ? '#FF9E9E' : '#FFE05C',
       '#240D02',
       5,
@@ -3900,7 +3983,7 @@ export class GameRenderer {
       subText,
       270,
       topY + 67,
-      `800 15px ${FONT_FAMILY}`,
+      fontSpec(800, 15),
       '#FFF3DA',
       '#240D02',
       2.5,
@@ -3910,7 +3993,7 @@ export class GameRenderer {
       const cText = formatTemplate(s.platingComedyBadge, { n: plating.comedyCount });
       const cW = Math.min(340, Math.max(200, cText.length * 9.5 + 32));
       drawRoundedRect(ctx, 270 - cW * 0.5, topY + 98, cW, 28, 14, '#701A75', '#F0ABFC', 2.2);
-      drawOutlinedText(ctx, cText, 270, topY + 113, `900 12px ${FONT_FAMILY}`, '#FDF4FF', '#3B0764', 2.5);
+      drawOutlinedText(ctx, cText, 270, topY + 113, fontSpec(900, 12), '#FDF4FF', '#3B0764', 2.5);
     }
 
     // Real 1-to-1 Batagor Mountain + Piring Ayam Jago + Mangkok Bumbu Kacang + Jeruk Nipis!
@@ -3933,9 +4016,9 @@ export class GameRenderer {
       const p = Math.min(1, (engine.platingTimer - calloutStart) / 0.25);
       const pop = 0.8 + Math.sin(p * Math.PI * 0.7) * 0.25;
       ctx.save();
-      ctx.translate(270, LOGICAL_HEIGHT - safeBottom - 80);
+      ctx.translate(270, viewSafeBottom - 80);
       ctx.scale(pop, pop);
-      drawOutlinedText(ctx, s.serveSubtitle, 0, 0, `900 28px ${FONT_FAMILY}`, '#FFE87A', '#3A1603', 6);
+      drawOutlinedText(ctx, s.serveSubtitle, 0, 0, fontSpec(900, 28), '#FFE87A', '#3A1603', 6);
       ctx.restore();
     }
 
@@ -3943,13 +4026,13 @@ export class GameRenderer {
     const pulse = 0.60 + Math.sin(t * 5) * 0.18;
     ctx.save();
     ctx.globalAlpha = pulse;
-    drawRoundedRect(ctx, 180, LOGICAL_HEIGHT - safeBottom - 50, 180, 30, 15, 'rgba(20, 10, 4, 0.68)', 'rgba(255, 224, 138, 0.65)', 1.5);
+    drawRoundedRect(ctx, 180, viewSafeBottom - 50, 180, 30, 15, 'rgba(20, 10, 4, 0.68)', 'rgba(255, 224, 138, 0.65)', 1.5);
     drawOutlinedText(
       ctx,
       s.tapToSkipHint,
       270,
-      LOGICAL_HEIGHT - safeBottom - 34,
-      `800 11px ${FONT_FAMILY}`,
+      viewSafeBottom - 34,
+      fontSpec(800, 11),
       '#FFF2CC',
       '#140802',
       2,
@@ -3964,23 +4047,31 @@ export class GameRenderer {
     s: TranslationBundle,
     registry: ReturnType<typeof createHitRegistry>,
     pressedId: string | null,
-    safeTop: number,
-    safeBottom: number,
+    viewSafeTop: number,
+    viewSafeBottom: number,
     adBusy: boolean,
     t: number,
     screenAge: number,
     modalScale: number,
-    capsuleBottom = safeTop + 56,
+    capsuleBottom = viewSafeTop + 56,
     hasCapsule = false,
+    bleed: LogicalViewportBounds = {
+      left: 0,
+      top: 0,
+      right: LOGICAL_WIDTH,
+      bottom: LOGICAL_HEIGHT,
+      width: LOGICAL_WIDTH,
+      height: LOGICAL_HEIGHT,
+    },
   ): void {
     const plating = engine.plating;
     const isEmpty = !plating || plating.tier === 'empty';
 
     // Branch A: Full-Screen "PAMER PIRING" / "FLEX VIEW" screenshot mode!
     if (engine.plateShowcaseMode && plating && !isEmpty) {
-      this.drawModalBackdrop(ctx, 'rgba(20, 9, 4, 0.78)');
+      this.drawModalBackdrop(ctx, bleed, 'rgba(20, 9, 4, 0.78)');
 
-      const headY = hasCapsule ? Math.max(safeTop + 34, capsuleBottom + 24) : safeTop + 34;
+      const headY = hasCapsule ? Math.max(viewSafeTop + 34, capsuleBottom + 24) : viewSafeTop + 34;
       const headline =
         plating.tier === 'gunung' ? s.portionGunung : s.serveHeadline;
       drawOutlinedText(
@@ -3988,7 +4079,7 @@ export class GameRenderer {
         headline,
         270,
         headY,
-        `900 34px ${FONT_FAMILY}`,
+        fontSpec(900, 34),
         '#FFE04D',
         '#3A1403',
         8,
@@ -4013,7 +4104,7 @@ export class GameRenderer {
         statStr,
         270,
         headY + 44,
-        `900 15px ${FONT_FAMILY}`,
+        fontSpec(900, 15),
         '#FFF5CC',
         '#240D02',
         2.5,
@@ -4024,7 +4115,7 @@ export class GameRenderer {
         `${s.finalScoreLabel} ${engine.score}`,
         166,
         headY + 86,
-        `900 20px ${FONT_FAMILY}`,
+        fontSpec(900, 20),
         '#FFF3DA',
         '#240D02',
         4,
@@ -4047,7 +4138,7 @@ export class GameRenderer {
 
       // Full-height showcase bounds maximizing the towering Batagor Mountain!
       const viewTop = headY + 124;
-      const viewBottom = LOGICAL_HEIGHT - safeBottom - 104;
+      const viewBottom = viewSafeBottom - 104;
       const viewH = Math.max(300, viewBottom - viewTop);
       const viewW = LOGICAL_WIDTH - 28;
       const localBottom = 115;
@@ -4095,9 +4186,9 @@ export class GameRenderer {
       // Optional 105★ Golden Crown frame on Pamer Piring!
       const hasCrown = getTotalSagaStars(engine.getSagaProgress()) >= 105;
       if (hasCrown) {
-        drawRoundedRect(ctx, 10, safeTop + 6, LOGICAL_WIDTH - 20, LOGICAL_HEIGHT - safeTop - safeBottom - 12, 24, undefined, '#FFD43B', 6);
+        drawRoundedRect(ctx, 10, viewSafeTop + 6, LOGICAL_WIDTH - 20, viewSafeBottom - viewSafeTop - 12, 24, undefined, '#FFD43B', 6);
         drawRoundedRect(ctx, 150, headY + 106, 240, 22, 11, '#B45309', '#FEF08A', 1.8);
-        drawOutlinedText(ctx, `♛ ${s.shareCardCrownTag}`, 270, headY + 118, `900 10px ${FONT_FAMILY}`, '#FFFDE0', '#3B1806', 2);
+        drawOutlinedText(ctx, `♛ ${s.shareCardCrownTag}`, 270, headY + 118, fontSpec(900, 10), '#FFFDE0', '#3B1806', 2);
       }
 
       // Clean watermark greeting pill + compact FLEX CARD share button + tap-to-return hint
@@ -4105,7 +4196,7 @@ export class GameRenderer {
       drawRoundedRect(
         ctx,
         24,
-        LOGICAL_HEIGHT - safeBottom - 84,
+        viewSafeBottom - 84,
         subW,
         36,
         18,
@@ -4117,8 +4208,8 @@ export class GameRenderer {
         ctx,
         s.serveSubtitle,
         24 + subW * 0.5,
-        LOGICAL_HEIGHT - safeBottom - 65,
-        `900 14px ${FONT_FAMILY}`,
+        viewSafeBottom - 65,
+        fontSpec(900, 14),
         '#FFE98A',
         '#240D02',
         3,
@@ -4127,7 +4218,7 @@ export class GameRenderer {
       const cardBtnW = 152;
       const shareCardRect = {
         x: LOGICAL_WIDTH - cardBtnW - 24,
-        y: LOGICAL_HEIGHT - safeBottom - 86,
+        y: viewSafeBottom - 86,
         w: cardBtnW,
         h: 40,
       };
@@ -4146,8 +4237,8 @@ export class GameRenderer {
         ctx,
         s.flexViewBackHint,
         270,
-        LOGICAL_HEIGHT - safeBottom - 26,
-        `800 12px ${FONT_FAMILY}`,
+        viewSafeBottom - 26,
+        fontSpec(800, 12),
         '#FFF2CC',
         '#140802',
         2.5,
@@ -4157,15 +4248,15 @@ export class GameRenderer {
     }
 
     // Branch B: Normal Result Card with auto-fitted mountain + PAMER PIRING pill button
-    this.drawModalBackdrop(ctx, 'rgba(22, 10, 5, 0.72)');
+    this.drawModalBackdrop(ctx, bleed, 'rgba(22, 10, 5, 0.72)');
     const hasRunCoins = engine.runCoinsEarned > 0;
 
     const pw = 452;
     const ph = hasRunCoins ? 386 : 448;
     const totalContentH = 336 + ph;
-    const availH = LOGICAL_HEIGHT - safeTop - safeBottom;
+    const availH = viewSafeBottom - viewSafeTop;
     const extraGap = Math.max(0, Math.min(48, (availH - totalContentH) * 0.35));
-    const headTop = safeTop + extraGap;
+    const headTop = viewSafeTop + extraGap;
 
     // 1. Hero celebratory header framing the finished plate
     const sagaRes = engine.mode === 'saga' ? engine.sagaResult : null;
@@ -4191,7 +4282,7 @@ export class GameRenderer {
       headline,
       270,
       headTop + 34,
-      `900 34px ${FONT_FAMILY}`,
+      fontSpec(900, 34),
       headColor,
       '#3A1403',
       8,
@@ -4225,7 +4316,7 @@ export class GameRenderer {
       subPillText,
       270,
       headTop + 74,
-      `800 13px ${FONT_FAMILY}`,
+      fontSpec(800, 13),
       '#FFF5D6',
       '#240D02',
       2.5,
@@ -4277,7 +4368,7 @@ export class GameRenderer {
       if (!isEmpty && plating.totalSliced >= 15) {
         const hStr = `${plating.totalSliced}× • ${this.formatMountainHeight(plating.heightCm, s)}`;
         drawRoundedRect(ctx, 16, headTop + 94, Math.min(184, hStr.length * 8.2 + 22), 28, 14, 'rgba(42, 20, 8, 0.88)', '#F5C14A', 2);
-        drawOutlinedText(ctx, hStr, 16 + Math.min(184, hStr.length * 8.2 + 22) * 0.5, headTop + 109, `800 11px ${FONT_FAMILY}`, '#FFE87A', '#1E0B02', 2);
+        drawOutlinedText(ctx, hStr, 16 + Math.min(184, hStr.length * 8.2 + 22) * 0.5, headTop + 109, fontSpec(800, 11), '#FFE87A', '#1E0B02', 2);
       }
 
       // Compact chaos comedy pill directly below height badge
@@ -4286,7 +4377,7 @@ export class GameRenderer {
         const cw = Math.min(148, Math.max(96, cShort.length * 8.2 + 22));
         const cy = plating.totalSliced >= 15 ? headTop + 126 : headTop + 94;
         drawRoundedRect(ctx, 16, cy, cw, 24, 12, '#701A75', '#F0ABFC', 1.8);
-        drawOutlinedText(ctx, cShort, 16 + cw * 0.5, cy + 13, `800 10px ${FONT_FAMILY}`, '#FDF4FF', '#3B0764', 2);
+        drawOutlinedText(ctx, cShort, 16 + cw * 0.5, cy + 13, fontSpec(800, 10), '#FDF4FF', '#3B0764', 2);
       }
 
       // Compact "PAMER PIRING" / "FLEX VIEW" pill button at top-right of showcase area
@@ -4302,7 +4393,7 @@ export class GameRenderer {
       }
     }
 
-    // 3. Compact lower wooden result card (zero overlap, screenshot-worthy!)
+    // 3. Compact lower warung serving receipt card (zero overlap, screenshot-worthy!)
     const px = (LOGICAL_WIDTH - pw) * 0.5;
     const py = headTop + 328;
 
@@ -4311,7 +4402,7 @@ export class GameRenderer {
     ctx.scale(modalScale, modalScale);
     ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
 
-    this.drawWoodPanel(ctx, px, py, pw, ph, '#C27428', false);
+    drawThemedPanel(ctx, px, py, pw, ph, 'receipt', '#C27428', assets.icons.uiAtlas);
 
     // Score + Rank strip
     const rollFrac = Math.min(1, screenAge / 0.45);
@@ -4325,7 +4416,7 @@ export class GameRenderer {
       s.finalScoreLabel,
       px + 136,
       py + 44,
-      `800 13px ${FONT_FAMILY}`,
+      `800 13px ${getFontFamily()}`,
       '#754721',
       '#FFF4DA',
       0,
@@ -4335,7 +4426,7 @@ export class GameRenderer {
       String(shownScore),
       px + 136,
       py + 96,
-      `900 58px ${FONT_FAMILY}`,
+      `900 58px ${getFontFamily()}`,
       '#3A1804',
       '#FFFDF5',
       4.5,
@@ -4349,7 +4440,7 @@ export class GameRenderer {
         s.newBestBadge,
         px + 77,
         py + 24 + bob,
-        `900 11px ${FONT_FAMILY}`,
+        `900 11px ${getFontFamily()}`,
         '#FFF5B0',
         '#4A070C',
         2.2,
@@ -4370,7 +4461,7 @@ export class GameRenderer {
       modeLabel,
       px + pw - 122,
       py + 46,
-      `800 11px ${FONT_FAMILY}`,
+      `800 11px ${getFontFamily()}`,
       '#FFF3DA',
       '#260E03',
       2,
@@ -4395,7 +4486,7 @@ export class GameRenderer {
           formatTemplate(s.sagaBossChestToast, { coins: sagaRes.bossChestCoins }),
           px + pw - 122,
           py + 124,
-          `800 10px ${FONT_FAMILY}`,
+          `800 10px ${getFontFamily()}`,
           '#B45309',
           '#FFF8E0',
           0,
@@ -4406,7 +4497,7 @@ export class GameRenderer {
           `${sagaRes.progressPct}%`,
           px + pw - 122,
           py + 124,
-          `900 12px ${FONT_FAMILY}`,
+          `900 12px ${getFontFamily()}`,
           '#B91C1C',
           '#FFF8E0',
           0,
@@ -4445,7 +4536,7 @@ export class GameRenderer {
       `+${engine.runCoinsEarned} ${s.coinUnit}`,
       px + 76,
       koinY + 29,
-      `900 21px ${FONT_FAMILY}`,
+      `900 21px ${getFontFamily()}`,
       '#78350F',
       '#FFF9DC',
       2,
@@ -4465,7 +4556,7 @@ export class GameRenderer {
         registry.add('double_coins', inlineAdRect);
       } else {
         drawRoundedRect(ctx, px + pw - 142, koinY + 12, 102, 32, 16, '#18A85C', '#0B2F1B', 2);
-        drawOutlinedText(ctx, '✓ 2×', px + pw - 91, koinY + 29, `900 15px ${FONT_FAMILY}`, '#FFFFFF', '#0B2F1B', 2);
+        drawOutlinedText(ctx, '✓ 2×', px + pw - 91, koinY + 29, `900 15px ${getFontFamily()}`, '#FFFFFF', '#0B2F1B', 2);
       }
     }
 
@@ -4597,16 +4688,17 @@ export class GameRenderer {
     s: TranslationBundle,
     registry: ReturnType<typeof createHitRegistry>,
     pressedId: string | null,
-    safeTop: number,
-    safeBottom: number,
+    viewSafeTop: number,
+    viewSafeBottom: number,
     capsuleBottom: number,
     adBusy: boolean,
     t: number,
+    bleed: LogicalViewportBounds,
   ): void {
-    this.drawModalBackdrop(ctx, 'rgba(22, 12, 6, 0.74)');
+    this.drawModalBackdrop(ctx, bleed, 'rgba(22, 12, 6, 0.74)');
 
     // Top row safely clear of TikTok top-right capsule
-    const topY = safeTop + 8;
+    const topY = viewSafeTop + 8;
     const backRect = { x: 18, y: topY, w: 128, h: 42 };
     drawButton(ctx, backRect, `← ${s.shopBack}`, {
       theme: 'wood',
@@ -4620,15 +4712,15 @@ export class GameRenderer {
 
     // Snug, zero-void Warung awning panel
     const panelTop = Math.max(topY + 72, capsuleBottom + 16);
-    const maxAvailH = LOGICAL_HEIGHT - safeBottom - 16 - panelTop;
+    const maxAvailH = viewSafeBottom - 16 - panelTop;
     const panelH = Math.min(760, Math.max(660, maxAvailH));
     const px = 20;
     const pw = LOGICAL_WIDTH - 40;
 
-    this.drawWoodPanel(ctx, px, panelTop, pw, panelH);
+    drawThemedPanel(ctx, px, panelTop, pw, panelH, 'warung', '#D89E36', assets.icons.uiAtlas);
 
     // Shop title
-    drawOutlinedText(ctx, s.shopTitle, 270, panelTop + 54, `900 30px ${FONT_FAMILY}`, '#F6A428', '#3A1804', 6);
+    drawOutlinedText(ctx, s.shopTitle, 270, panelTop + 54, `900 30px ${getFontFamily()}`, '#F6A428', '#3A1804', 6);
 
     // Tabs: Blades / Boards
     const tabY = panelTop + 84;
@@ -4699,7 +4791,7 @@ export class GameRenderer {
         formatTemplate(s.shopPageLabel, { cur: curPage + 1, max: pageCount }),
         startX + btnW + 12 + labelW * 0.5,
         navY + navH * 0.5 + 1,
-        `900 13px ${FONT_FAMILY}`,
+        `900 13px ${getFontFamily()}`,
         '#3A1804',
         '#FFF',
         0,
@@ -4762,7 +4854,7 @@ export class GameRenderer {
         `✦  ${s.shopSwipeTestHint}  ✦`,
         padRect.x + padRect.w * 0.5,
         padRect.y + padRect.h - 16,
-        `800 11px ${FONT_FAMILY}`,
+        `800 11px ${getFontFamily()}`,
         'rgba(255, 232, 168, 0.72)',
         '#140903',
         2,
@@ -4804,22 +4896,26 @@ export class GameRenderer {
           equipped ? 4 : 2.5,
         );
 
-        // Blade crescent trail preview frame
+        // Blade crescent trail preview frame (clipped so star glints stay inside border)
         drawRoundedRect(ctx, cx + 12, cy + 10, cardW - 24, 56, 12, '#2C180E', '#593319', 2);
+        ctx.save();
+        roundedRectPath(ctx, cx + 14, cy + 12, cardW - 28, 52, 10);
+        ctx.clip();
         const previewPts: TrailPoint[] = [];
         for (let k = 0; k < 12; k += 1) {
           const frac = k / 11;
           previewPts.push({
-            x: cx + 24 + frac * (cardW - 48),
+            x: cx + 26 + frac * (cardW - 58),
             y: cy + 48 - Math.sin(frac * Math.PI) * 22 + Math.sin(t * 4 + k * 0.5 + i) * 2.2,
             age: (1 - frac) * 0.11,
             maxAge: 0.2,
           });
         }
         this.drawStyledRibbon(ctx, previewPts, blade, t);
+        ctx.restore();
 
-        drawOutlinedText(ctx, s.bladeNames[blade.id], cx + cardW * 0.5, cy + 84, `900 15px ${FONT_FAMILY}`, '#3A1804', '#FFF', 0);
-        drawOutlinedText(ctx, s.bladeTaglines[blade.id], cx + cardW * 0.5, cy + 102, `700 10px ${FONT_FAMILY}`, '#754721', '#FFF', 0);
+        drawOutlinedText(ctx, s.bladeNames[blade.id], cx + cardW * 0.5, cy + 84, `900 15px ${getFontFamily()}`, '#3A1804', '#FFF', 0);
+        drawOutlinedText(ctx, s.bladeTaglines[blade.id], cx + cardW * 0.5, cy + 102, `700 10px ${getFontFamily()}`, '#754721', '#FFF', 0);
 
         const actRect = { x: cx + 14, y: cy + cardH - 46, w: cardW - 28, h: 38 };
         const btnLabel = equipped
@@ -4906,7 +5002,7 @@ export class GameRenderer {
           s.boardNames[board.id],
           cx + cardW * 0.5,
           posterY + posterH + 17,
-          `900 14px ${FONT_FAMILY}`,
+          `900 14px ${getFontFamily()}`,
           '#3A1804',
           '#FFF',
           0,
@@ -4916,7 +5012,7 @@ export class GameRenderer {
           s.boardTaglines[board.id],
           cx + cardW * 0.5,
           posterY + posterH + 33,
-          `700 10px ${FONT_FAMILY}`,
+          `700 10px ${getFontFamily()}`,
           '#754721',
           '#FFF',
           0,
@@ -4952,7 +5048,7 @@ export class GameRenderer {
     registry.add('shop_free_coins', freeRect);
   }
 
-  private drawDailyMissionsModal(
+  private drawDailyHubModal(
     ctx: CanvasRenderingContext2D,
     engine: GameEngine,
     assets: LoadedAssets,
@@ -4960,564 +5056,580 @@ export class GameRenderer {
     registry: ReturnType<typeof createHitRegistry>,
     pressedId: string | null,
     modalScale: number,
+    activeTab: 'missions' | 'challenge',
+    bleed: LogicalViewportBounds,
   ): void {
-    this.drawModalBackdrop(ctx, 'rgba(20, 10, 4, 0.72)');
-    const px = 38;
-    const py = 122;
-    const pw = 464;
-    const ph = 696;
+    this.drawModalBackdrop(ctx, bleed, 'rgba(20, 10, 4, 0.74)');
+    const px = 34;
+    const py = 104;
+    const pw = 472;
+    const ph = 752;
+    const closeActionId = activeTab === 'missions' ? 'close_daily_missions' : 'close_daily_challenge';
+    const uiAtlas = assets.icons.uiAtlas;
+    const dm = engine.save.dailyMissions;
+    const dc = engine.save.dailyChallenge;
+    const missionsBadge = countClaimableDailyRewards(dm);
+    const challengeBadge =
+      (!dc.todayCleared ? 1 : 0) +
+      (canClaimStreakChest(dc, 3) ? 1 : 0) +
+      (canClaimStreakChest(dc, 7) ? 1 : 0);
 
     ctx.save();
     ctx.translate(px + pw * 0.5, py + ph * 0.5);
     ctx.scale(modalScale, modalScale);
     ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
 
-    this.drawWoodPanel(ctx, px, py, pw, ph, '#E89B2D');
+    drawThemedPanel(ctx, px, py, pw, ph, 'clipboard', '#E89B2D', uiAtlas);
 
     // Header + Close X
-    const closeRect = { x: px + pw - 56, y: py + 48, w: 38, h: 36 };
+    const closeRect = { x: px + pw - 56, y: py + 36, w: 38, h: 36 };
     drawButton(ctx, closeRect, '✕', {
       theme: 'crimson',
       fontSize: 16,
       radius: 10,
-      pressed: pressedId === 'close_daily_missions',
+      pressed: pressedId === closeActionId,
     });
-    registry.add('close_daily_missions', closeRect);
+    registry.add(closeActionId, closeRect);
 
-    drawOutlinedText(
+    drawAutoFitOutlinedText(
       ctx,
-      s.dailyTitle,
+      s.dailyHubTitle,
       px + pw * 0.5,
-      py + 70,
-      `900 30px ${FONT_FAMILY}`,
+      py + 54,
+      pw - 132,
+      28,
+      20,
+      900,
       '#3A1804',
       '#FFFDF2',
       0,
     );
+
+    // 2-Tab Bar (MISI HARIAN | TANTANGAN) with per-tab notification red dot
+    const cardX = px + 22;
+    const cardW = pw - 44;
+    const tabGap = 10;
+    const tabW = (cardW - tabGap) * 0.5;
+    const tabY = py + 82;
+    const tabH = 42;
+
+    const missionsTabRect = { x: cardX, y: tabY, w: tabW, h: tabH };
+    drawButton(ctx, missionsTabRect, s.dailyTabMissions, {
+      theme: activeTab === 'missions' ? 'gold' : 'cream',
+      fontSize: 13.5,
+      radius: 12,
+      pressed: pressedId === 'daily_hub_tab_missions',
+    });
+    registry.add('daily_hub_tab_missions', missionsTabRect);
+    if (missionsBadge > 0) {
+      ctx.save();
+      ctx.fillStyle = '#E11D48';
+      ctx.beginPath();
+      ctx.arc(missionsTabRect.x + missionsTabRect.w - 10, missionsTabRect.y + 8, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFF9DC';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const challengeTabRect = { x: cardX + tabW + tabGap, y: tabY, w: tabW, h: tabH };
+    drawButton(ctx, challengeTabRect, s.dailyTabChallenge, {
+      theme: activeTab === 'challenge' ? 'gold' : 'cream',
+      fontSize: 13.5,
+      radius: 12,
+      pressed: pressedId === 'daily_hub_tab_challenge',
+    });
+    registry.add('daily_hub_tab_challenge', challengeTabRect);
+    if (challengeBadge > 0) {
+      ctx.save();
+      ctx.fillStyle = '#E11D48';
+      ctx.beginPath();
+      ctx.arc(challengeTabRect.x + challengeTabRect.w - 10, challengeTabRect.y + 8, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFF9DC';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Subtle date subtitle under tab strip
     drawOutlinedText(
       ctx,
-      `${s.dailySubtitle} • ${engine.save.dailyMissions.dateKey}`,
+      activeTab === 'missions'
+        ? `${s.dailySubtitle} • ${dm.dateKey}`
+        : `${s.dailyChallengeSub} • ${dc.todayDateKey}`,
       px + pw * 0.5,
-      py + 100,
-      `700 13px ${FONT_FAMILY}`,
+      py + 140,
+      fontSpec(700, 11.5),
       '#754721',
       '#FFFDF2',
       0,
     );
 
-    // 3 Daily Mission Cards
-    const dm = engine.save.dailyMissions;
-    const cardX = px + 22;
-    const cardW = pw - 44;
-    const cardH = 112;
-    const cardGap = 14;
-    const listTop = py + 128;
+    if (activeTab === 'missions') {
+      // 3 Daily Mission Cards
+      const cardH = 114;
+      const cardGap = 14;
+      const listTop = py + 156;
 
-    for (let i = 0; i < dm.missions.length; i += 1) {
-      const m = dm.missions[i];
-      const cy = listTop + i * (cardH + cardGap);
-      const done = m.progress >= m.target;
-      const bg = m.claimed ? '#E7DAC2' : done ? '#ECFDF5' : '#FFF7E4';
-      const border = m.claimed ? '#9CA3AF' : done ? '#16A34A' : '#9C6B39';
+      for (let i = 0; i < dm.missions.length; i += 1) {
+        const m = dm.missions[i];
+        const cy = listTop + i * (cardH + cardGap);
+        const done = m.progress >= m.target;
+        const bg = m.claimed ? '#E7DAC2' : done ? '#ECFDF5' : '#FFF7E4';
+        const border = m.claimed ? '#9CA3AF' : done ? '#16A34A' : '#9C6B39';
 
-      drawRoundedRect(ctx, cardX, cy, cardW, cardH, 16, bg, border, 2.6);
+        drawRoundedRect(ctx, cardX, cy, cardW, cardH, 16, bg, border, 2.6);
 
-      const label = formatTemplate(s.dailyMissionTemplates[m.kind], {
-        n: m.target,
-        item: m.targetEntity ? s.snackNames[m.targetEntity] : '',
-      });
-      drawOutlinedText(
+        const label = formatTemplate(s.dailyMissionTemplates[m.kind], {
+          n: m.target,
+          item: m.targetEntity ? s.snackNames[m.targetEntity] : '',
+        });
+        drawAutoFitOutlinedText(
+          ctx,
+          label,
+          cardX + 16,
+          cy + 34,
+          cardW - 144,
+          15,
+          11,
+          800,
+          '#3A1804',
+          '#FFFDF2',
+          0,
+          'left',
+        );
+
+        // Progress bar
+        const barX = cardX + 16;
+        const barY = cy + 64;
+        const barW = cardW - 146;
+        const barH = 22;
+        const frac = Math.max(0, Math.min(1, m.progress / Math.max(1, m.target)));
+        drawRoundedRect(ctx, barX, barY, barW, barH, 11, '#DCC8A4', '#7C4F28', 1.8);
+        if (frac > 0.02) {
+          drawRoundedRect(
+            ctx,
+            barX + 2,
+            barY + 2,
+            Math.max(12, (barW - 4) * frac),
+            barH - 4,
+            9,
+            done ? '#22C55E' : '#F59E0B',
+          );
+        }
+        ctx.font = fontSpec(900, 11);
+        ctx.fillStyle = '#2B1203';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${m.progress}/${m.target}`, barX + barW * 0.5, barY + barH * 0.5 + 0.5);
+
+        // Right-side action / status
+        const rightX = cardX + cardW - 114;
+        if (m.claimed) {
+          drawRoundedRect(ctx, rightX, cy + 35, 98, 44, 13, '#16A34A', '#0B2F1B', 2);
+          drawOutlinedText(
+            ctx,
+            `✓ ${s.dailyClaimed}`,
+            rightX + 49,
+            cy + 58,
+            fontSpec(900, 12),
+            '#FFFFFF',
+            '#0B2F1B',
+            2,
+          );
+        } else if (done) {
+          const claimRect = { x: rightX, y: cy + 33, w: 98, h: 48 };
+          drawButton(ctx, claimRect, s.dailyClaim, {
+            theme: 'emerald',
+            subLabel: `+${m.rewardCoins}`,
+            fontSize: 13,
+            radius: 13,
+            pressed: pressedId === `claim_daily_${m.id}`,
+          });
+          registry.add(`claim_daily_${m.id}`, claimRect);
+        } else {
+          drawRoundedRect(ctx, rightX, cy + 37, 98, 40, 12, '#F4DFB4', '#8C582B', 1.8);
+          this.drawCoinIcon(ctx, rightX + 22, cy + 57, 9, assets);
+          ctx.font = fontSpec(900, 13);
+          ctx.fillStyle = '#78350F';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`+${m.rewardCoins}`, rightX + 36, cy + 58);
+        }
+      }
+
+      // Bottom 3/3 Bonus Chest bar
+      const bonusY = py + 542;
+      const bonusH = 92;
+      const allDone = areAllDailyMissionsComplete(dm);
+      drawRoundedRect(
         ctx,
-        label,
-        cardX + 16,
-        cy + 32,
-        `800 15px ${FONT_FAMILY}`,
+        cardX,
+        bonusY,
+        cardW,
+        bonusH,
+        16,
+        dm.allBonusClaimed ? '#DFD3BD' : allDone ? '#FEF3C7' : '#F2DEC0',
+        allDone ? '#D97706' : '#8C582B',
+        2.8,
+      );
+      if (!drawAtlasIcon(ctx, uiAtlas, 'chest', cardX + 38, bonusY + bonusH * 0.5, 42)) {
+        this.drawCoinIcon(ctx, cardX + 34, bonusY + bonusH * 0.5, 14, assets);
+      }
+      drawAutoFitOutlinedText(
+        ctx,
+        `${s.dailyBonusTitle} (+${DAILY_ALL_BONUS_COINS})`,
+        cardX + 68,
+        bonusY + 33,
+        cardW - 190,
+        15,
+        11,
+        900,
         '#3A1804',
         '#FFFDF2',
         0,
         'left',
       );
+      drawAutoFitOutlinedText(
+        ctx,
+        s.dailyBonusSub,
+        cardX + 68,
+        bonusY + 58,
+        cardW - 190,
+        12,
+        10,
+        700,
+        '#754721',
+        '#FFFDF2',
+        0,
+        'left',
+      );
 
-      // Progress bar
-      const barX = cardX + 16;
-      const barY = cy + 62;
-      const barW = cardW - 144;
-      const barH = 22;
-      const frac = Math.max(0, Math.min(1, m.progress / Math.max(1, m.target)));
-      drawRoundedRect(ctx, barX, barY, barW, barH, 11, '#DCC8A4', '#7C4F28', 1.8);
-      if (frac > 0.02) {
-        drawRoundedRect(
-          ctx,
-          barX + 2,
-          barY + 2,
-          Math.max(12, (barW - 4) * frac),
-          barH - 4,
-          9,
-          done ? '#22C55E' : '#F59E0B',
-        );
-      }
-      ctx.font = `900 11px ${FONT_FAMILY}`;
-      ctx.fillStyle = '#2B1203';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`${m.progress}/${m.target}`, barX + barW * 0.5, barY + barH * 0.5 + 0.5);
-
-      // Right-side action / status
-      const rightX = cardX + cardW - 114;
-      if (m.claimed) {
-        drawRoundedRect(ctx, rightX, cy + 34, 98, 44, 13, '#16A34A', '#0B2F1B', 2);
+      const bonusRightX = cardX + cardW - 114;
+      if (dm.allBonusClaimed) {
+        drawRoundedRect(ctx, bonusRightX, bonusY + 25, 98, 42, 13, '#16A34A', '#0B2F1B', 2);
         drawOutlinedText(
           ctx,
           `✓ ${s.dailyClaimed}`,
-          rightX + 49,
-          cy + 57,
-          `900 12px ${FONT_FAMILY}`,
+          bonusRightX + 49,
+          bonusY + 47,
+          fontSpec(900, 12),
           '#FFFFFF',
           '#0B2F1B',
           2,
         );
-      } else if (done) {
-        const claimRect = { x: rightX, y: cy + 32, w: 98, h: 48 };
-        drawButton(ctx, claimRect, s.dailyClaim, {
-          theme: 'emerald',
-          subLabel: `+${m.rewardCoins}`,
-          fontSize: 13,
+      } else if (allDone) {
+        const bonusBtn = { x: bonusRightX, y: bonusY + 22, w: 98, h: 48 };
+        drawButton(ctx, bonusBtn, s.dailyClaim, {
+          theme: 'gold',
+          fontSize: 14,
           radius: 13,
-          pressed: pressedId === `claim_daily_${m.id}`,
+          pressed: pressedId === 'claim_daily_bonus',
         });
-        registry.add(`claim_daily_${m.id}`, claimRect);
-      } else {
-        drawRoundedRect(ctx, rightX, cy + 36, 98, 40, 12, '#F4DFB4', '#8C582B', 1.8);
-        this.drawCoinIcon(ctx, rightX + 22, cy + 56, 9, assets);
-        ctx.font = `900 13px ${FONT_FAMILY}`;
-        ctx.fillStyle = '#78350F';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`+${m.rewardCoins}`, rightX + 36, cy + 57);
+        registry.add('claim_daily_bonus', bonusBtn);
       }
-    }
-
-    // Bottom 3/3 Bonus Chest bar
-    const bonusY = py + 522;
-    const bonusH = 78;
-    const allDone = areAllDailyMissionsComplete(dm);
-    drawRoundedRect(
-      ctx,
-      cardX,
-      bonusY,
-      cardW,
-      bonusH,
-      16,
-      dm.allBonusClaimed ? '#DFD3BD' : allDone ? '#FEF3C7' : '#F2DEC0',
-      allDone ? '#D97706' : '#8C582B',
-      2.8,
-    );
-    this.drawCoinIcon(ctx, cardX + 32, bonusY + bonusH * 0.5, 14, assets);
-    drawOutlinedText(
-      ctx,
-      `${s.dailyBonusTitle} (+${DAILY_ALL_BONUS_COINS})`,
-      cardX + 56,
-      bonusY + 28,
-      `900 15px ${FONT_FAMILY}`,
-      '#3A1804',
-      '#FFFDF2',
-      0,
-      'left',
-    );
-    drawOutlinedText(
-      ctx,
-      s.dailyBonusSub,
-      cardX + 56,
-      bonusY + 51,
-      `700 12px ${FONT_FAMILY}`,
-      '#754721',
-      '#FFFDF2',
-      0,
-      'left',
-    );
-
-    const bonusRightX = cardX + cardW - 114;
-    if (dm.allBonusClaimed) {
-      drawRoundedRect(ctx, bonusRightX, bonusY + 18, 98, 42, 13, '#16A34A', '#0B2F1B', 2);
-      drawOutlinedText(
-        ctx,
-        `✓ ${s.dailyClaimed}`,
-        bonusRightX + 49,
-        bonusY + 40,
-        `900 12px ${FONT_FAMILY}`,
-        '#FFFFFF',
-        '#0B2F1B',
-        2,
-      );
-    } else if (allDone) {
-      const bonusBtn = { x: bonusRightX, y: bonusY + 15, w: 98, h: 48 };
-      drawButton(ctx, bonusBtn, s.dailyClaim, {
-        theme: 'gold',
-        fontSize: 14,
-        radius: 13,
-        pressed: pressedId === 'claim_daily_bonus',
-      });
-      registry.add('claim_daily_bonus', bonusBtn);
-    }
-
-    // Back footer button
-    const backRect = { x: px + 44, y: py + 616, w: pw - 88, h: 56 };
-    drawButton(ctx, backRect, s.shopBack, {
-      theme: 'wood',
-      fontSize: 18,
-      pressed: pressedId === 'close_daily_missions',
-    });
-    registry.add('close_daily_missions', backRect);
-
-    ctx.restore();
-  }
-
-  private drawDailyChallengeModal(
-    ctx: CanvasRenderingContext2D,
-    engine: GameEngine,
-    assets: LoadedAssets,
-    s: TranslationBundle,
-    registry: ReturnType<typeof createHitRegistry>,
-    pressedId: string | null,
-    modalScale: number,
-  ): void {
-    this.drawModalBackdrop(ctx, 'rgba(20, 10, 4, 0.74)');
-    const px = 38;
-    const py = 104;
-    const pw = 464;
-    const ph = 744;
-
-    const dc = engine.save.dailyChallenge;
-    const stage = getDailyChallengeStage(dc.todayDateKey);
-    const chapter = getSagaChapter(stage.chapterIndex, stage.regionId);
-    const chLabel = s.localeCode === 'ID' ? chapter.nameId : chapter.nameEn;
-
-    ctx.save();
-    ctx.translate(px + pw * 0.5, py + ph * 0.5);
-    ctx.scale(modalScale, modalScale);
-    ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
-
-    this.drawWoodPanel(ctx, px, py, pw, ph, '#DC2626');
-
-    // Close X
-    const closeRect = { x: px + pw - 56, y: py + 44, w: 38, h: 36 };
-    drawButton(ctx, closeRect, '✕', {
-      theme: 'crimson',
-      fontSize: 16,
-      radius: 10,
-      pressed: pressedId === 'close_daily_challenge',
-    });
-    registry.add('close_daily_challenge', closeRect);
-
-    drawOutlinedText(
-      ctx,
-      s.dailyChallengeTitle,
-      px + pw * 0.5,
-      py + 66,
-      `900 28px ${FONT_FAMILY}`,
-      '#3A1804',
-      '#FFFDF2',
-      0,
-    );
-    drawOutlinedText(
-      ctx,
-      `${s.dailyChallengeSub} • ${dc.todayDateKey}`,
-      px + pw * 0.5,
-      py + 96,
-      `700 12px ${FONT_FAMILY}`,
-      '#754721',
-      '#FFFDF2',
-      0,
-    );
-
-    const cardX = px + 22;
-    const cardW = pw - 44;
-
-    // Landmark postcard preview frame
-    const imgY = py + 118;
-    const imgH = 148;
-    drawRoundedRect(ctx, cardX, imgY, cardW, imgH, 16, '#3E220D', '#8C582B', 3);
-    const landmarkImg = assets.landmarks[stage.boardId];
-    if (isImageReady(landmarkImg)) {
-      ctx.save();
-      roundedRectPath(ctx, cardX + 3, imgY + 3, cardW - 6, imgH - 6, 13);
-      ctx.clip();
-      const sc = Math.max((cardW - 6) / landmarkImg.width, (imgH - 6) / landmarkImg.height);
-      const dw = landmarkImg.width * sc;
-      const dh = landmarkImg.height * sc;
-      ctx.drawImage(
-        landmarkImg as unknown as CanvasImageSource,
-        cardX + cardW * 0.5 - dw * 0.5,
-        imgY + imgH * 0.5 - dh * 0.5,
-        dw,
-        dh,
-      );
-      ctx.fillStyle = 'rgba(26, 12, 4, 0.34)';
-      ctx.fillRect(cardX, imgY + imgH - 46, cardW, 46);
-      ctx.restore();
     } else {
-      ctx.save();
-      const grad = ctx.createLinearGradient(cardX, imgY, cardX, imgY + imgH);
-      grad.addColorStop(0, '#F59E0B');
-      grad.addColorStop(1, '#92400E');
-      roundedRectPath(ctx, cardX + 3, imgY + 3, cardW - 6, imgH - 6, 13);
-      ctx.fillStyle = grad;
-      ctx.fill();
-      ctx.restore();
-    }
+      // Challenge Tab inside unified HARIAN clipboard
+      const stage = getDailyChallengeStage(dc.todayDateKey);
+      const chapter = getSagaChapter(stage.chapterIndex, stage.regionId);
+      const chLabel = s.localeCode === 'ID' ? chapter.nameId : chapter.nameEn;
 
-    drawOutlinedText(
-      ctx,
-      chLabel.toUpperCase(),
-      cardX + 16,
-      imgY + imgH - 22,
-      `900 18px ${FONT_FAMILY}`,
-      '#FFF5C0',
-      '#2B1002',
-      3.5,
-      'left',
-    );
-    if (dc.todayCleared) {
-      drawRoundedRect(ctx, cardX + cardW - 144, imgY + 12, 132, 26, 13, '#16A34A', '#FFF8E0', 2);
+      // Landmark postcard preview frame
+      const imgY = py + 156;
+      const imgH = 128;
+      drawRoundedRect(ctx, cardX, imgY, cardW, imgH, 16, '#3E220D', '#8C582B', 3);
+      const landmarkImg = assets.landmarks[stage.boardId];
+      if (isImageReady(landmarkImg)) {
+        ctx.save();
+        roundedRectPath(ctx, cardX + 3, imgY + 3, cardW - 6, imgH - 6, 13);
+        ctx.clip();
+        const sc = Math.max((cardW - 6) / landmarkImg.width, (imgH - 6) / landmarkImg.height);
+        const dw = landmarkImg.width * sc;
+        const dh = landmarkImg.height * sc;
+        ctx.drawImage(
+          landmarkImg as unknown as CanvasImageSource,
+          cardX + cardW * 0.5 - dw * 0.5,
+          imgY + imgH * 0.5 - dh * 0.5,
+          dw,
+          dh,
+        );
+        ctx.fillStyle = 'rgba(26, 12, 4, 0.34)';
+        ctx.fillRect(cardX, imgY + imgH - 42, cardW, 42);
+        ctx.restore();
+      } else {
+        ctx.save();
+        const grad = ctx.createLinearGradient(cardX, imgY, cardX, imgY + imgH);
+        grad.addColorStop(0, '#F59E0B');
+        grad.addColorStop(1, '#92400E');
+        roundedRectPath(ctx, cardX + 3, imgY + 3, cardW - 6, imgH - 6, 13);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.restore();
+      }
+
       drawOutlinedText(
         ctx,
-        `✓ ${s.dailyChallengeClearedTag}`,
-        cardX + cardW - 78,
-        imgY + 26,
-        `900 10px ${FONT_FAMILY}`,
-        '#FFFFFF',
-        '#0B2F1B',
-        1.5,
+        chLabel.toUpperCase(),
+        cardX + 16,
+        imgY + imgH - 20,
+        fontSpec(900, 17),
+        '#FFF5C0',
+        '#2B1002',
+        3.5,
+        'left',
       );
-    }
+      if (dc.todayCleared) {
+        drawRoundedRect(ctx, cardX + cardW - 144, imgY + 10, 132, 26, 13, '#16A34A', '#FFF8E0', 2);
+        drawOutlinedText(
+          ctx,
+          `✓ ${s.dailyChallengeClearedTag}`,
+          cardX + cardW - 78,
+          imgY + 24,
+          fontSpec(900, 10),
+          '#FFFFFF',
+          '#0B2F1B',
+          1.5,
+        );
+      }
 
-    // Order summary card
-    const orderY = imgY + imgH + 14;
-    const orderH = 104;
-    drawRoundedRect(ctx, cardX, orderY, cardW, orderH, 16, '#FFF7E4', '#9C6B39', 2.5);
-    drawOutlinedText(
-      ctx,
-      s.dailyChallengeGoalHeader,
-      cardX + 16,
-      orderY + 24,
-      `900 12px ${FONT_FAMILY}`,
-      '#92400E',
-      '#FFFDF2',
-      0,
-      'left',
-    );
-    drawOutlinedText(
-      ctx,
-      `${s.sagaArchetypeNames[stage.archetype]} · ${stage.timeLimitSec}s`,
-      cardX + cardW - 16,
-      orderY + 24,
-      `800 12px ${FONT_FAMILY}`,
-      '#78350F',
-      '#FFFDF2',
-      0,
-      'right',
-    );
-
-    let goalText = formatTemplate(s.sagaGoalScore, { n: stage.scoreTarget ?? 50 });
-    if (stage.archetype === 'order_target' && stage.orderTargets && stage.orderTargets.length > 0) {
-      goalText = stage.orderTargets
-        .map((ot) => `${ot.count}× ${s.snackNames[ot.entityId]}`)
-        .join('  +  ');
-    } else if (stage.archetype === 'combo_feast') {
-      goalText = formatTemplate(s.sagaGoalCombos, { n: stage.comboTarget ?? 5 });
-    } else if (stage.archetype === 'plate_mountain') {
-      goalText = formatTemplate(s.sagaGoalPlate, { n: stage.plateTarget ?? 35 });
-    } else if (stage.archetype === 'clean_plate') {
-      goalText = formatTemplate(s.sagaGoalClean, {
-        n: stage.scoreTarget ?? 45,
-        c: stage.maxComedyAllowed ?? 1,
-      });
-    }
-    drawOutlinedText(
-      ctx,
-      goalText,
-      cardX + cardW * 0.5,
-      orderY + 60,
-      `900 17px ${FONT_FAMILY}`,
-      '#3A1804',
-      '#FFFDF2',
-      0,
-    );
-    drawOutlinedText(
-      ctx,
-      dc.todayBestScore > 0
-        ? `${s.bestLabel}: ${dc.todayBestScore}  ·  ★ ${dc.todayStars}/3`
-        : `+${stage.firstClearCoins} ${s.coinUnit}`,
-      cardX + cardW * 0.5,
-      orderY + 86,
-      `800 12px ${FONT_FAMILY}`,
-      '#15803D',
-      '#FFFDF2',
-      0,
-    );
-
-    // Streak banner
-    const streakY = orderY + orderH + 14;
-    drawRoundedRect(ctx, cardX, streakY, cardW, 56, 16, '#FEF3C7', '#D97706', 2.5);
-    // Vector flame badge
-    ctx.save();
-    ctx.translate(cardX + 34, streakY + 28);
-    ctx.fillStyle = dc.streak > 0 ? '#EA580C' : '#A8A29E';
-    ctx.beginPath();
-    ctx.moveTo(0, -15);
-    ctx.quadraticCurveTo(13, -2, 8, 12);
-    ctx.quadraticCurveTo(0, 18, -8, 12);
-    ctx.quadraticCurveTo(-13, -2, 0, -15);
-    ctx.fill();
-    ctx.fillStyle = dc.streak > 0 ? '#FDE047' : '#D6D3D1';
-    ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.quadraticCurveTo(6, 2, 3, 10);
-    ctx.quadraticCurveTo(0, 13, -3, 10);
-    ctx.quadraticCurveTo(-6, 2, 0, -6);
-    ctx.fill();
-    ctx.restore();
-
-    drawOutlinedText(
-      ctx,
-      formatTemplate(s.dailyChallengeStreakLabel, { n: dc.streak }),
-      cardX + 60,
-      streakY + 29,
-      `900 19px ${FONT_FAMILY}`,
-      '#9A3412',
-      '#FFFDF2',
-      0,
-      'left',
-    );
-    drawOutlinedText(
-      ctx,
-      formatTemplate(s.dailyChallengeBestStreak, { n: dc.bestStreak }),
-      cardX + cardW - 16,
-      streakY + 29,
-      `800 12px ${FONT_FAMILY}`,
-      '#78350F',
-      '#FFFDF2',
-      0,
-      'right',
-    );
-
-    // 3-Day & 7-Day Streak Chests
-    const chestY = streakY + 70;
-    const chestGap = 12;
-    const chestW = (cardW - chestGap) * 0.5;
-    const chestH = 104;
-    const chests: Array<{
-      milestone: 3 | 7;
-      id: string;
-      label: string;
-      coins: number;
-      x: number;
-    }> = [
-      {
-        milestone: 3,
-        id: 'claim_streak_3',
-        label: s.dailyChallengeChest3,
-        coins: STREAK_CHEST_3_COINS,
-        x: cardX,
-      },
-      {
-        milestone: 7,
-        id: 'claim_streak_7',
-        label: s.dailyChallengeChest7,
-        coins: STREAK_CHEST_7_COINS,
-        x: cardX + chestW + chestGap,
-      },
-    ];
-    for (let i = 0; i < chests.length; i += 1) {
-      const ch = chests[i];
-      const ready = canClaimStreakChest(dc, ch.milestone);
-      const cycleMod = dc.streak > 0 && dc.streak % ch.milestone === 0 ? ch.milestone : dc.streak % ch.milestone;
-      const shownProg = ready ? ch.milestone : cycleMod;
-      drawRoundedRect(
-        ctx,
-        ch.x,
-        chestY,
-        chestW,
-        chestH,
-        16,
-        ready ? '#FEF3C7' : '#F3E5C8',
-        ready ? '#D97706' : '#9C6B39',
-        2.5,
-      );
+      // Order summary card
+      const orderY = py + 296;
+      const orderH = 98;
+      drawRoundedRect(ctx, cardX, orderY, cardW, orderH, 16, '#FFF7E4', '#9C6B39', 2.5);
       drawOutlinedText(
         ctx,
-        ch.label,
-        ch.x + chestW * 0.5,
-        chestY + 22,
-        `900 13px ${FONT_FAMILY}`,
-        '#3A1804',
-        '#FFFDF2',
-        0,
-      );
-      this.drawCoinIcon(ctx, ch.x + chestW * 0.5 - 32, chestY + 46, 9, assets);
-      drawOutlinedText(
-        ctx,
-        `+${ch.coins} ${s.coinUnit}`,
-        ch.x + chestW * 0.5 - 16,
-        chestY + 47,
-        `900 13px ${FONT_FAMILY}`,
-        '#78350F',
+        s.dailyChallengeGoalHeader,
+        cardX + 16,
+        orderY + 22,
+        fontSpec(900, 12),
+        '#92400E',
         '#FFFDF2',
         0,
         'left',
       );
-      if (ready) {
-        const btnRect = { x: ch.x + 14, y: chestY + 62, w: chestW - 28, h: 32 };
-        drawButton(ctx, btnRect, s.dailyClaim, {
-          theme: 'emerald',
-          fontSize: 12,
-          radius: 10,
-          pressed: pressedId === ch.id,
+      drawOutlinedText(
+        ctx,
+        `${s.sagaArchetypeNames[stage.archetype]} · ${stage.timeLimitSec}s`,
+        cardX + cardW - 16,
+        orderY + 22,
+        fontSpec(800, 12),
+        '#78350F',
+        '#FFFDF2',
+        0,
+        'right',
+      );
+
+      let goalText = formatTemplate(s.sagaGoalScore, { n: stage.scoreTarget ?? 50 });
+      if (stage.archetype === 'order_target' && stage.orderTargets && stage.orderTargets.length > 0) {
+        goalText = stage.orderTargets
+          .map((ot) => `${ot.count}× ${s.snackNames[ot.entityId]}`)
+          .join('  +  ');
+      } else if (stage.archetype === 'combo_feast') {
+        goalText = formatTemplate(s.sagaGoalCombos, { n: stage.comboTarget ?? 5 });
+      } else if (stage.archetype === 'plate_mountain') {
+        goalText = formatTemplate(s.sagaGoalPlate, { n: stage.plateTarget ?? 35 });
+      } else if (stage.archetype === 'clean_plate') {
+        goalText = formatTemplate(s.sagaGoalClean, {
+          n: stage.scoreTarget ?? 45,
+          c: stage.maxComedyAllowed ?? 1,
         });
-        registry.add(ch.id, btnRect);
-      } else {
-        drawRoundedRect(ctx, ch.x + 20, chestY + 68, chestW - 40, 20, 10, '#DCC8A4', '#8C582B', 1.6);
-        const frac = Math.min(1, shownProg / ch.milestone);
-        if (frac > 0.02) {
-          drawRoundedRect(
-            ctx,
-            ch.x + 22,
-            chestY + 70,
-            Math.max(10, (chestW - 44) * frac),
-            16,
-            8,
-            '#F59E0B',
-          );
-        }
-        ctx.font = `900 10px ${FONT_FAMILY}`;
-        ctx.fillStyle = '#2B1203';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`${shownProg}/${ch.milestone}`, ch.x + chestW * 0.5, chestY + 78.5);
       }
+      drawAutoFitOutlinedText(
+        ctx,
+        goalText,
+        cardX + cardW * 0.5,
+        orderY + 55,
+        cardW - 32,
+        17,
+        12,
+        900,
+        '#3A1804',
+        '#FFFDF2',
+        0,
+      );
+      drawOutlinedText(
+        ctx,
+        dc.todayBestScore > 0
+          ? `${s.bestLabel}: ${dc.todayBestScore}  ·  ★ ${dc.todayStars}/3`
+          : `+${stage.firstClearCoins} ${s.coinUnit}`,
+        cardX + cardW * 0.5,
+        orderY + 80,
+        fontSpec(800, 12),
+        '#15803D',
+        '#FFFDF2',
+        0,
+      );
+
+      // Streak banner
+      const streakY = py + 406;
+      const streakH = 54;
+      drawRoundedRect(ctx, cardX, streakY, cardW, streakH, 16, '#FEF3C7', '#D97706', 2.5);
+      if (!drawAtlasIcon(ctx, uiAtlas, 'flame', cardX + 34, streakY + streakH * 0.5, 32)) {
+        ctx.save();
+        ctx.translate(cardX + 34, streakY + streakH * 0.5);
+        ctx.fillStyle = dc.streak > 0 ? '#EA580C' : '#A8A29E';
+        ctx.beginPath();
+        ctx.moveTo(0, -15);
+        ctx.quadraticCurveTo(13, -2, 8, 12);
+        ctx.quadraticCurveTo(0, 18, -8, 12);
+        ctx.quadraticCurveTo(-13, -2, 0, -15);
+        ctx.fill();
+        ctx.fillStyle = dc.streak > 0 ? '#FDE047' : '#D6D3D1';
+        ctx.beginPath();
+        ctx.moveTo(0, -6);
+        ctx.quadraticCurveTo(6, 2, 3, 10);
+        ctx.quadraticCurveTo(0, 13, -3, 10);
+        ctx.quadraticCurveTo(-6, 2, 0, -6);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      drawOutlinedText(
+        ctx,
+        formatTemplate(s.dailyChallengeStreakLabel, { n: dc.streak }),
+        cardX + 60,
+        streakY + streakH * 0.5 + 1,
+        fontSpec(900, 18),
+        '#9A3412',
+        '#FFFDF2',
+        0,
+        'left',
+      );
+      drawOutlinedText(
+        ctx,
+        formatTemplate(s.dailyChallengeBestStreak, { n: dc.bestStreak }),
+        cardX + cardW - 16,
+        streakY + streakH * 0.5 + 1,
+        fontSpec(800, 12),
+        '#78350F',
+        '#FFFDF2',
+        0,
+        'right',
+      );
+
+      // 3-Day & 7-Day Streak Chests
+      const chestY = py + 472;
+      const chestGap = 12;
+      const chestW = (cardW - chestGap) * 0.5;
+      const chestH = 106;
+      const chests: Array<{
+        milestone: 3 | 7;
+        id: string;
+        label: string;
+        coins: number;
+        x: number;
+      }> = [
+        {
+          milestone: 3,
+          id: 'claim_streak_3',
+          label: s.dailyChallengeChest3,
+          coins: STREAK_CHEST_3_COINS,
+          x: cardX,
+        },
+        {
+          milestone: 7,
+          id: 'claim_streak_7',
+          label: s.dailyChallengeChest7,
+          coins: STREAK_CHEST_7_COINS,
+          x: cardX + chestW + chestGap,
+        },
+      ];
+      for (let i = 0; i < chests.length; i += 1) {
+        const ch = chests[i];
+        const ready = canClaimStreakChest(dc, ch.milestone);
+        const cycleMod = dc.streak > 0 && dc.streak % ch.milestone === 0 ? ch.milestone : dc.streak % ch.milestone;
+        const shownProg = ready ? ch.milestone : cycleMod;
+        drawRoundedRect(
+          ctx,
+          ch.x,
+          chestY,
+          chestW,
+          chestH,
+          16,
+          ready ? '#FEF3C7' : '#F3E5C8',
+          ready ? '#D97706' : '#9C6B39',
+          2.5,
+        );
+        drawOutlinedText(
+          ctx,
+          ch.label,
+          ch.x + chestW * 0.5,
+          chestY + 21,
+          fontSpec(900, 13),
+          '#3A1804',
+          '#FFFDF2',
+          0,
+        );
+        if (!drawAtlasIcon(ctx, uiAtlas, 'chest', ch.x + chestW * 0.5 - 38, chestY + 47, 26)) {
+          this.drawCoinIcon(ctx, ch.x + chestW * 0.5 - 32, chestY + 47, 9, assets);
+        }
+        drawOutlinedText(
+          ctx,
+          `+${ch.coins} ${s.coinUnit}`,
+          ch.x + chestW * 0.5 - 18,
+          chestY + 48,
+          fontSpec(900, 13),
+          '#78350F',
+          '#FFFDF2',
+          0,
+          'left',
+        );
+        if (ready) {
+          const btnRect = { x: ch.x + 14, y: chestY + 66, w: chestW - 28, h: 32 };
+          drawButton(ctx, btnRect, s.dailyClaim, {
+            theme: 'emerald',
+            fontSize: 12,
+            radius: 10,
+            pressed: pressedId === ch.id,
+          });
+          registry.add(ch.id, btnRect);
+        } else {
+          drawRoundedRect(ctx, ch.x + 20, chestY + 71, chestW - 40, 20, 10, '#DCC8A4', '#8C582B', 1.6);
+          const frac = Math.min(1, shownProg / ch.milestone);
+          if (frac > 0.02) {
+            drawRoundedRect(
+              ctx,
+              ch.x + 22,
+              chestY + 73,
+              Math.max(10, (chestW - 44) * frac),
+              16,
+              8,
+              '#F59E0B',
+            );
+          }
+          ctx.font = fontSpec(900, 10);
+          ctx.fillStyle = '#2B1203';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${shownProg}/${ch.milestone}`, ch.x + chestW * 0.5, chestY + 81.5);
+        }
+      }
+
+      // Play Today CTA
+      const playRect = { x: cardX, y: py + 596, w: cardW, h: 60 };
+      drawButton(
+        ctx,
+        playRect,
+        dc.todayCleared ? s.dailyChallengeReplay : s.dailyChallengePlay,
+        {
+          theme: 'emerald',
+          fontSize: 21,
+          pressed: pressedId === 'start_daily_challenge',
+        },
+      );
+      registry.add('start_daily_challenge', playRect);
     }
 
-    // Play Today CTA & Back footer
-    const playRect = { x: cardX, y: py + 586, w: cardW, h: 68 };
-    drawButton(
-      ctx,
-      playRect,
-      dc.todayCleared ? s.dailyChallengeReplay : s.dailyChallengePlay,
-      {
-        theme: 'emerald',
-        fontSize: 22,
-        pressed: pressedId === 'start_daily_challenge',
-      },
-    );
-    registry.add('start_daily_challenge', playRect);
-
-    const backRect = { x: px + 44, y: py + 668, w: pw - 88, h: 52 };
+    // Shared Back footer button
+    const backRect = { x: px + 44, y: py + 672, w: pw - 88, h: 56 };
     drawButton(ctx, backRect, s.shopBack, {
       theme: 'wood',
-      fontSize: 17,
-      pressed: pressedId === 'close_daily_challenge',
+      fontSize: 18,
+      pressed: pressedId === closeActionId,
     });
-    registry.add('close_daily_challenge', backRect);
+    registry.add(closeActionId, backRect);
 
     ctx.restore();
   }
@@ -5528,7 +5640,13 @@ export class GameRenderer {
     cx: number,
     cy: number,
     unlocked: boolean,
+    uiAtlas?: PlatformImage,
   ): void {
+    if (unlocked && (icon === 'crown' || icon === 'flame')) {
+      if (drawAtlasIcon(ctx, uiAtlas, icon, cx, cy, 34)) {
+        return;
+      }
+    }
     ctx.save();
     ctx.translate(cx, cy);
     const fill = unlocked ? '#F59E0B' : '#A8A29E';
@@ -5627,8 +5745,9 @@ export class GameRenderer {
     pressedId: string | null,
     modalScale: number,
     metrics: SystemMetrics,
+    bleed: LogicalViewportBounds,
   ): void {
-    this.drawModalBackdrop(ctx, 'rgba(20, 10, 4, 0.74)');
+    this.drawModalBackdrop(ctx, bleed, 'rgba(20, 10, 4, 0.74)');
     const px = 36;
     const py = 96;
     const pw = 468;
@@ -5638,13 +5757,14 @@ export class GameRenderer {
     const progress = engine.getSagaProgress();
     const totalStars = getTotalSagaStars(progress);
     const unlockedSet = new Set(engine.save.unlockedAchievements);
+    const uiAtlas = assets.icons.uiAtlas;
 
     ctx.save();
     ctx.translate(px + pw * 0.5, py + ph * 0.5);
     ctx.scale(modalScale, modalScale);
     ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
 
-    this.drawWoodPanel(ctx, px, py, pw, ph, '#D97706');
+    drawThemedPanel(ctx, px, py, pw, ph, 'trophy_cabinet', '#E8B84B', uiAtlas);
 
     const closeRect = { x: px + pw - 56, y: py + 44, w: 38, h: 36 };
     drawButton(ctx, closeRect, '✕', {
@@ -5655,39 +5775,42 @@ export class GameRenderer {
     });
     registry.add('close_liga_juragan', closeRect);
 
-    drawOutlinedText(
+    drawAutoFitOutlinedText(
       ctx,
       s.ligaTitle,
       px + pw * 0.5,
-      py + 66,
-      `900 28px ${FONT_FAMILY}`,
-      '#3A1804',
-      '#FFFDF2',
-      0,
+      py + 64,
+      pw - 136,
+      28,
+      20,
+      900,
+      '#FFD84D',
+      '#1A0802',
+      5,
     );
     drawOutlinedText(
       ctx,
       s.ligaSub,
       px + pw * 0.5,
       py + 96,
-      `700 13px ${FONT_FAMILY}`,
-      '#754721',
-      '#FFFDF2',
+      fontSpec(700, 13),
+      '#F5D59B',
+      '#1A0802',
       0,
     );
 
     const cardX = px + 22;
     const cardW = pw - 44;
 
-    // Personal Records header + 4 stat tiles
+    // Personal Records header + 4 high-contrast cream stat tiles
     drawOutlinedText(
       ctx,
       s.ligaRecordsHeader,
       cardX + 4,
       py + 126,
-      `900 12px ${FONT_FAMILY}`,
-      '#78350F',
-      '#FFFDF2',
+      fontSpec(900, 12),
+      '#FCD34D',
+      '#1A0802',
       0,
       'left',
     );
@@ -5703,13 +5826,13 @@ export class GameRenderer {
     for (let i = 0; i < stats.length; i += 1) {
       const st = stats[i];
       const sx = cardX + i * (statW + statGap);
-      drawRoundedRect(ctx, sx, statY, statW, 66, 12, '#FFF7E4', '#9C6B39', 2);
+      drawRoundedRect(ctx, sx, statY, statW, 66, 12, '#FFF7E4', '#E8B84B', 2);
       drawOutlinedText(
         ctx,
         st.val,
         sx + statW * 0.5,
         statY + 28,
-        `900 22px ${FONT_FAMILY}`,
+        fontSpec(900, 22),
         st.accent,
         '#FFFDF2',
         0,
@@ -5719,7 +5842,7 @@ export class GameRenderer {
         st.label,
         sx + statW * 0.5,
         statY + 51,
-        `800 10px ${FONT_FAMILY}`,
+        fontSpec(800, 10),
         '#754721',
         '#FFFDF2',
         0,
@@ -5758,9 +5881,9 @@ export class GameRenderer {
       formatTemplate(s.ligaAchievementsHeader, { done: engine.save.unlockedAchievements.length }),
       cardX + 4,
       achHeaderY,
-      `900 12px ${FONT_FAMILY}`,
-      '#78350F',
-      '#FFFDF2',
+      fontSpec(900, 12),
+      '#FCD34D',
+      '#1A0802',
       0,
       'left',
     );
@@ -5794,26 +5917,32 @@ export class GameRenderer {
         cellH,
         14,
         unlocked ? '#FEF3C7' : '#EDE2CC',
-        unlocked ? '#D97706' : '#A8967B',
+        unlocked ? '#F59E0B' : '#A8967B',
         2.4,
       );
-      this.drawTrophyIcon(ctx, icons[id], cx + cellW * 0.5, cy + 28, unlocked);
-      drawOutlinedText(
+      this.drawTrophyIcon(ctx, icons[id], cx + cellW * 0.5, cy + 28, unlocked, uiAtlas);
+      drawAutoFitOutlinedText(
         ctx,
         s.achievementTitles[id],
         cx + cellW * 0.5,
         cy + (isAndroid ? 56 : 62),
-        `900 12px ${FONT_FAMILY}`,
+        cellW - 14,
+        12,
+        9.5,
+        900,
         unlocked ? '#3A1804' : '#6B5B4A',
         '#FFFDF2',
         0,
       );
-      drawOutlinedText(
+      drawAutoFitOutlinedText(
         ctx,
         s.achievementDescs[id],
         cx + cellW * 0.5,
         cy + (isAndroid ? 76 : 84),
-        `700 10px ${FONT_FAMILY}`,
+        cellW - 14,
+        10,
+        8.5,
+        700,
         unlocked ? '#78350F' : '#80705E',
         '#FFFDF2',
         0,
@@ -5825,14 +5954,14 @@ export class GameRenderer {
           '✓ +50',
           cx + cellW * 0.5,
           cy + cellH - 16.5,
-          `900 9px ${FONT_FAMILY}`,
+          fontSpec(900, 9),
           '#FFFFFF',
           '#0B2F1B',
           1.2,
         );
       } else {
         this.drawCoinIcon(ctx, cx + cellW * 0.5 - 20, cy + cellH - 17, 7, assets);
-        ctx.font = `800 10px ${FONT_FAMILY}`;
+        ctx.font = fontSpec(800, 10);
         ctx.fillStyle = '#78350F';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -5842,7 +5971,7 @@ export class GameRenderer {
 
     const backRect = { x: px + 44, y: py + ph - 74, w: pw - 88, h: 54 };
     drawButton(ctx, backRect, s.shopBack, {
-      theme: 'wood',
+      theme: 'gold',
       fontSize: 18,
       pressed: pressedId === 'close_liga_juragan',
     });
@@ -5872,7 +6001,7 @@ export class GameRenderer {
       toast.text,
       LOGICAL_WIDTH * 0.5,
       pillY + 23,
-      `900 16px ${FONT_FAMILY}`,
+      `900 16px ${getFontFamily()}`,
       toast.color,
       '#1C0B02',
       3,

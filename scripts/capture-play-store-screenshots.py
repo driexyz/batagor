@@ -61,7 +61,7 @@ def build_showcase_save() -> dict:
             "alunalun_festival",
             "gedung_sate",
         ],
-        "equippedBoard": "gerobak_klasik",
+        "equippedBoard": "gedung_sate",
         "locale": "id",
         "muted": True,  # Silent capture, zero audio stall
         "voiceEnabled": True,
@@ -173,6 +173,7 @@ def main() -> None:
                 f"window.localStorage.setItem('batagor_master_save_v1', {json.dumps(save_json)});"
             )
             page.goto(BASE_URL, wait_until="networkidle")
+            page.evaluate("() => document.fonts.ready")
             page.wait_for_timeout(1400)
 
             # Ensure no dev FPS badge appears in any screenshot

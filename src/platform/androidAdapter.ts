@@ -37,7 +37,23 @@ interface GpgsNativePlugin {
   showAchievements(): Promise<{ ok: boolean }>;
 }
 
+interface DisplayInsetsResult {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+interface DisplayInsetsNativePlugin {
+  getInsets(): Promise<DisplayInsetsResult>;
+  addListener(
+    eventName: 'insetsChanged',
+    listenerFunc: (insets: DisplayInsetsResult) => void,
+  ): Promise<PluginListenerHandle>;
+}
+
 const GpgsNative = registerPlugin<GpgsNativePlugin>('Gpgs');
+const DisplayInsetsNative = registerPlugin<DisplayInsetsNativePlugin>('DisplayInsets');
 
 export interface AndroidAppConfig {
   appId: string;
@@ -59,7 +75,7 @@ export interface AndroidAppConfig {
   };
 }
 
-const MAX_DPR = 1.75;
+const MAX_DPR = 2.0;
 const MOCK_AD_DURATION_MS = 1500;
 const AD_LOAD_TIMEOUT_MS = 8000;
 
@@ -169,6 +185,7 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
   private offsetX = 0;
   private offsetY = 0;
   private cachedMetrics: SystemMetrics;
+  private nativeSafeAreaPx = { top: 0, bottom: 0, left: 0, right: 0 };
   private safeAreaSettleTimer: number | null = null;
 
   private adMobReady = false;
@@ -281,6 +298,15 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
       windowHeight: this.cssHeight,
       pixelRatio: this.dpr,
       safeArea: { top: 0, bottom: 0, left: 0, right: 0 },
+      screenSafeInset: { top: 0, bottom: 0, left: 0, right: 0 },
+      bleed: {
+        left: 0,
+        top: 0,
+        right: LOGICAL_WIDTH,
+        bottom: LOGICAL_HEIGHT,
+        width: LOGICAL_WIDTH,
+        height: LOGICAL_HEIGHT,
+      },
       capsuleClearanceRight: 0,
       capsuleClearanceBottom: 0,
       localeHint: this.localeHint,
@@ -289,6 +315,11 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
 
     this.initAudioContext();
     this.updateCanvasSize();
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      void document.fonts.load('700 24px "BatagorDisplay"').catch(() => {
+        // Fallback font stack stays active
+      });
+    }
     this.safeAreaSettleTimer = window.setTimeout(() => {
       this.safeAreaSettleTimer = null;
       if (!this.disposed) this.updateCanvasSize();
@@ -308,6 +339,8 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
 
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     window.addEventListener('resize', this.handleWindowResize);
+    window.visualViewport?.addEventListener('resize', this.handleWindowResize);
+    screen.orientation?.addEventListener?.('change', this.handleWindowResize);
     if (typeof ResizeObserver === 'function') {
       this.resizeObserver = new ResizeObserver(() => this.updateCanvasSize());
       this.resizeObserver.observe(el);
@@ -336,11 +369,35 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
     }
   }
 
+  private applyNativeInsets(insets?: Partial<DisplayInsetsResult> | null): void {
+    if (!insets || this.disposed) return;
+    const pos = (v: unknown) =>
+      typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
+    this.nativeSafeAreaPx = {
+      top: pos(insets.top),
+      bottom: pos(insets.bottom),
+      left: pos(insets.left),
+      right: pos(insets.right),
+    };
+    this.updateCanvasSize();
+  }
+
   private async initNativePlugins(): Promise<void> {
     try {
       await StatusBar.hide();
     } catch {
       // Ignore on unsupported devices
+    }
+
+    try {
+      const initial = await DisplayInsetsNative.getInsets();
+      this.applyNativeInsets(initial);
+      const insetHandle = await DisplayInsetsNative.addListener('insetsChanged', (insets) => {
+        this.applyNativeInsets(insets);
+      });
+      this.nativeListeners.push(insetHandle);
+    } catch {
+      // Fallback to CSS env(safe-area-inset-*) probe cleanly
     }
 
     try {
@@ -518,17 +575,26 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
 
   private readSafeAreaPx(): { top: number; bottom: number; left: number; right: number } {
     const probe = document.getElementById('safe-area-probe');
-    if (!probe) return { top: 0, bottom: 0, left: 0, right: 0 };
-    const cs = window.getComputedStyle(probe);
     const parse = (val: string) => {
       const n = Number.parseFloat(val);
       return Number.isFinite(n) && n > 0 ? n : 0;
     };
+    const css = probe
+      ? (() => {
+          const cs = window.getComputedStyle(probe);
+          return {
+            top: parse(cs.top),
+            bottom: parse(cs.bottom),
+            left: parse(cs.left),
+            right: parse(cs.right),
+          };
+        })()
+      : { top: 0, bottom: 0, left: 0, right: 0 };
     return {
-      top: parse(cs.top),
-      bottom: parse(cs.bottom),
-      left: parse(cs.left),
-      right: parse(cs.right),
+      top: Math.max(css.top, this.nativeSafeAreaPx.top),
+      bottom: Math.max(css.bottom, this.nativeSafeAreaPx.bottom),
+      left: Math.max(css.left, this.nativeSafeAreaPx.left),
+      right: Math.max(css.right, this.nativeSafeAreaPx.right),
     };
   }
 
@@ -556,6 +622,11 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
 
     const rawSafe = this.readSafeAreaPx();
     const safeScale = Math.max(0.01, this.scale);
+    const bleedLeft = -this.offsetX / safeScale;
+    const bleedTop = -this.offsetY / safeScale;
+    const bleedWidth = this.cssWidth / safeScale;
+    const bleedHeight = this.cssHeight / safeScale;
+
     this.cachedMetrics = {
       windowWidth: this.cssWidth,
       windowHeight: this.cssHeight,
@@ -572,6 +643,20 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
           Math.round((rawSafe.right - (this.cssWidth - this.offsetX - LOGICAL_WIDTH * this.scale)) / safeScale),
         ),
       },
+      screenSafeInset: {
+        top: Math.max(0, Math.round(rawSafe.top / safeScale)),
+        bottom: Math.max(0, Math.round(rawSafe.bottom / safeScale)),
+        left: Math.max(0, Math.round(rawSafe.left / safeScale)),
+        right: Math.max(0, Math.round(rawSafe.right / safeScale)),
+      },
+      bleed: {
+        left: bleedLeft,
+        top: bleedTop,
+        right: bleedLeft + bleedWidth,
+        bottom: bleedTop + bleedHeight,
+        width: bleedWidth,
+        height: bleedHeight,
+      },
       capsuleClearanceRight: 0,
       capsuleClearanceBottom: 0,
       localeHint: this.localeHint,
@@ -584,10 +669,15 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
     const localY = clientY - this.rectTop;
     const gameX = (localX - this.offsetX) / this.scale;
     const gameY = (localY - this.offsetY) / this.scale;
+    const bleed = this.cachedMetrics.bleed;
+    const minX = bleed ? bleed.left : 0;
+    const maxX = bleed ? bleed.right : LOGICAL_WIDTH;
+    const minY = bleed ? bleed.top : 0;
+    const maxY = bleed ? bleed.bottom : LOGICAL_HEIGHT;
     return {
       id,
-      x: clamp(gameX, 0, LOGICAL_WIDTH),
-      y: clamp(gameY, 0, LOGICAL_HEIGHT),
+      x: clamp(gameX, minX, maxX),
+      y: clamp(gameY, minY, maxY),
     };
   }
 
@@ -1197,6 +1287,8 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
     this.canvasEl.removeEventListener('touchcancel', this.handleTouchCancelFallback);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     window.removeEventListener('resize', this.handleWindowResize);
+    window.visualViewport?.removeEventListener('resize', this.handleWindowResize);
+    screen.orientation?.removeEventListener?.('change', this.handleWindowResize);
     this.resizeObserver?.disconnect();
 
     while (this.nativeListeners.length > 0) {

@@ -8,7 +8,7 @@ Outputs under store/play-store/:
   - achievements/AchievementsLocalizations.csv (reference, NO header, locale=id)
   - achievements-import.zip (Universal 1-click EN default ZIP, flat root)
   - achievements-import-bilingual-en-id.zip (EN default + ID translation ZIP, flat root)
-  - batagor-slayer-v1.6.1-publish-kit.zip (Complete store assets + zips + guides)
+  - batagor-slayer-v{version}-publish-kit.zip (Complete store assets + zips + guides)
 
 Usage:
     python3 scripts/build-play-store-kit.py
@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import json
 import os
 import zipfile
 from PIL import Image
@@ -270,7 +271,9 @@ def build_achievement_zips(meta_csv: str, icons_csv: str, loc_csv: str) -> None:
 
 
 def pack_master_publish_kit() -> None:
-    out_zip = os.path.join(STORE_DIR, "batagor-slayer-v1.6.1-publish-kit.zip")
+    with open(os.path.join(REPO_ROOT, "package.json"), "r", encoding="utf-8") as f:
+        pkg_version = json.load(f)["version"]
+    out_zip = os.path.join(STORE_DIR, f"batagor-slayer-v{pkg_version}-publish-kit.zip")
     files_to_add = [
         (os.path.join(STORE_DIR, "icon-512x512.png"), "icon-512x512.png"),
         (os.path.join(STORE_DIR, "feature-graphic-1024x500.png"), "feature-graphic-1024x500.png"),

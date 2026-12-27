@@ -219,6 +219,10 @@ export interface TranslationBundle {
   dailyChallengeClearedTag: string;
   dailyChallengeToastClaim: string;
   dailyChallengeGoalHeader: string;
+  dailyHubTitle: string;
+  dailyHubButton: string;
+  dailyTabMissions: string;
+  dailyTabChallenge: string;
   mercyBoostAdBtn: string;
   mercyBoostFreeBtn: string;
   mercyBoostActiveToast: string;
@@ -541,6 +545,10 @@ const EN_BUNDLE: TranslationBundle = {
   dailyChallengeClearedTag: 'CLEARED TODAY',
   dailyChallengeToastClaim: 'Streak Chest: +{coins} Koin!',
   dailyChallengeGoalHeader: "TODAY'S ORDER",
+  dailyHubTitle: 'DAILY HUB',
+  dailyHubButton: 'DAILY',
+  dailyTabMissions: 'MISSIONS',
+  dailyTabChallenge: 'CHALLENGE',
   mercyBoostAdBtn: 'BOOST +10s (AD)',
   mercyBoostFreeBtn: 'FREE BOOST +10s',
   mercyBoostActiveToast: 'Mercy Boost active!',
@@ -877,6 +885,10 @@ const ID_BUNDLE: TranslationBundle = {
   dailyChallengeClearedTag: 'SELESAI HARI INI',
   dailyChallengeToastClaim: 'Peti Streak: +{coins} Koin!',
   dailyChallengeGoalHeader: 'PESANAN HARI INI',
+  dailyHubTitle: 'HARIAN',
+  dailyHubButton: 'HARIAN',
+  dailyTabMissions: 'MISI HARIAN',
+  dailyTabChallenge: 'TANTANGAN',
   mercyBoostAdBtn: 'BOOST +10d (IKLAN)',
   mercyBoostFreeBtn: 'BOOST GRATIS +10d',
   mercyBoostActiveToast: 'Mercy Boost aktif!',

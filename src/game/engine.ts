@@ -866,7 +866,9 @@ export class GameEngine {
     ensureDailyMissionsFresh(this.save);
     this.plateShowcaseMode = false;
     const src = fromScreen ?? this.screen;
-    this.previousScreenBeforeDaily = src === 'SAGA_MAP' ? 'SAGA_MAP' : 'TITLE';
+    const returnTo: GameScreen = src === 'SAGA_MAP' ? 'SAGA_MAP' : 'TITLE';
+    this.previousScreenBeforeDaily = returnTo;
+    this.previousScreenBeforeDailyChallenge = returnTo;
     this.screen = 'DAILY_MISSIONS';
   }
 
@@ -881,7 +883,9 @@ export class GameEngine {
     this.plateShowcaseMode = false;
     this.closeSagaSheet();
     const src = fromScreen ?? this.screen;
-    this.previousScreenBeforeDailyChallenge = src === 'TITLE' ? 'TITLE' : 'SAGA_MAP';
+    const returnTo: GameScreen = src === 'TITLE' ? 'TITLE' : 'SAGA_MAP';
+    this.previousScreenBeforeDaily = returnTo;
+    this.previousScreenBeforeDailyChallenge = returnTo;
     this.screen = 'DAILY_CHALLENGE';
   }
 
@@ -889,6 +893,16 @@ export class GameEngine {
     if (this.screen === 'DAILY_CHALLENGE') {
       this.screen =
         this.previousScreenBeforeDailyChallenge === 'TITLE' ? 'TITLE' : 'SAGA_MAP';
+    }
+  }
+
+  public switchDailyHubTab(tab: 'missions' | 'challenge'): void {
+    if (tab === 'missions') {
+      ensureDailyMissionsFresh(this.save);
+      this.screen = 'DAILY_MISSIONS';
+    } else {
+      ensureDailyChallengeFresh(this.save);
+      this.screen = 'DAILY_CHALLENGE';
     }
   }
 
