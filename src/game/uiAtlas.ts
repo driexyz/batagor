@@ -17,6 +17,14 @@ export type UiAtlasKey =
   | 'chest'
   | 'crown'
   | 'compass'
+  | 'calendar_stamp'
+  | 'ticket_cuti'
+  | 'recipe_book'
+  | 'share_card'
+  | 'plate_atelier'
+  | 'night_lantern'
+  | 'festival_banner'
+  | 'gerobak_wrench'
   | 'awning_strip';
 
 export interface AtlasRect {
@@ -47,6 +55,15 @@ export const UI_ATLAS_RECTS: Record<UiAtlasKey, AtlasRect> = {
   compass: { x: 448, y: 64, w: 64, h: 64 },
   // Row 2 (512x80 scalloped warung awning strip)
   awning_strip: { x: 0, y: 128, w: 512, h: 80 },
+  // Row 3 (y=256, 64x64 v1.8-v2.0 Roadmap icons)
+  calendar_stamp: { x: 0, y: 256, w: 64, h: 64 },
+  ticket_cuti: { x: 64, y: 256, w: 64, h: 64 },
+  recipe_book: { x: 128, y: 256, w: 64, h: 64 },
+  share_card: { x: 192, y: 256, w: 64, h: 64 },
+  plate_atelier: { x: 256, y: 256, w: 64, h: 64 },
+  night_lantern: { x: 320, y: 256, w: 64, h: 64 },
+  festival_banner: { x: 384, y: 256, w: 64, h: 64 },
+  gerobak_wrench: { x: 448, y: 256, w: 64, h: 64 },
 };
 
 function isAtlasReady(atlas?: PlatformImage): atlas is PlatformImage {

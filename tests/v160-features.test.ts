@@ -268,7 +268,7 @@ describe('v1.6.0 Liga Juragan Achievements & Voice SFX', () => {
       '2026-12-25',
     );
     expect(migrated.version).toBe(SAVE_VERSION);
-    expect(migrated.version).toBe(3);
+    expect(migrated.version).toBe(4);
     expect(migrated.voiceEnabled).toBe(true);
     expect(migrated.saga.regions.bandung.highestUnlocked).toBe(12);
     expect(migrated.saga.regions.bandung.stageFailStreaks).toEqual({});

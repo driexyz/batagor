@@ -60,12 +60,32 @@ import {
 } from './engine';
 import { formatTemplate, getStrings, type TranslationBundle } from './i18n';
 import {
+  CHECKIN_REWARDS,
+  MAX_STREAK_SHIELDS,
+  RECIPE_BOOK_ENTRIES,
+  RECIPE_BOOK_PAGE_SIZE,
+  STREAK_SHIELD_PRICE,
+  canAffordAnyShopItem,
+  canClaimDailyCheckIn,
+  countAllDailyHubBadges,
+  countClaimableRecipeRewards,
+  findNearCompleteDailyMission,
+  getClaimableRecipeRewardCoins,
+  getNextCheckInDay,
+  getNextRecipeThreshold,
+  getRecipeBookPageCount,
+  getRecipeTier,
+  isBladeTrialActive,
+} from './retention';
+import {
   SAGA_REGIONS,
   getNextUnfinishedStageId,
+  getNormalStageCount,
   getSagaChapter,
   getSagaStage,
   getTotalSagaStars,
   isPedasUnlocked,
+  isRegionUnlocked,
 } from './sagaCatalog';
 import { SagaMapRenderer } from './sagaMapRenderer';
 import { fontSpec, getFontFamily } from './typography';
@@ -333,7 +353,7 @@ export class GameRenderer {
         // Sparks, crumbs, smoke
         this.drawParticles(ctx, vfx);
         // Tapered crescent blade trail
-        this.drawBladeTrail(ctx, vfx.trail, engine.save.equippedBlade, t);
+        this.drawBladeTrail(ctx, vfx.trail, engine.getActiveBladeId(), t);
         // Floating score popups & Sundanese combo banners
         this.drawCallouts(ctx, vfx);
       }
@@ -374,13 +394,16 @@ export class GameRenderer {
         // Live blade trail & sparks right on top of Title UI for Slice-to-Play feedback!
         this.drawSlashFlashes(ctx, vfx);
         this.drawParticles(ctx, vfx);
-        this.drawBladeTrail(ctx, vfx.trail, engine.save.equippedBlade, t);
+        this.drawBladeTrail(ctx, vfx.trail, engine.getActiveBladeId(), t);
+        break;
+      case 'DAILY_CHECKIN':
+        this.drawDailyHubModal(ctx, engine, assets, strings, registry, pressedId, modalScale, 'checkin', bleed, options.adBusy, t);
         break;
       case 'DAILY_MISSIONS':
-        this.drawDailyHubModal(ctx, engine, assets, strings, registry, pressedId, modalScale, 'missions', bleed);
+        this.drawDailyHubModal(ctx, engine, assets, strings, registry, pressedId, modalScale, 'missions', bleed, options.adBusy, t);
         break;
       case 'DAILY_CHALLENGE':
-        this.drawDailyHubModal(ctx, engine, assets, strings, registry, pressedId, modalScale, 'challenge', bleed);
+        this.drawDailyHubModal(ctx, engine, assets, strings, registry, pressedId, modalScale, 'challenge', bleed, options.adBusy, t);
         break;
       case 'LIGA_JURAGAN':
         this.drawLigaJuraganModal(ctx, engine, assets, strings, registry, pressedId, modalScale, options.metrics, bleed);
@@ -1164,19 +1187,43 @@ export class GameRenderer {
       ctx.restore();
       return;
     } else if (entityId === 'batagor_kuah') {
+      // Plump steamed ivory siomay dumpling fallback with carrot & scallion garnish
       ctx.fillStyle = def.fallbackFill;
-      ctx.strokeStyle = '#1E3A8A';
+      ctx.strokeStyle = '#6B3A19';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.arc(0, r * 0.05, r * 0.86, 0, Math.PI);
+      ctx.moveTo(-r * 0.62, r * 0.56);
+      ctx.quadraticCurveTo(-r * 0.88, -r * 0.05, -r * 0.56, -r * 0.64);
+      ctx.quadraticCurveTo(-r * 0.24, -r * 0.82, 0, -r * 0.62);
+      ctx.quadraticCurveTo(r * 0.24, -r * 0.82, r * 0.56, -r * 0.64);
+      ctx.quadraticCurveTo(r * 0.88, -r * 0.05, r * 0.62, r * 0.56);
+      ctx.quadraticCurveTo(0, r * 0.82, -r * 0.62, r * 0.56);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+
+      // Soft cream pleat crease lines
+      ctx.strokeStyle = '#DFC69E';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.34, -r * 0.42);
+      ctx.quadraticCurveTo(-r * 0.46, -r * 0.14, -r * 0.38, r * 0.04);
+      ctx.moveTo(r * 0.34, -r * 0.42);
+      ctx.quadraticCurveTo(r * 0.46, -r * 0.14, r * 0.38, r * 0.04);
+      ctx.stroke();
+
+      // Grated carrot crown & scallion rings on top
       ctx.fillStyle = def.fallbackAccent;
       ctx.beginPath();
-      ctx.ellipse(0, r * 0.05, r * 0.82, r * 0.28, 0, 0, Math.PI * 2);
+      ctx.arc(-r * 0.06, -r * 0.48, r * 0.15, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
+      ctx.fillStyle = '#22C55E';
+      ctx.beginPath();
+      ctx.arc(r * 0.16, -r * 0.44, r * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(r * 0.04, -r * 0.34, r * 0.075, 0, Math.PI * 2);
+      ctx.fill();
     } else if (entityId === 'pare_pahit') {
       ctx.fillStyle = def.fallbackFill;
       ctx.strokeStyle = '#1A2E05';
@@ -1580,7 +1627,11 @@ export class GameRenderer {
           ? Math.sin(t * 42 + i * 1.45) * 3.8 * env * lifeRatio
           : blade.trailStyle === 'dragon'
             ? Math.sin(t * 30 + i * 0.95) * 2.6 * env * lifeRatio
-            : 0;
+            : blade.trailStyle === 'kujang'
+              ? Math.sin(u * Math.PI * 1.35) * 5.2 * env * lifeRatio
+              : blade.trailStyle === 'tropical'
+                ? Math.sin(t * 28 + i * 1.1) * 2.2 * env * lifeRatio
+                : 0;
 
       const wOuter = maxHalfW * env * lifeRatio;
       const wEdge = wOuter * 0.64;
@@ -1663,6 +1714,40 @@ export class GameRenderer {
         ctx.fillStyle = '#B8FFD2';
         drawStarPath(ctx, tip.x, tip.y, 4, 11 * tipAlpha, 3.5 * tipAlpha);
         ctx.fill();
+      } else if (blade.trailStyle === 'tropical') {
+        // Sunny pineapple star sparkles floating along the trailing citrus ribbon
+        const step = Math.max(1, Math.floor((n - 1) / 3));
+        for (let sIdx = step; sIdx < n; sIdx += step) {
+          const sp = points[sIdx];
+          const sa = Math.max(0, 1 - sp.age / Math.max(0.01, sp.maxAge));
+          if (sa <= 0.1) continue;
+          ctx.globalAlpha = sa * 0.85;
+          ctx.fillStyle = sIdx % 2 === 0 ? '#FEF08A' : '#BEF264';
+          drawStarPath(ctx, sp.x + Math.sin(t * 14 + sIdx) * 8, sp.y - 6, 4, 8.5 * sa, 3 * sa);
+          ctx.fill();
+        }
+        ctx.globalAlpha = tipAlpha;
+        ctx.fillStyle = '#FFFBEB';
+        drawStarPath(ctx, tip.x, tip.y, 4, 13 * tipAlpha, 4.2 * tipAlpha);
+        ctx.fill();
+      } else if (blade.trailStyle === 'kujang') {
+        // Crimson-amber Sundanese heritage crescent glint at blade tip
+        const prevTip = points[n - 2];
+        const ang = Math.atan2(tip.y - prevTip.y, tip.x - prevTip.x);
+        ctx.save();
+        ctx.translate(tip.x, tip.y);
+        ctx.rotate(ang);
+        ctx.globalAlpha = tipAlpha * 0.95;
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.arc(0, 0, 12 * tipAlpha, -Math.PI * 0.65, Math.PI * 0.65, false);
+        ctx.arc(-4.5 * tipAlpha, 0, 8.5 * tipAlpha, Math.PI * 0.55, -Math.PI * 0.55, true);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#FCA5A5';
+        drawStarPath(ctx, 4 * tipAlpha, 0, 4, 8.5 * tipAlpha, 2.8 * tipAlpha);
+        ctx.fill();
+        ctx.restore();
       }
     }
 
@@ -2032,23 +2117,26 @@ export class GameRenderer {
     const btnX = 68;
     const btnW = 404;
 
+    const activeRegion = engine.save.saga.activeRegion;
     const sagaProgress = engine.getSagaProgress();
-    const pedasOpen = isPedasUnlocked(sagaProgress);
+    const pedasOpen = isPedasUnlocked(sagaProgress, activeRegion);
+    const normalCount = getNormalStageCount(activeRegion);
     const activeDifficulty =
-      pedasOpen && sagaProgress.highestUnlocked >= 36 ? 'pedas' : 'normal';
-    const activeStageId = getNextUnfinishedStageId(sagaProgress, activeDifficulty);
-    const activeStage = getSagaStage(activeStageId, engine.save.saga.activeRegion);
+      pedasOpen && sagaProgress.highestUnlocked >= normalCount + 1 ? 'pedas' : 'normal';
+    const activeStageId = getNextUnfinishedStageId(sagaProgress, activeDifficulty, activeRegion);
+    const activeStage = getSagaStage(activeStageId, activeRegion);
     const activeChapter = getSagaChapter(activeStage.chapterIndex, activeStage.regionId);
     const chLabel = s.localeCode === 'ID' ? activeChapter.nameId : activeChapter.nameEn;
     const totalStars = getTotalSagaStars(sagaProgress);
-    const heroMaxStars = pedasOpen ? SAGA_REGIONS.bandung.maxStars : 105;
+    const heroMaxStars = pedasOpen ? SAGA_REGIONS[activeRegion].maxStars : normalCount * 3;
+    const heroTitle = activeRegion === 'jabar' ? s.modeSagaJbr : s.modeSaga;
 
     const sagaRect = { x: btnX, y: 462, w: btnW, h: 90 };
-    drawButton(ctx, sagaRect, s.modeSaga, {
+    drawButton(ctx, sagaRect, heroTitle, {
       theme: 'gold',
       subLabel: `${s.sagaChapterPrefix} ${activeChapter.index + 1} · ${activeStage.code} ${chLabel}`,
       badgeText: `★ ${totalStars}/${heroMaxStars}`,
-      fontSize: 25,
+      fontSize: activeRegion === 'jabar' ? 22 : 25,
       leftInset: 58,
       pressed: pressedId === 'open_saga_map',
     });
@@ -2102,6 +2190,19 @@ export class GameRenderer {
     );
     registry.add('open_shop', shopRect);
 
+    // Quiet 6.5px hammered-gold dot when player can afford an unowned shop item (zero number clutter!)
+    if (!engine.shopDotDismissedThisSession && canAffordAnyShopItem(engine.save)) {
+      ctx.save();
+      ctx.fillStyle = '#FFD43B';
+      ctx.beginPath();
+      ctx.arc(shopRect.x + shopRect.w - 11, shopRect.y + 11, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#3A1804';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     const dailyRect = { x: btnX + halfW + colGap, y: 658, w: halfW, h: 60 };
     drawButton(ctx, dailyRect, s.dailyHubButton, {
       theme: 'cream',
@@ -2119,12 +2220,7 @@ export class GameRenderer {
     );
     registry.add('open_daily_missions', dailyRect);
 
-    const dc = engine.save.dailyChallenge;
-    const claimableDaily =
-      countClaimableDailyRewards(engine.save.dailyMissions) +
-      (canClaimStreakChest(dc, 3) ? 1 : 0) +
-      (canClaimStreakChest(dc, 7) ? 1 : 0) +
-      (!dc.todayCleared ? 1 : 0);
+    const claimableDaily = countAllDailyHubBadges(engine.save);
     if (claimableDaily > 0) {
       const pulse = 1 + Math.sin(t * 7) * 0.1;
       ctx.save();
@@ -2163,9 +2259,21 @@ export class GameRenderer {
       24,
     );
     registry.add('open_liga_juragan', ligaRect);
+    if (countClaimableRecipeRewards(engine.save) > 0) {
+      ctx.save();
+      ctx.fillStyle = '#E11D48';
+      ctx.beginPath();
+      ctx.arc(ligaRect.x + ligaRect.w - 9, ligaRect.y + 9, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFF9DC';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Bottom-left Equipped Gear Bar (leaves bottom-right peanut-sauce bowl & lime garnish unobstructed!)
-    const blade = getBladeDef(engine.save.equippedBlade);
+    const activeBladeId = engine.getActiveBladeId();
+    const blade = getBladeDef(activeBladeId);
     const gearY = viewSafeBottom - 54;
     const gearRect = { x: 16, y: gearY, w: 326, h: 42 };
     drawRoundedRect(
@@ -2193,7 +2301,7 @@ export class GameRenderer {
 
     drawOutlinedText(
       ctx,
-      `${s.bladeNames[engine.save.equippedBlade]}  •  ${s.boardNames[engine.save.equippedBoard]}`,
+      `${s.bladeNames[activeBladeId]}  •  ${s.boardNames[engine.save.equippedBoard]}`,
       gearRect.x + 40,
       gearRect.y + 22,
       fontSpec(800, 13),
@@ -4250,9 +4358,11 @@ export class GameRenderer {
     // Branch B: Normal Result Card with auto-fitted mountain + PAMER PIRING pill button
     this.drawModalBackdrop(ctx, bleed, 'rgba(22, 10, 5, 0.72)');
     const hasRunCoins = engine.runCoinsEarned > 0;
+    const nearMission = findNearCompleteDailyMission(engine.save.dailyMissions);
+    const showHookStrip = Boolean(nearMission || engine.showDay2HookOnGameOver);
 
     const pw = 452;
-    const ph = hasRunCoins ? 386 : 448;
+    const ph = (hasRunCoins ? 386 : 448) + (showHookStrip ? 40 : 0);
     const totalContentH = 336 + ph;
     const availH = viewSafeBottom - viewSafeTop;
     const extraGap = Math.max(0, Math.min(48, (availH - totalContentH) * 0.35));
@@ -4560,15 +4670,80 @@ export class GameRenderer {
       }
     }
 
-    // Heroic primary CTA (Next Stage on Saga Win, Retry Stage on Saga Fail, Play Again otherwise)
+    // Embedded 32px dashed coupon strip for near-complete daily mission or Day-2 tutorial hook
     const bx = px + 24;
     const bw = pw - 48;
-    const playY = koinY + 70;
+    if (showHookStrip) {
+      const stripY = koinY + 64;
+      const stripH = 32;
+      ctx.save();
+      drawRoundedRect(ctx, bx, stripY, bw, stripH, 10, '#FFF7E4', '#C27428', 1.6);
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(156, 107, 57, 0.55)';
+      ctx.lineWidth = 1.1;
+      roundedRectPath(ctx, bx + 3, stripY + 3, bw - 6, stripH - 6, 7);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      const uiAtlas = assets.icons.uiAtlas;
+      if (nearMission) {
+        drawAtlasIcon(ctx, uiAtlas, 'daily_clipboard', bx + 20, stripY + stripH * 0.5, 20);
+        const label = formatTemplate(s.dailyMissionTemplates[nearMission.kind], {
+          n: nearMission.target,
+          item: nearMission.targetEntity ? s.snackNames[nearMission.targetEntity] : '',
+        });
+        const text = formatTemplate(s.nearMissionPill, {
+          label,
+          cur: nearMission.progress,
+          target: nearMission.target,
+        });
+        drawAutoFitOutlinedText(
+          ctx,
+          text,
+          bx + 36,
+          stripY + stripH * 0.5 + 0.5,
+          bw - 118,
+          11,
+          8.5,
+          800,
+          '#5C2C14',
+          '#FFFDF2',
+          0,
+          'left',
+        );
+        const barW = 64;
+        const barX = bx + bw - barW - 12;
+        const barY = stripY + 11;
+        drawRoundedRect(ctx, barX, barY, barW, 10, 5, '#DCC8A4', '#8C582B', 1.1);
+        const frac = Math.max(0.05, Math.min(1, nearMission.progress / Math.max(1, nearMission.target)));
+        drawRoundedRect(ctx, barX + 1.5, barY + 1.5, Math.max(8, (barW - 3) * frac), 7, 3.5, '#16A34A');
+      } else {
+        drawAtlasIcon(ctx, uiAtlas, 'calendar_stamp', bx + 20, stripY + stripH * 0.5, 20);
+        drawAutoFitOutlinedText(
+          ctx,
+          s.day2HookPill,
+          bx + bw * 0.5 + 10,
+          stripY + stripH * 0.5 + 0.5,
+          bw - 54,
+          11.5,
+          9,
+          900,
+          '#92400E',
+          '#FFFDF2',
+          0,
+        );
+      }
+    }
+
+    // Heroic primary CTA (Next Stage on Saga Win, Retry Stage on Saga Fail, Play Again otherwise)
+    const playY = koinY + 70 + (showHookStrip ? 40 : 0);
     const hasNextStage = Boolean(
       !isDaily &&
+        !engine.isJbrTastingRun &&
         sagaRes &&
         sagaRes.won &&
-        sagaRes.stageId < SAGA_REGIONS.bandung.stages.length,
+        sagaRes.stageId < SAGA_REGIONS[engine.save.saga.activeRegion].stages.length,
     );
     const primaryId = isDaily
       ? 'restart_game'
@@ -4827,7 +5002,7 @@ export class GameRenderer {
         ctx.stroke();
       }
 
-      const equippedDef = getBladeDef(engine.save.equippedBlade);
+      const equippedDef = getBladeDef(engine.getActiveBladeId());
       if (vfx.shopTrail.length >= 2) {
         this.drawStyledRibbon(ctx, vfx.shopTrail, equippedDef, t);
       } else {
@@ -4882,7 +5057,8 @@ export class GameRenderer {
         const cy = gridTop + row * (cardH + gap);
 
         const unlocked = engine.save.unlockedBlades.includes(blade.id);
-        const equipped = engine.save.equippedBlade === blade.id;
+        const onTrial = !unlocked && isBladeTrialActive(engine.save.checkIn, blade.id);
+        const equipped = engine.getActiveBladeId() === blade.id;
 
         drawRoundedRect(
           ctx,
@@ -4891,9 +5067,9 @@ export class GameRenderer {
           cardW,
           cardH,
           18,
-          equipped ? '#FFF1BA' : '#F3DFB8',
-          equipped ? '#18A85C' : '#8C582B',
-          equipped ? 4 : 2.5,
+          equipped ? '#FFF1BA' : onTrial ? '#FEF3C7' : '#F3DFB8',
+          equipped ? '#18A85C' : onTrial ? '#D97706' : '#8C582B',
+          equipped ? 4 : onTrial ? 3.2 : 2.5,
         );
 
         // Blade crescent trail preview frame (clipped so star glints stay inside border)
@@ -4914,21 +5090,27 @@ export class GameRenderer {
         this.drawStyledRibbon(ctx, previewPts, blade, t);
         ctx.restore();
 
+        if (onTrial) {
+          drawRoundedRect(ctx, cx + cardW - 96, cy + 14, 82, 18, 9, '#D97706', '#FFF8C7', 1.4);
+          drawOutlinedText(ctx, s.shopTrialBadge, cx + cardW - 55, cy + 23.5, fontSpec(900, 8.5), '#FFFBEB', '#451A03', 1.2);
+        }
+
         drawOutlinedText(ctx, s.bladeNames[blade.id], cx + cardW * 0.5, cy + 84, `900 15px ${getFontFamily()}`, '#3A1804', '#FFF', 0);
         drawOutlinedText(ctx, s.bladeTaglines[blade.id], cx + cardW * 0.5, cy + 102, `700 10px ${getFontFamily()}`, '#754721', '#FFF', 0);
 
         const actRect = { x: cx + 14, y: cy + cardH - 46, w: cardW - 28, h: 38 };
+        const canEquip = unlocked || onTrial;
         const btnLabel = equipped
           ? `✓ ${s.shopEquipped}`
-          : unlocked
+          : canEquip
             ? s.shopEquip
             : `${blade.price} ${s.coinUnit}`;
         drawButton(ctx, actRect, btnLabel, {
-          theme: equipped ? 'emerald' : unlocked ? 'gold' : engine.save.coins >= blade.price ? 'wood' : 'slate',
+          theme: equipped ? 'emerald' : canEquip ? 'gold' : engine.save.coins >= blade.price ? 'wood' : 'slate',
           fontSize: 12,
           radius: 13,
           pressed: pressedId === `blade_${blade.id}`,
-          disabled: !unlocked && engine.save.coins < blade.price,
+          disabled: !canEquip && engine.save.coins < blade.price,
         });
         registry.add(`blade_${blade.id}`, actRect);
       }
@@ -5056,23 +5238,34 @@ export class GameRenderer {
     registry: ReturnType<typeof createHitRegistry>,
     pressedId: string | null,
     modalScale: number,
-    activeTab: 'missions' | 'challenge',
+    activeTab: 'checkin' | 'missions' | 'challenge',
     bleed: LogicalViewportBounds,
+    adBusy = false,
+    t = 0,
   ): void {
     this.drawModalBackdrop(ctx, bleed, 'rgba(20, 10, 4, 0.74)');
     const px = 34;
     const py = 104;
     const pw = 472;
     const ph = 752;
-    const closeActionId = activeTab === 'missions' ? 'close_daily_missions' : 'close_daily_challenge';
+    const closeActionId =
+      activeTab === 'checkin'
+        ? 'close_daily_checkin'
+        : activeTab === 'missions'
+          ? 'close_daily_missions'
+          : 'close_daily_challenge';
     const uiAtlas = assets.icons.uiAtlas;
     const dm = engine.save.dailyMissions;
     const dc = engine.save.dailyChallenge;
+    const ci = engine.save.checkIn;
+    const checkInReady = canClaimDailyCheckIn(ci);
+    const checkInBadge = checkInReady ? 1 : 0;
     const missionsBadge = countClaimableDailyRewards(dm);
     const challengeBadge =
       (!dc.todayCleared ? 1 : 0) +
       (canClaimStreakChest(dc, 3) ? 1 : 0) +
-      (canClaimStreakChest(dc, 7) ? 1 : 0);
+      (canClaimStreakChest(dc, 7) ? 1 : 0) +
+      (dc.pendingStreakRescue > 0 ? 1 : 0);
 
     ctx.save();
     ctx.translate(px + pw * 0.5, py + ph * 0.5);
@@ -5093,81 +5286,271 @@ export class GameRenderer {
 
     drawAutoFitOutlinedText(
       ctx,
-      s.dailyHubTitle,
+      activeTab === 'checkin' ? s.checkInTitle : s.dailyHubTitle,
       px + pw * 0.5,
       py + 54,
       pw - 132,
-      28,
-      20,
+      26,
+      19,
       900,
       '#3A1804',
       '#FFFDF2',
       0,
     );
 
-    // 2-Tab Bar (MISI HARIAN | TANTANGAN) with per-tab notification red dot
+    // 3-Tab Bar (ABSEN | MISI | TANTANGAN) with rim red dots
     const cardX = px + 22;
-    const cardW = pw - 44;
-    const tabGap = 10;
-    const tabW = (cardW - tabGap) * 0.5;
+    const cardW = pw - 44; // 428
+    const tabGap = 6;
+    const tabW = 138;
     const tabY = py + 82;
     const tabH = 42;
 
-    const missionsTabRect = { x: cardX, y: tabY, w: tabW, h: tabH };
-    drawButton(ctx, missionsTabRect, s.dailyTabMissions, {
-      theme: activeTab === 'missions' ? 'gold' : 'cream',
-      fontSize: 13.5,
-      radius: 12,
-      pressed: pressedId === 'daily_hub_tab_missions',
-    });
-    registry.add('daily_hub_tab_missions', missionsTabRect);
-    if (missionsBadge > 0) {
-      ctx.save();
-      ctx.fillStyle = '#E11D48';
-      ctx.beginPath();
-      ctx.arc(missionsTabRect.x + missionsTabRect.w - 10, missionsTabRect.y + 8, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#FFF9DC';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    const challengeTabRect = { x: cardX + tabW + tabGap, y: tabY, w: tabW, h: tabH };
-    drawButton(ctx, challengeTabRect, s.dailyTabChallenge, {
-      theme: activeTab === 'challenge' ? 'gold' : 'cream',
-      fontSize: 13.5,
-      radius: 12,
-      pressed: pressedId === 'daily_hub_tab_challenge',
-    });
-    registry.add('daily_hub_tab_challenge', challengeTabRect);
-    if (challengeBadge > 0) {
-      ctx.save();
-      ctx.fillStyle = '#E11D48';
-      ctx.beginPath();
-      ctx.arc(challengeTabRect.x + challengeTabRect.w - 10, challengeTabRect.y + 8, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#FFF9DC';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      ctx.restore();
+    const tabs: Array<{
+      key: 'checkin' | 'missions' | 'challenge';
+      id: string;
+      label: string;
+      badge: number;
+    }> = [
+      { key: 'checkin', id: 'daily_hub_tab_checkin', label: s.dailyTabCheckIn, badge: checkInBadge },
+      { key: 'missions', id: 'daily_hub_tab_missions', label: s.dailyTabMissions, badge: missionsBadge },
+      { key: 'challenge', id: 'daily_hub_tab_challenge', label: s.dailyTabChallenge, badge: challengeBadge },
+    ];
+    for (let i = 0; i < tabs.length; i += 1) {
+      const tb = tabs[i];
+      const tx = cardX + i * (tabW + tabGap);
+      const rect = { x: tx, y: tabY, w: tabW, h: tabH };
+      drawButton(ctx, rect, tb.label, {
+        theme: activeTab === tb.key ? 'gold' : 'cream',
+        fontSize: 12.5,
+        radius: 12,
+        pressed: pressedId === tb.id,
+      });
+      registry.add(tb.id, rect);
+      if (tb.badge > 0) {
+        ctx.save();
+        ctx.fillStyle = '#E11D48';
+        ctx.beginPath();
+        ctx.arc(rect.x + rect.w - 4, rect.y + 4, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFF9DC';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Subtle date subtitle under tab strip
     drawOutlinedText(
       ctx,
-      activeTab === 'missions'
-        ? `${s.dailySubtitle} • ${dm.dateKey}`
-        : `${s.dailyChallengeSub} • ${dc.todayDateKey}`,
+      activeTab === 'checkin'
+        ? s.checkInSub
+        : activeTab === 'missions'
+          ? `${s.dailySubtitle} • ${dm.dateKey}`
+          : `${s.dailyChallengeSub} • ${dc.todayDateKey}`,
       px + pw * 0.5,
       py + 140,
-      fontSpec(700, 11.5),
+      fontSpec(700, 11),
       '#754721',
       '#FFFDF2',
       0,
     );
 
-    if (activeTab === 'missions') {
+    if (activeTab === 'checkin') {
+      // Tab 1: 7-Day Cumulative Absen Warung (Days 1-6 3x2 + Day 7 Hero Strip + Kupon Cuti Bar)
+      const nextDay = getNextCheckInDay(ci);
+      const cellW = 136;
+      const cellH = 108;
+      const gap = 10;
+      const gridTop = py + 156;
+
+      for (let i = 0; i < 6; i += 1) {
+        const reward = CHECKIN_REWARDS[i];
+        const col = i % 3;
+        const row = Math.floor(i / 3);
+        const cx = cardX + col * (cellW + gap);
+        const cy = gridTop + row * (cellH + gap);
+        const isClaimed = reward.day <= ci.daysClaimed && !(ci.daysClaimed === 7 && checkInReady);
+        const isToday = checkInReady && reward.day === nextDay;
+        const pulse = isToday ? 1 + Math.sin(t * 6) * 0.025 : 1;
+
+        ctx.save();
+        if (isToday) {
+          ctx.translate(cx + cellW * 0.5, cy + cellH * 0.5);
+          ctx.scale(pulse, pulse);
+          ctx.translate(-(cx + cellW * 0.5), -(cy + cellH * 0.5));
+        }
+
+        drawRoundedRect(
+          ctx,
+          cx,
+          cy,
+          cellW,
+          cellH,
+          14,
+          isClaimed ? '#E4F5E8' : isToday ? '#FEF3C7' : '#FFF7E4',
+          isClaimed ? '#16A34A' : isToday ? '#D97706' : '#9C6B39',
+          isToday ? 3.2 : 2.2,
+        );
+        drawOutlinedText(
+          ctx,
+          formatTemplate(s.checkInDayLabel, { d: reward.day }),
+          cx + cellW * 0.5,
+          cy + 18,
+          fontSpec(900, 11.5),
+          isClaimed ? '#15803D' : isToday ? '#B45309' : '#754721',
+          '#FFFDF2',
+          0,
+        );
+
+        if (reward.kind === 'shield') {
+          if (!drawAtlasIcon(ctx, uiAtlas, 'ticket_cuti', cx + cellW * 0.5, cy + 52, 40)) {
+            this.drawCoinIcon(ctx, cx + cellW * 0.5, cy + 52, 16, assets);
+          }
+          drawAutoFitOutlinedText(ctx, s.checkInRewardShield, cx + cellW * 0.5, cy + 88, cellW - 14, 12, 9.5, 900, '#3A1804', '#FFFDF2', 0);
+        } else if (reward.kind === 'trial_blade') {
+          if (!drawAtlasIcon(ctx, uiAtlas, 'calendar_stamp', cx + cellW * 0.5, cy + 52, 38)) {
+            this.drawCoinIcon(ctx, cx + cellW * 0.5, cy + 52, 16, assets);
+          }
+          drawAutoFitOutlinedText(ctx, s.checkInRewardTrial, cx + cellW * 0.5, cy + 88, cellW - 14, 12, 9.5, 900, '#9A3412', '#FFFDF2', 0);
+        } else {
+          this.drawCoinIcon(ctx, cx + cellW * 0.5, cy + 52, 17, assets);
+          drawOutlinedText(ctx, `+${reward.coins}`, cx + cellW * 0.5, cy + 88, fontSpec(900, 14), '#78350F', '#FFFDF2', 0);
+        }
+
+        if (isClaimed) {
+          drawRoundedRect(ctx, cx + cellW - 30, cy + 6, 24, 24, 12, '#16A34A', '#FFFDF2', 1.6);
+          drawOutlinedText(ctx, '✓', cx + cellW - 18, cy + 18.5, fontSpec(900, 13), '#FFFFFF', '#0B2F1B', 1);
+        } else if (isToday) {
+          registry.add('claim_daily_checkin', { x: cx, y: cy, w: cellW, h: cellH });
+        }
+        ctx.restore();
+      }
+
+      // Day 7 Hero Strip
+      const d7Y = py + 392;
+      const d7H = 94;
+      const d7Claimed = ci.daysClaimed === 7 && !checkInReady;
+      const d7Today = checkInReady && nextDay === 7;
+      drawRoundedRect(
+        ctx,
+        cardX,
+        d7Y,
+        cardW,
+        d7H,
+        16,
+        d7Claimed ? '#E4F5E8' : d7Today ? '#FDE68A' : '#FCE9B6',
+        d7Claimed ? '#16A34A' : '#D97706',
+        d7Today ? 3.5 : 2.6,
+      );
+      if (!drawAtlasIcon(ctx, uiAtlas, 'calendar_stamp', cardX + 44, d7Y + d7H * 0.5, 52)) {
+        this.drawCoinIcon(ctx, cardX + 44, d7Y + d7H * 0.5, 22, assets);
+      }
+      drawOutlinedText(
+        ctx,
+        formatTemplate(s.checkInDayLabel, { d: 7 }),
+        cardX + 86,
+        d7Y + 30,
+        fontSpec(900, 14),
+        '#92400E',
+        '#FFFDF2',
+        0,
+        'left',
+      );
+      drawAutoFitOutlinedText(
+        ctx,
+        ci.cycle === 0 ? s.checkInRewardDay7 : '+500 Koin',
+        cardX + 86,
+        d7Y + 58,
+        cardW - 216,
+        19,
+        13,
+        900,
+        '#3A1804',
+        '#FFFDF2',
+        0,
+        'left',
+      );
+      drawAtlasIcon(ctx, uiAtlas, 'crown', cardX + cardW - 54, d7Y + d7H * 0.5, 44);
+      if (d7Claimed) {
+        drawRoundedRect(ctx, cardX + cardW - 38, d7Y + 8, 28, 28, 14, '#16A34A', '#FFFDF2', 1.8);
+        drawOutlinedText(ctx, '✓', cardX + cardW - 24, d7Y + 22.5, fontSpec(900, 14), '#FFFFFF', '#0B2F1B', 1);
+      } else if (d7Today) {
+        registry.add('claim_daily_checkin', { x: cardX, y: d7Y, w: cardW, h: d7H });
+      }
+
+      // Kupon Cuti Streak Shield Bar
+      const shieldY = py + 502;
+      const shieldH = 74;
+      drawRoundedRect(ctx, cardX, shieldY, cardW, shieldH, 16, '#FFF7E4', '#9C6B39', 2.4);
+      if (!drawAtlasIcon(ctx, uiAtlas, 'ticket_cuti', cardX + 38, shieldY + shieldH * 0.5, 42)) {
+        this.drawCoinIcon(ctx, cardX + 38, shieldY + shieldH * 0.5, 16, assets);
+      }
+      drawAutoFitOutlinedText(
+        ctx,
+        `${s.kuponCutiLabel}  ${dc.streakShields}/${MAX_STREAK_SHIELDS}`,
+        cardX + 70,
+        shieldY + 27,
+        cardW - 196,
+        16,
+        12,
+        900,
+        '#3A1804',
+        '#FFFDF2',
+        0,
+        'left',
+      );
+      drawAutoFitOutlinedText(
+        ctx,
+        s.localeCode === 'ID'
+          ? `${STREAK_SHIELD_PRICE} ${s.coinUnit} · Jaga streak 1 hari bolong`
+          : `${STREAK_SHIELD_PRICE} ${s.coinUnit} · Auto-saves 1 missed day`,
+        cardX + 70,
+        shieldY + 50,
+        cardW - 196,
+        11,
+        9,
+        700,
+        '#754721',
+        '#FFFDF2',
+        0,
+        'left',
+      );
+      const shieldMaxed = dc.streakShields >= MAX_STREAK_SHIELDS;
+      const shieldBtn = { x: cardX + cardW - 118, y: shieldY + 15, w: 106, h: 44 };
+      drawButton(
+        ctx,
+        shieldBtn,
+        shieldMaxed ? s.kuponCutiMaxTag : s.kuponCutiBuyBtn,
+        {
+          theme: shieldMaxed ? 'slate' : engine.save.coins >= STREAK_SHIELD_PRICE ? 'gold' : 'slate',
+          fontSize: 11.5,
+          radius: 12,
+          pressed: pressedId === 'buy_streak_shield',
+          disabled: shieldMaxed || engine.save.coins < STREAK_SHIELD_PRICE,
+        },
+      );
+      if (!shieldMaxed) {
+        registry.add('buy_streak_shield', shieldBtn);
+      }
+
+      // Primary Check-In Stamp CTA
+      const claimRect = { x: cardX, y: py + 594, w: cardW, h: 60 };
+      drawButton(
+        ctx,
+        claimRect,
+        checkInReady ? s.checkInClaimBtn : `✓ ${s.checkInClaimedTag}`,
+        {
+          theme: checkInReady ? 'emerald' : 'slate',
+          fontSize: 20,
+          pressed: pressedId === 'claim_daily_checkin',
+          disabled: !checkInReady,
+        },
+      );
+      if (checkInReady) {
+        registry.add('claim_daily_checkin', claimRect);
+      }
+    } else if (activeTab === 'missions') {
       // 3 Daily Mission Cards
       const cardH = 114;
       const cardGap = 14;
@@ -5332,13 +5715,14 @@ export class GameRenderer {
       }
     } else {
       // Challenge Tab inside unified HARIAN clipboard
-      const stage = getDailyChallengeStage(dc.todayDateKey);
+      const hasRescue = dc.pendingStreakRescue > 0;
+      const stage = getDailyChallengeStage(dc.todayDateKey, isRegionUnlocked(engine.save, 'jabar'));
       const chapter = getSagaChapter(stage.chapterIndex, stage.regionId);
       const chLabel = s.localeCode === 'ID' ? chapter.nameId : chapter.nameEn;
 
-      // Landmark postcard preview frame
-      const imgY = py + 156;
-      const imgH = 128;
+      // Landmark postcard preview frame (tightened slightly if Streak Rescue bar is shown!)
+      const imgY = py + 154;
+      const imgH = hasRescue ? 92 : 128;
       drawRoundedRect(ctx, cardX, imgY, cardW, imgH, 16, '#3E220D', '#8C582B', 3);
       const landmarkImg = assets.landmarks[stage.boardId];
       if (isImageReady(landmarkImg)) {
@@ -5356,7 +5740,7 @@ export class GameRenderer {
           dh,
         );
         ctx.fillStyle = 'rgba(26, 12, 4, 0.34)';
-        ctx.fillRect(cardX, imgY + imgH - 42, cardW, 42);
+        ctx.fillRect(cardX, imgY + imgH - 38, cardW, 38);
         ctx.restore();
       } else {
         ctx.save();
@@ -5373,8 +5757,8 @@ export class GameRenderer {
         ctx,
         chLabel.toUpperCase(),
         cardX + 16,
-        imgY + imgH - 20,
-        fontSpec(900, 17),
+        imgY + imgH - 18,
+        fontSpec(900, 16),
         '#FFF5C0',
         '#2B1002',
         3.5,
@@ -5395,14 +5779,14 @@ export class GameRenderer {
       }
 
       // Order summary card
-      const orderY = py + 296;
-      const orderH = 98;
+      const orderY = imgY + imgH + 10;
+      const orderH = hasRescue ? 88 : 98;
       drawRoundedRect(ctx, cardX, orderY, cardW, orderH, 16, '#FFF7E4', '#9C6B39', 2.5);
       drawOutlinedText(
         ctx,
         s.dailyChallengeGoalHeader,
         cardX + 16,
-        orderY + 22,
+        orderY + 20,
         fontSpec(900, 12),
         '#92400E',
         '#FFFDF2',
@@ -5413,8 +5797,8 @@ export class GameRenderer {
         ctx,
         `${s.sagaArchetypeNames[stage.archetype]} · ${stage.timeLimitSec}s`,
         cardX + cardW - 16,
-        orderY + 22,
-        fontSpec(800, 12),
+        orderY + 20,
+        fontSpec(800, 11.5),
         '#78350F',
         '#FFFDF2',
         0,
@@ -5440,7 +5824,7 @@ export class GameRenderer {
         ctx,
         goalText,
         cardX + cardW * 0.5,
-        orderY + 55,
+        orderY + (hasRescue ? 48 : 55),
         cardW - 32,
         17,
         12,
@@ -5455,7 +5839,7 @@ export class GameRenderer {
           ? `${s.bestLabel}: ${dc.todayBestScore}  ·  ★ ${dc.todayStars}/3`
           : `+${stage.firstClearCoins} ${s.coinUnit}`,
         cardX + cardW * 0.5,
-        orderY + 80,
+        orderY + (hasRescue ? 72 : 80),
         fontSpec(800, 12),
         '#15803D',
         '#FFFDF2',
@@ -5463,35 +5847,27 @@ export class GameRenderer {
       );
 
       // Streak banner
-      const streakY = py + 406;
-      const streakH = 54;
+      const streakY = orderY + orderH + 10;
+      const streakH = hasRescue ? 48 : 54;
       drawRoundedRect(ctx, cardX, streakY, cardW, streakH, 16, '#FEF3C7', '#D97706', 2.5);
-      if (!drawAtlasIcon(ctx, uiAtlas, 'flame', cardX + 34, streakY + streakH * 0.5, 32)) {
+      if (!drawAtlasIcon(ctx, uiAtlas, 'flame', cardX + 34, streakY + streakH * 0.5, 30)) {
         ctx.save();
         ctx.translate(cardX + 34, streakY + streakH * 0.5);
         ctx.fillStyle = dc.streak > 0 ? '#EA580C' : '#A8A29E';
         ctx.beginPath();
-        ctx.moveTo(0, -15);
-        ctx.quadraticCurveTo(13, -2, 8, 12);
-        ctx.quadraticCurveTo(0, 18, -8, 12);
-        ctx.quadraticCurveTo(-13, -2, 0, -15);
-        ctx.fill();
-        ctx.fillStyle = dc.streak > 0 ? '#FDE047' : '#D6D3D1';
-        ctx.beginPath();
-        ctx.moveTo(0, -6);
-        ctx.quadraticCurveTo(6, 2, 3, 10);
-        ctx.quadraticCurveTo(0, 13, -3, 10);
-        ctx.quadraticCurveTo(-6, 2, 0, -6);
+        ctx.moveTo(0, -14);
+        ctx.quadraticCurveTo(12, -2, 8, 11);
+        ctx.quadraticCurveTo(0, 16, -8, 11);
+        ctx.quadraticCurveTo(-12, -2, 0, -14);
         ctx.fill();
         ctx.restore();
       }
-
       drawOutlinedText(
         ctx,
         formatTemplate(s.dailyChallengeStreakLabel, { n: dc.streak }),
         cardX + 60,
         streakY + streakH * 0.5 + 1,
-        fontSpec(900, 18),
+        fontSpec(900, 17),
         '#9A3412',
         '#FFFDF2',
         0,
@@ -5502,18 +5878,50 @@ export class GameRenderer {
         formatTemplate(s.dailyChallengeBestStreak, { n: dc.bestStreak }),
         cardX + cardW - 16,
         streakY + streakH * 0.5 + 1,
-        fontSpec(800, 12),
+        fontSpec(800, 11.5),
         '#78350F',
         '#FFFDF2',
         0,
         'right',
       );
 
+      // Optional 44px Streak Rescue Ad Bar when player missed 1 day with 0 shields
+      let chestY = streakY + streakH + 12;
+      if (hasRescue) {
+        const rescueY = streakY + streakH + 8;
+        const rescueH = 44;
+        drawRoundedRect(ctx, cardX, rescueY, cardW, rescueH, 14, '#FFEDD5', '#EA580C', 2.2);
+        drawAtlasIcon(ctx, uiAtlas, 'ticket_cuti', cardX + 26, rescueY + rescueH * 0.5, 28);
+        drawAutoFitOutlinedText(
+          ctx,
+          formatTemplate(s.streakRescueBanner, { n: dc.pendingStreakRescue }),
+          cardX + 46,
+          rescueY + rescueH * 0.5 + 0.5,
+          cardW - 190,
+          12.5,
+          9.5,
+          900,
+          '#9A3412',
+          '#FFFDF2',
+          0,
+          'left',
+        );
+        const rescueBtn = { x: cardX + cardW - 134, y: rescueY + 6, w: 124, h: 32 };
+        drawButton(ctx, rescueBtn, adBusy ? '...' : s.streakRescueBtn, {
+          theme: 'gold',
+          fontSize: 10.5,
+          radius: 10,
+          pressed: pressedId === 'streak_rescue_ad',
+          disabled: adBusy,
+        });
+        registry.add('streak_rescue_ad', rescueBtn);
+        chestY = rescueY + rescueH + 10;
+      }
+
       // 3-Day & 7-Day Streak Chests
-      const chestY = py + 472;
       const chestGap = 12;
       const chestW = (cardW - chestGap) * 0.5;
-      const chestH = 106;
+      const chestH = hasRescue ? 100 : 106;
       const chests: Array<{
         milestone: 3 | 7;
         id: string;
@@ -5577,7 +5985,7 @@ export class GameRenderer {
           'left',
         );
         if (ready) {
-          const btnRect = { x: ch.x + 14, y: chestY + 66, w: chestW - 28, h: 32 };
+          const btnRect = { x: ch.x + 14, y: chestY + chestH - 38, w: chestW - 28, h: 30 };
           drawButton(ctx, btnRect, s.dailyClaim, {
             theme: 'emerald',
             fontSize: 12,
@@ -5586,13 +5994,13 @@ export class GameRenderer {
           });
           registry.add(ch.id, btnRect);
         } else {
-          drawRoundedRect(ctx, ch.x + 20, chestY + 71, chestW - 40, 20, 10, '#DCC8A4', '#8C582B', 1.6);
+          drawRoundedRect(ctx, ch.x + 20, chestY + chestH - 32, chestW - 40, 20, 10, '#DCC8A4', '#8C582B', 1.6);
           const frac = Math.min(1, shownProg / ch.milestone);
           if (frac > 0.02) {
             drawRoundedRect(
               ctx,
               ch.x + 22,
-              chestY + 73,
+              chestY + chestH - 30,
               Math.max(10, (chestW - 44) * frac),
               16,
               8,
@@ -5603,7 +6011,7 @@ export class GameRenderer {
           ctx.fillStyle = '#2B1203';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(`${shownProg}/${ch.milestone}`, ch.x + chestW * 0.5, chestY + 81.5);
+          ctx.fillText(`${shownProg}/${ch.milestone}`, ch.x + chestW * 0.5, chestY + chestH - 21.5);
         }
       }
 
@@ -5754,10 +6162,17 @@ export class GameRenderer {
     const ph = 768;
 
     const isAndroid = metrics.platformName === 'android';
-    const progress = engine.getSagaProgress();
-    const totalStars = getTotalSagaStars(progress);
+    const combinedStars =
+      getTotalSagaStars(engine.save.saga.regions.bandung) +
+      getTotalSagaStars(engine.save.saga.regions.jabar);
     const unlockedSet = new Set(engine.save.unlockedAchievements);
     const uiAtlas = assets.icons.uiAtlas;
+    const activeTab = engine.ligaActiveTab;
+    const popoverOpen = activeTab === 'recipes' && engine.selectedRecipeId !== null;
+    const claimableRecipes = countClaimableRecipeRewards(engine.save);
+
+    const cardX = px + 22;
+    const cardW = pw - 44; // 424
 
     ctx.save();
     ctx.translate(px + pw * 0.5, py + ph * 0.5);
@@ -5766,23 +6181,25 @@ export class GameRenderer {
 
     drawThemedPanel(ctx, px, py, pw, ph, 'trophy_cabinet', '#E8B84B', uiAtlas);
 
-    const closeRect = { x: px + pw - 56, y: py + 44, w: 38, h: 36 };
+    const closeRect = { x: px + pw - 56, y: py + 40, w: 38, h: 36 };
     drawButton(ctx, closeRect, '✕', {
       theme: 'crimson',
       fontSize: 16,
       radius: 10,
       pressed: pressedId === 'close_liga_juragan',
     });
-    registry.add('close_liga_juragan', closeRect);
+    if (!popoverOpen) {
+      registry.add('close_liga_juragan', closeRect);
+    }
 
     drawAutoFitOutlinedText(
       ctx,
       s.ligaTitle,
       px + pw * 0.5,
-      py + 64,
+      py + 58,
       pw - 136,
-      28,
-      20,
+      26,
+      19,
       900,
       '#FFD84D',
       '#1A0802',
@@ -5792,181 +6209,403 @@ export class GameRenderer {
       ctx,
       s.ligaSub,
       px + pw * 0.5,
-      py + 96,
-      fontSpec(700, 13),
+      py + 84,
+      fontSpec(700, 12),
       '#F5D59B',
       '#1A0802',
       0,
     );
 
-    const cardX = px + 22;
-    const cardW = pw - 44;
+    // 2-Tab Bar (TROFI | RESEP)
+    const tabY = py + 104;
+    const tabH = 38;
+    const tabGap = 10;
+    const tabW = 207;
 
-    // Personal Records header + 4 high-contrast cream stat tiles
-    drawOutlinedText(
+    const trophiesTabRect = { x: cardX, y: tabY, w: tabW, h: tabH };
+    drawButton(ctx, trophiesTabRect, s.ligaTabTrophies, {
+      theme: activeTab === 'trophies' ? 'gold' : 'cream',
+      fontSize: 13,
+      radius: 12,
+      leftInset: 24,
+      pressed: pressedId === 'liga_tab_trophies',
+    });
+    drawAtlasIcon(
       ctx,
-      s.ligaRecordsHeader,
-      cardX + 4,
-      py + 126,
-      fontSpec(900, 12),
-      '#FCD34D',
-      '#1A0802',
-      0,
-      'left',
+      uiAtlas,
+      'trophy',
+      trophiesTabRect.x + 28,
+      trophiesTabRect.y + (pressedId === 'liga_tab_trophies' ? 21 : 18),
+      22,
     );
-    const statGap = 8;
-    const statW = (cardW - statGap * 3) / 4;
-    const statY = py + 140;
-    const stats = [
-      { label: s.ligaStatClassic, val: String(engine.save.bestClassic), accent: '#92400E' },
-      { label: s.ligaStatArcade, val: String(engine.save.bestArcade), accent: '#047857' },
-      { label: s.ligaStatStars, val: String(totalStars), accent: '#B45309' },
-      { label: s.ligaStatStreak, val: `${engine.save.dailyChallenge.streak}d`, accent: '#C2410C' },
-    ];
-    for (let i = 0; i < stats.length; i += 1) {
-      const st = stats[i];
-      const sx = cardX + i * (statW + statGap);
-      drawRoundedRect(ctx, sx, statY, statW, 66, 12, '#FFF7E4', '#E8B84B', 2);
-      drawOutlinedText(
-        ctx,
-        st.val,
-        sx + statW * 0.5,
-        statY + 28,
-        fontSpec(900, 22),
-        st.accent,
-        '#FFFDF2',
-        0,
-      );
-      drawOutlinedText(
-        ctx,
-        st.label,
-        sx + statW * 0.5,
-        statY + 51,
-        fontSpec(800, 10),
-        '#754721',
-        '#FFFDF2',
-        0,
-      );
+    if (!popoverOpen) registry.add('liga_tab_trophies', trophiesTabRect);
+
+    const recipesTabRect = { x: cardX + tabW + tabGap, y: tabY, w: tabW, h: tabH };
+    drawButton(ctx, recipesTabRect, s.ligaTabRecipes, {
+      theme: activeTab === 'recipes' ? 'gold' : 'cream',
+      fontSize: 13,
+      radius: 12,
+      leftInset: 24,
+      pressed: pressedId === 'liga_tab_recipes',
+    });
+    drawAtlasIcon(
+      ctx,
+      uiAtlas,
+      'recipe_book',
+      recipesTabRect.x + 28,
+      recipesTabRect.y + (pressedId === 'liga_tab_recipes' ? 21 : 18),
+      22,
+    );
+    if (!popoverOpen) registry.add('liga_tab_recipes', recipesTabRect);
+    if (claimableRecipes > 0) {
+      ctx.save();
+      ctx.fillStyle = '#E11D48';
+      ctx.beginPath();
+      ctx.arc(recipesTabRect.x + recipesTabRect.w - 6, recipesTabRect.y + 5, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFF9DC';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
     }
 
-    // Optional Android-only Google Play Games row
-    let achHeaderY = statY + 90;
-    if (isAndroid) {
-      const gpgsY = statY + 78;
-      const gGap = 10;
-      const gW = (cardW - gGap) * 0.5;
-      const lbRect = { x: cardX, y: gpgsY, w: gW, h: 42 };
-      drawButton(ctx, lbRect, s.ligaGpgsLeaderboards, {
-        theme: 'emerald',
-        fontSize: 11,
-        radius: 12,
-        pressed: pressedId === 'gpgs_leaderboards',
-      });
-      registry.add('gpgs_leaderboards', lbRect);
-
-      const achRect = { x: cardX + gW + gGap, y: gpgsY, w: gW, h: 42 };
-      drawButton(ctx, achRect, s.ligaGpgsAchievements, {
-        theme: 'gold',
-        fontSize: 11,
-        radius: 12,
-        pressed: pressedId === 'gpgs_achievements',
-      });
-      registry.add('gpgs_achievements', achRect);
-      achHeaderY = gpgsY + 60;
-    }
-
-    // Trophies grid (2 columns x 3 rows)
-    drawOutlinedText(
-      ctx,
-      formatTemplate(s.ligaAchievementsHeader, { done: engine.save.unlockedAchievements.length }),
-      cardX + 4,
-      achHeaderY,
-      fontSpec(900, 12),
-      '#FCD34D',
-      '#1A0802',
-      0,
-      'left',
-    );
-    const icons: Record<(typeof ACHIEVEMENT_LIST)[number], 'cart' | 'sate' | 'shield' | 'crown' | 'flame' | 'mountain'> = {
-      master_cibadak: 'cart',
-      sultan_gedung_sate: 'sate',
-      anti_tutung: 'shield',
-      juragan_tur_bandung: 'crown',
-      raja_pedas: 'flame',
-      gunung_everest: 'mountain',
-    };
-    const gridTop = achHeaderY + 14;
-    const colGap = 10;
-    const rowGap = 10;
-    const cellW = (cardW - colGap) * 0.5;
-    const cellH = isAndroid ? 114 : 130;
-
-    for (let i = 0; i < ACHIEVEMENT_LIST.length; i += 1) {
-      const id = ACHIEVEMENT_LIST[i];
-      const unlocked = unlockedSet.has(id);
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      const cx = cardX + col * (cellW + colGap);
-      const cy = gridTop + row * (cellH + rowGap);
-
-      drawRoundedRect(
+    if (activeTab === 'trophies') {
+      // Personal Records header + 4 compact 52px stat tiles
+      drawOutlinedText(
         ctx,
-        cx,
-        cy,
-        cellW,
-        cellH,
-        14,
-        unlocked ? '#FEF3C7' : '#EDE2CC',
-        unlocked ? '#F59E0B' : '#A8967B',
-        2.4,
-      );
-      this.drawTrophyIcon(ctx, icons[id], cx + cellW * 0.5, cy + 28, unlocked, uiAtlas);
-      drawAutoFitOutlinedText(
-        ctx,
-        s.achievementTitles[id],
-        cx + cellW * 0.5,
-        cy + (isAndroid ? 56 : 62),
-        cellW - 14,
-        12,
-        9.5,
-        900,
-        unlocked ? '#3A1804' : '#6B5B4A',
-        '#FFFDF2',
+        s.ligaRecordsHeader,
+        cardX + 4,
+        py + 158,
+        fontSpec(900, 11.5),
+        '#FCD34D',
+        '#1A0802',
         0,
+        'left',
       );
-      drawAutoFitOutlinedText(
-        ctx,
-        s.achievementDescs[id],
-        cx + cellW * 0.5,
-        cy + (isAndroid ? 76 : 84),
-        cellW - 14,
-        10,
-        8.5,
-        700,
-        unlocked ? '#78350F' : '#80705E',
-        '#FFFDF2',
-        0,
-      );
-      if (unlocked) {
-        drawRoundedRect(ctx, cx + cellW * 0.5 - 40, cy + cellH - 26, 80, 18, 9, '#16A34A', '#0B2F1B', 1.4);
+      const statGap = 8;
+      const statW = (cardW - statGap * 3) / 4;
+      const statY = py + 170;
+      const stats = [
+        { label: s.ligaStatClassic, val: String(engine.save.bestClassic), accent: '#92400E' },
+        { label: s.ligaStatArcade, val: String(engine.save.bestArcade), accent: '#047857' },
+        { label: s.ligaStatStars, val: String(combinedStars), accent: '#B45309' },
+        { label: s.ligaStatStreak, val: `${engine.save.dailyChallenge.streak}d`, accent: '#C2410C' },
+      ];
+      for (let i = 0; i < stats.length; i += 1) {
+        const st = stats[i];
+        const sx = cardX + i * (statW + statGap);
+        drawRoundedRect(ctx, sx, statY, statW, 52, 12, '#FFF7E4', '#E8B84B', 2);
         drawOutlinedText(
           ctx,
-          '✓ +50',
-          cx + cellW * 0.5,
-          cy + cellH - 16.5,
-          fontSpec(900, 9),
-          '#FFFFFF',
-          '#0B2F1B',
-          1.2,
+          st.val,
+          sx + statW * 0.5,
+          statY + 21,
+          fontSpec(900, 19),
+          st.accent,
+          '#FFFDF2',
+          0,
         );
-      } else {
-        this.drawCoinIcon(ctx, cx + cellW * 0.5 - 20, cy + cellH - 17, 7, assets);
-        ctx.font = fontSpec(800, 10);
-        ctx.fillStyle = '#78350F';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('+50', cx + cellW * 0.5 - 9, cy + cellH - 16.5);
+        drawOutlinedText(
+          ctx,
+          st.label,
+          sx + statW * 0.5,
+          statY + 40,
+          fontSpec(800, 9.5),
+          '#754721',
+          '#FFFDF2',
+          0,
+        );
       }
+
+      let achHeaderY = py + 240;
+      let gridTop = py + 254;
+      let cellH = 132;
+      let rowGap = 10;
+      if (isAndroid) {
+        const gpgsY = py + 232;
+        const gGap = 10;
+        const gW = (cardW - gGap) * 0.5;
+        const lbRect = { x: cardX, y: gpgsY, w: gW, h: 38 };
+        drawButton(ctx, lbRect, s.ligaGpgsLeaderboards, {
+          theme: 'emerald',
+          fontSize: 10.5,
+          radius: 11,
+          pressed: pressedId === 'gpgs_leaderboards',
+        });
+        registry.add('gpgs_leaderboards', lbRect);
+
+        const achRect = { x: cardX + gW + gGap, y: gpgsY, w: gW, h: 38 };
+        drawButton(ctx, achRect, s.ligaGpgsAchievements, {
+          theme: 'gold',
+          fontSize: 10.5,
+          radius: 11,
+          pressed: pressedId === 'gpgs_achievements',
+        });
+        registry.add('gpgs_achievements', achRect);
+        achHeaderY = py + 286;
+        gridTop = py + 298;
+        cellH = 118;
+        rowGap = 8;
+      }
+
+      drawOutlinedText(
+        ctx,
+        formatTemplate(s.ligaAchievementsHeader, { done: engine.save.unlockedAchievements.length }),
+        cardX + 4,
+        achHeaderY,
+        fontSpec(900, 11.5),
+        '#FCD34D',
+        '#1A0802',
+        0,
+        'left',
+      );
+      const icons: Record<(typeof ACHIEVEMENT_LIST)[number], 'cart' | 'sate' | 'shield' | 'crown' | 'flame' | 'mountain'> = {
+        master_cibadak: 'cart',
+        sultan_gedung_sate: 'sate',
+        anti_tutung: 'shield',
+        juragan_tur_bandung: 'crown',
+        raja_pedas: 'flame',
+        gunung_everest: 'mountain',
+      };
+      const colGap = 10;
+      const cellW = (cardW - colGap) * 0.5;
+
+      for (let i = 0; i < ACHIEVEMENT_LIST.length; i += 1) {
+        const id = ACHIEVEMENT_LIST[i];
+        const unlocked = unlockedSet.has(id);
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const cx = cardX + col * (cellW + colGap);
+        const cy = gridTop + row * (cellH + rowGap);
+
+        drawRoundedRect(
+          ctx,
+          cx,
+          cy,
+          cellW,
+          cellH,
+          14,
+          unlocked ? '#FEF3C7' : '#EDE2CC',
+          unlocked ? '#F59E0B' : '#A8967B',
+          2.4,
+        );
+        this.drawTrophyIcon(ctx, icons[id], cx + cellW * 0.5, cy + 28, unlocked, uiAtlas);
+        drawAutoFitOutlinedText(
+          ctx,
+          s.achievementTitles[id],
+          cx + cellW * 0.5,
+          cy + (isAndroid ? 57 : 62),
+          cellW - 14,
+          12,
+          9.5,
+          900,
+          unlocked ? '#3A1804' : '#6B5B4A',
+          '#FFFDF2',
+          0,
+        );
+        drawAutoFitOutlinedText(
+          ctx,
+          s.achievementDescs[id],
+          cx + cellW * 0.5,
+          cy + (isAndroid ? 77 : 84),
+          cellW - 14,
+          10,
+          8.5,
+          700,
+          unlocked ? '#78350F' : '#80705E',
+          '#FFFDF2',
+          0,
+        );
+        if (unlocked) {
+          drawRoundedRect(ctx, cx + cellW * 0.5 - 40, cy + cellH - 25, 80, 18, 9, '#16A34A', '#0B2F1B', 1.4);
+          drawOutlinedText(
+            ctx,
+            '✓ +50',
+            cx + cellW * 0.5,
+            cy + cellH - 15.5,
+            fontSpec(900, 9),
+            '#FFFFFF',
+            '#0B2F1B',
+            1.2,
+          );
+        } else {
+          this.drawCoinIcon(ctx, cx + cellW * 0.5 - 20, cy + cellH - 16, 7, assets);
+          ctx.font = fontSpec(800, 10);
+          ctx.fillStyle = '#78350F';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('+50', cx + cellW * 0.5 - 9, cy + cellH - 15.5);
+        }
+      }
+    } else {
+      // Tab 2: Buku Resep Mang (3x3 paged culinary compendium)
+      const totalPages = getRecipeBookPageCount();
+      const pageIdx = Math.max(0, Math.min(totalPages - 1, engine.recipeBookPage));
+      const sliceStart = pageIdx * RECIPE_BOOK_PAGE_SIZE;
+      const entries = RECIPE_BOOK_ENTRIES.slice(sliceStart, sliceStart + RECIPE_BOOK_PAGE_SIZE);
+
+      const gridTop = py + 160;
+      const cellW = 134;
+      const cellH = 138;
+      const colGap = 11;
+      const rowGap = 10;
+      const tierBorders = ['#A8967B', '#B45309', '#64748B', '#D97706', '#B91C1C'];
+      const tierBg = ['#EFE5CF', '#FCF2DA', '#F1F5F9', '#FEF3C7', '#FEE2E2'];
+      const getRecipeName = (id: EntityId, isComedy: boolean, seen: boolean): string => {
+        if (!seen) return s.recipeUnknownName;
+        if (isComedy) return s.comedyTitles[id as keyof typeof s.comedyTitles] ?? id;
+        return s.snackNames[id as keyof typeof s.snackNames] ?? id;
+      };
+
+      for (let i = 0; i < entries.length; i += 1) {
+        const entry = entries[i];
+        const col = i % 3;
+        const row = Math.floor(i / 3);
+        const cx = cardX + col * (cellW + colGap);
+        const cy = gridTop + row * (cellH + rowGap);
+        const count = engine.save.snackCounts[entry.id] ?? 0;
+        const seen = count > 0;
+        const tier = getRecipeTier(count);
+        const claimCoins = getClaimableRecipeRewardCoins(engine.save, entry.id);
+
+        drawRoundedRect(
+          ctx,
+          cx,
+          cy,
+          cellW,
+          cellH,
+          14,
+          seen ? tierBg[tier] : '#E6DAC0',
+          claimCoins > 0 ? '#16A34A' : tierBorders[tier],
+          claimCoins > 0 ? 3.2 : tier >= 3 ? 2.8 : 2,
+        );
+
+        // Origin code stamp pill at top-left
+        drawRoundedRect(
+          ctx,
+          cx + 7,
+          cy + 7,
+          36,
+          16,
+          6,
+          entry.category === 'jabar'
+            ? '#C2512D'
+            : entry.category === 'special'
+              ? '#B45309'
+              : entry.category === 'comedy'
+                ? '#7E22CE'
+                : '#6E3B1B',
+        );
+        ctx.font = fontSpec(900, 8.5);
+        ctx.fillStyle = '#FFFDF5';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(entry.originCode, cx + 25, cy + 15.5);
+
+        // Claimable +KOIN pill at top-right
+        if (claimCoins > 0) {
+          drawRoundedRect(ctx, cx + cellW - 50, cy + 6, 44, 17, 8, '#16A34A', '#FFFDF2', 1.4);
+          ctx.font = fontSpec(900, 8.5);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(`+${claimCoins}`, cx + cellW - 28, cy + 15);
+        }
+
+        // Sprite or silhouette
+        const spr = assets.sprites[entry.id];
+        if (seen && isImageReady(spr)) {
+          ctx.drawImage(
+            spr as unknown as CanvasImageSource,
+            cx + cellW * 0.5 - 29,
+            cy + 23,
+            58,
+            58,
+          );
+        } else if (seen) {
+          ctx.save();
+          ctx.translate(cx + cellW * 0.5, cy + 52);
+          this.drawFallbackEntityVector(ctx, entry.id, 22, 0);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = '#B8A88D';
+          ctx.beginPath();
+          ctx.arc(cx + cellW * 0.5, cy + 52, 24, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.font = fontSpec(900, 24);
+          ctx.fillStyle = '#FCF2DA';
+          ctx.fillText('?', cx + cellW * 0.5, cy + 53.5);
+        }
+
+        const label = getRecipeName(entry.id, entry.category === 'comedy', seen);
+        drawAutoFitOutlinedText(
+          ctx,
+          label,
+          cx + cellW * 0.5,
+          cy + 93,
+          cellW - 12,
+          11,
+          8.5,
+          900,
+          seen ? '#3A1804' : '#786853',
+          '#FFFDF2',
+          0,
+        );
+        ctx.font = fontSpec(800, 9.5);
+        ctx.fillStyle = seen ? '#754721' : '#8A7A65';
+        ctx.textAlign = 'center';
+        ctx.fillText(formatTemplate(s.recipeSlicedCount, { n: count }), cx + cellW * 0.5, cy + 110);
+
+        // 4 Mastery dots along bottom
+        for (let d = 0; d < 4; d += 1) {
+          const dx = cx + cellW * 0.5 - 21 + d * 14;
+          const dy = cy + 125;
+          ctx.fillStyle = d < tier ? '#D97706' : '#C9BA9E';
+          ctx.beginPath();
+          ctx.arc(dx, dy, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = d < tier ? '#451A03' : '#96866E';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+
+        if (!popoverOpen) {
+          registry.add(`recipe_card_${entry.id}`, { x: cx, y: cy, w: cellW, h: cellH });
+        }
+      }
+
+      // Paginator row (‹ 1/3 ›)
+      const pagY = py + 614;
+      const pagH = 40;
+      const prevRect = { x: cardX + 66, y: pagY, w: 60, h: pagH };
+      drawButton(ctx, prevRect, '‹', {
+        theme: 'wood',
+        fontSize: 22,
+        radius: 12,
+        pressed: pressedId === 'recipe_prev',
+        disabled: pageIdx <= 0,
+      });
+      if (!popoverOpen && pageIdx > 0) registry.add('recipe_prev', prevRect);
+
+      drawRoundedRect(ctx, cardX + 144, pagY + 3, 136, pagH - 6, 12, '#FCF2DA', '#9C6B39', 2);
+      drawOutlinedText(
+        ctx,
+        formatTemplate(s.shopPageLabel, { cur: pageIdx + 1, max: totalPages }),
+        cardX + 212,
+        pagY + pagH * 0.5 + 1,
+        fontSpec(900, 12.5),
+        '#3A1804',
+        '#FFFDF2',
+        0,
+      );
+
+      const nextRect = { x: cardX + 298, y: pagY, w: 60, h: pagH };
+      drawButton(ctx, nextRect, '›', {
+        theme: 'wood',
+        fontSize: 22,
+        radius: 12,
+        pressed: pressedId === 'recipe_next',
+        disabled: pageIdx >= totalPages - 1,
+      });
+      if (!popoverOpen && pageIdx < totalPages - 1) registry.add('recipe_next', nextRect);
     }
 
     const backRect = { x: px + 44, y: py + ph - 74, w: pw - 88, h: 54 };
@@ -5975,7 +6614,138 @@ export class GameRenderer {
       fontSize: 18,
       pressed: pressedId === 'close_liga_juragan',
     });
-    registry.add('close_liga_juragan', backRect);
+    if (!popoverOpen) registry.add('close_liga_juragan', backRect);
+
+    // Detail Popover overlay when a Buku Resep card is tapped
+    if (popoverOpen && engine.selectedRecipeId) {
+      const selId = engine.selectedRecipeId;
+      const entry =
+        RECIPE_BOOK_ENTRIES.find((e) => e.id === selId) ?? RECIPE_BOOK_ENTRIES[0];
+      const count = engine.save.snackCounts[entry.id] ?? 0;
+      const tier = getRecipeTier(count);
+      const nextThr = getNextRecipeThreshold(count);
+      const claimCoins = getClaimableRecipeRewardCoins(engine.save, entry.id);
+
+      ctx.save();
+      roundedRectPath(ctx, px + 8, py + 8, pw - 16, ph - 16, 20);
+      ctx.fillStyle = 'rgba(20, 10, 4, 0.58)';
+      ctx.fill();
+      ctx.restore();
+
+      const popW = 388;
+      const popH = 388;
+      const popX = px + (pw - popW) * 0.5;
+      const popY = py + (ph - popH) * 0.5 - 8;
+      drawRoundedRect(ctx, popX, popY, popW, popH, 22, '#FCF2DA', '#7C4F28', 4);
+      drawRoundedRect(ctx, popX + 8, popY + 8, popW - 16, popH - 16, 16, undefined, 'rgba(156, 107, 57, 0.45)', 1.5);
+
+      const popClose = { x: popX + popW - 48, y: popY + 14, w: 34, h: 32 };
+      drawButton(ctx, popClose, '✕', {
+        theme: 'crimson',
+        fontSize: 14,
+        radius: 9,
+        pressed: pressedId === 'recipe_popover_close',
+      });
+      registry.add('recipe_popover_close', popClose);
+
+      // Origin stamp
+      drawRoundedRect(ctx, popX + 20, popY + 18, 48, 22, 8, '#C2512D');
+      ctx.font = fontSpec(900, 10.5);
+      ctx.fillStyle = '#FFFDF5';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(entry.originCode, popX + 44, popY + 29.5);
+
+      // 96x96 Sprite frame
+      drawRoundedRect(ctx, popX + popW * 0.5 - 58, popY + 34, 116, 116, 20, '#F3E3C2', '#9C6B39', 2.4);
+      const spr = assets.sprites[entry.id];
+      if (count > 0 && isImageReady(spr)) {
+        ctx.drawImage(spr as unknown as CanvasImageSource, popX + popW * 0.5 - 48, popY + 44, 96, 96);
+      } else if (count > 0) {
+        ctx.save();
+        ctx.translate(popX + popW * 0.5, popY + 92);
+        this.drawFallbackEntityVector(ctx, entry.id, 38, 0);
+        ctx.restore();
+      } else {
+        ctx.font = fontSpec(900, 44);
+        ctx.fillStyle = '#8C7A63';
+        ctx.fillText('?', popX + popW * 0.5, popY + 94);
+      }
+
+      const displayName =
+        count <= 0
+          ? s.recipeUnknownName
+          : entry.category === 'comedy'
+            ? (s.comedyTitles[entry.id as keyof typeof s.comedyTitles] ?? entry.id)
+            : (s.snackNames[entry.id as keyof typeof s.snackNames] ?? entry.id);
+      drawAutoFitOutlinedText(
+        ctx,
+        displayName,
+        popX + popW * 0.5,
+        popY + 172,
+        popW - 44,
+        22,
+        15,
+        900,
+        '#3A1804',
+        '#FFFDF2',
+        0,
+      );
+
+      drawRoundedRect(ctx, popX + popW * 0.5 - 76, popY + 190, 152, 22, 11, '#EFE0BF', '#B45309', 1.4);
+      ctx.font = fontSpec(900, 10.5);
+      ctx.fillStyle = '#92400E';
+      ctx.fillText(`${s.recipeTierNames[tier]} · ${formatTemplate(s.recipeSlicedCount, { n: count })}`, popX + popW * 0.5, popY + 201.5);
+
+      this.drawWrappedText(
+        ctx,
+        s.recipeLore[entry.id] ?? '',
+        popX + popW * 0.5,
+        popY + 236,
+        popW - 56,
+        18,
+        fontSpec(700, 12.5),
+        '#5C2C14',
+        '#FFFDF2',
+        0,
+      );
+
+      // Progress bar to next mastery tier
+      const barW = popW - 64;
+      const barX = popX + 32;
+      const barY = popY + 278;
+      const frac = tier >= 4 ? 1 : Math.max(0, Math.min(1, count / Math.max(1, nextThr)));
+      drawRoundedRect(ctx, barX, barY, barW, 24, 12, '#DCC8A4', '#7C4F28', 1.8);
+      if (frac > 0.02) {
+        drawRoundedRect(ctx, barX + 2, barY + 2, Math.max(12, (barW - 4) * frac), 20, 10, tier >= 4 ? '#16A34A' : '#F59E0B');
+      }
+      ctx.font = fontSpec(900, 11);
+      ctx.fillStyle = '#2B1203';
+      ctx.fillText(
+        tier >= 4 ? s.recipeMaxedTag : `${count}/${nextThr}`,
+        popX + popW * 0.5,
+        barY + 12.5,
+      );
+
+      const actionRect = { x: popX + 36, y: popY + 318, w: popW - 72, h: 48 };
+      if (claimCoins > 0) {
+        drawButton(ctx, actionRect, formatTemplate(s.recipeClaimBtn, { coins: claimCoins }), {
+          theme: 'emerald',
+          fontSize: 16,
+          radius: 13,
+          pressed: pressedId === `recipe_claim_${entry.id}`,
+        });
+        registry.add(`recipe_claim_${entry.id}`, actionRect);
+      } else {
+        drawButton(ctx, actionRect, s.shopBack, {
+          theme: 'wood',
+          fontSize: 15,
+          radius: 13,
+          pressed: pressedId === 'recipe_popover_close',
+        });
+        registry.add('recipe_popover_close', actionRect);
+      }
+    }
 
     ctx.restore();
   }

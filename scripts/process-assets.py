@@ -59,6 +59,13 @@ V140_SNACKS = [
 
 V140_HAZARDS = ["pare_pahit"]
 
+V180_JBR_SNACKS = [
+    "nanas_madu",
+    "udang_pesisir",
+    "kerupuk_seblak",
+    "kupat_tahu",
+]
+
 ALL_ENTITIES = [
     "batagor_tahu",
     "siomay_goreng",
@@ -71,6 +78,7 @@ ALL_ENTITIES = [
     "batagor_gosong",
     *V140_SNACKS,
     *V140_HAZARDS,
+    *V180_JBR_SNACKS,
     *COMEDY_ENTITIES,
 ]
 
@@ -81,7 +89,6 @@ WHITE_STICKER_ENTITIES = {
     "odading",
     "bala_bala",
     "cimol_meletus",
-    "batagor_kuah",
     "pare_pahit",
     "cicak",
     "kecoa",
@@ -99,6 +106,7 @@ SLICEABLE_ENTITIES = [
     "jeruk_limau",
     "batagor_emas",
     *V140_SNACKS,
+    *V180_JBR_SNACKS,
 ]
 
 SLICED_COMEDY_ENTITIES = [
@@ -121,6 +129,10 @@ BOARDS = [
     ("board_sudirman_cibadak", "board_sudirman_cibadak.jpg"),
     ("board_pasupati", "board_pasupati.jpg"),
     ("board_lembang", "board_lembang.jpg"),
+    ("board_subang", "board_subang.jpg"),
+    ("board_cirebon", "board_cirebon.jpg"),
+    ("board_garut", "board_garut.jpg"),
+    ("board_tasik", "board_tasik.jpg"),
 ]
 
 LANDMARKS = [
@@ -131,7 +143,22 @@ LANDMARKS = [
     ("landmark_sudirman_cibadak", "landmark_sudirman_cibadak.jpg"),
     ("landmark_pasupati", "landmark_pasupati.jpg"),
     ("landmark_lembang", "landmark_lembang.jpg"),
+    ("landmark_subang", "landmark_subang.jpg"),
+    ("landmark_cirebon", "landmark_cirebon.jpg"),
+    ("landmark_garut", "landmark_garut.jpg"),
+    ("landmark_tasik", "landmark_tasik.jpg"),
 ]
+
+V180_Q75_FILES = {
+    "board_subang.jpg",
+    "board_cirebon.jpg",
+    "board_garut.jpg",
+    "board_tasik.jpg",
+    "landmark_subang.jpg",
+    "landmark_cirebon.jpg",
+    "landmark_garut.jpg",
+    "landmark_tasik.jpg",
+}
 
 # Cut ribbon styling: (outer_outline_rgb, crust_rgb, inner_fill_rgb)
 SLICE_STYLES = {
@@ -148,7 +175,12 @@ SLICE_STYLES = {
     "odading": ((88, 44, 16), (206, 128, 44), (255, 238, 196)),
     "bala_bala": ((82, 46, 14), (198, 132, 42), (242, 204, 118)),
     "cimol_meletus": ((96, 56, 20), (226, 176, 86), (255, 248, 224)),
-    "batagor_kuah": ((54, 74, 108), (214, 152, 54), (248, 220, 148)),
+    "batagor_kuah": ((92, 52, 26), (242, 224, 178), (252, 246, 232)),
+    # v1.8.0 West Java (JBR) regional snacks
+    "nanas_madu": ((112, 74, 12), (242, 194, 48), (255, 238, 126)),
+    "udang_pesisir": ((116, 48, 20), (224, 142, 52), (252, 214, 188)),
+    "kerupuk_seblak": ((124, 42, 16), (232, 104, 38), (252, 236, 196)),
+    "kupat_tahu": ((68, 52, 20), (196, 126, 54), (244, 242, 218)),
     # Inanimate comedy prank items (stylized, family-friendly, zero gore!)
     "pesawat_kertas": ((42, 62, 108), (178, 206, 244), (252, 253, 255)),
     "garpu_somay": ((46, 56, 72), (170, 188, 210), (242, 248, 255)),
@@ -1297,15 +1329,27 @@ def main() -> None:
                 nh = int(sw / target_ratio)
                 top = (sh - nh) // 2
                 src = src.crop((0, top, sw, top + nh))
-        img = src.resize((540, 960), Image.Resampling.LANCZOS)
-        img.save(out_path, format="JPEG", quality=78, progressive=True, optimize=True)
-        print(f"  [{tag}] {out_path.name:28s} 540x960 size={out_path.stat().st_size/1024:5.1f} KB")
+        if out_path.name in V180_Q75_FILES:
+            if tag == "landmark":
+                img = src.resize((432, 768), Image.Resampling.LANCZOS)
+                jpg_q = 62
+                dims_str = "432x768"
+            else:
+                img = src.resize((540, 960), Image.Resampling.LANCZOS)
+                jpg_q = 55
+                dims_str = "540x960"
+        else:
+            img = src.resize((540, 960), Image.Resampling.LANCZOS)
+            jpg_q = 78
+            dims_str = "540x960"
+        img.save(out_path, format="JPEG", quality=jpg_q, progressive=True, optimize=True)
+        print(f"  [{tag}] {out_path.name:28s} {dims_str} q={jpg_q} size={out_path.stat().st_size/1024:5.1f} KB")
 
-    print(f"\n=== Processing {len(BOARDS)} Boards (540x960 progressive JPEG q78) ===")
+    print(f"\n=== Processing {len(BOARDS)} Boards (540x960 progressive JPEG) ===")
     for raw_name, out_name in BOARDS:
         save_cover_jpg(raw_name, BOARDS_DIR / out_name, "board")
 
-    print(f"\n=== Processing {len(LANDMARKS)} Bandung Landmarks (540x960 progressive JPEG q78) ===")
+    print(f"\n=== Processing {len(LANDMARKS)} Landmarks (540x960 progressive JPEG) ===")
     for raw_name, out_name in LANDMARKS:
         save_cover_jpg(raw_name, LANDMARKS_DIR / out_name, "landmark")
 
@@ -1332,7 +1376,7 @@ def main() -> None:
     assert total_mag == 0, f"Found {total_mag} magenta leak pixels across sprites/icons!"
     print("  [check] magenta leak audit (sprites & icons): 0 pixels PASS")
 
-    for eid in sorted(WHITE_STICKER_ENTITIES):
+    for eid in sorted(WHITE_STICKER_ENTITIES | set(V180_JBR_SNACKS) | {"batagor_kuah"}):
         p = SPRITES_DIR / f"{eid}.png"
         rgba = Image.open(p).convert("RGBA")
         w, h = rgba.size
@@ -1355,6 +1399,8 @@ def main() -> None:
                         white_edge += 1
         pct = (white_edge / edge_total * 100.0) if edge_total else 0.0
         print(f"  [edge] {eid:16s} white_edge={pct:4.1f}% ({white_edge}/{edge_total})")
+        if eid in V180_JBR_SNACKS or eid == "batagor_kuah":
+            assert pct <= 3.0, f"Sprite {eid} white_edge {pct:.1f}% > 3.0%!"
 
     print("\n=== Size Audit ===")
     total_files = 0
@@ -1370,9 +1416,9 @@ def main() -> None:
         total_bytes += nb
         print(f"  {name:16s}: {nf:2d} files, {nb:8d} bytes ({nb/1024:6.1f} KB)")
     print(f"  TOTAL           : {total_files:2d} files, {total_bytes:8d} bytes ({total_bytes/1024:6.1f} KB / {total_bytes/(1024*1024):.3f} MB)")
-    budget = int(2.2 * 1024 * 1024)
-    assert total_bytes < budget, f"Total asset size {total_bytes} exceeds 2.2 MB budget ({budget})!"
-    print(f"  BUDGET CHECK    : PASS (< 2.2 MB, {((budget - total_bytes)/1024):.1f} KB headroom)")
+    budget = int(2.65 * 1024 * 1024)
+    assert total_bytes < budget, f"Total asset size {total_bytes} exceeds 2.65 MB budget ({budget})!"
+    print(f"  BUDGET CHECK    : PASS (< 2.65 MB, {((budget - total_bytes)/1024):.1f} KB headroom)")
 
     print("\n=== Rendering Visual QA Contact Sheet ===")
     build_contact_sheet()

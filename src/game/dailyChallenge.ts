@@ -37,6 +37,21 @@ const DAILY_SNACK_POOL: readonly SliceableEntityId[] = [
   'cimol_meletus',
 ];
 
+const DAILY_JBR_SNACKS: readonly SliceableEntityId[] = [
+  'nanas_madu',
+  'udang_pesisir',
+  'kerupuk_seblak',
+  'kupat_tahu',
+];
+
+function formatUtcDateKey(ms: number): string {
+  const d = new Date(ms);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function hashString(input: string): number {
   let h = 2166136261;
   for (let i = 0; i < input.length; i += 1) {
@@ -93,6 +108,9 @@ export function createDefaultDailyChallenge(
     todayStars: 0,
     claimedStreak3Cycle: 0,
     claimedStreak7Cycle: 0,
+    streakShields: 0,
+    pendingStreakRescue: 0,
+    lastShareBonusDate: null,
   };
 }
 
@@ -112,6 +130,10 @@ export function sanitizeDailyChallenge(
     typeof obj.todayDateKey === 'string' && parseDateKeyUtcMs(obj.todayDateKey) !== null
       ? obj.todayDateKey
       : fallbackDateKey;
+  const lastShareBonusDate =
+    typeof obj.lastShareBonusDate === 'string' && parseDateKeyUtcMs(obj.lastShareBonusDate) !== null
+      ? obj.lastShareBonusDate
+      : null;
   const streak = safeNonNegInt(obj.streak, 0, 9999);
   const bestStreak = Math.max(streak, safeNonNegInt(obj.bestStreak, 0, 9999));
   const state: DailyChallengeState = {
@@ -124,13 +146,20 @@ export function sanitizeDailyChallenge(
     todayStars: Math.min(3, safeNonNegInt(obj.todayStars, 0, 3)),
     claimedStreak3Cycle: safeNonNegInt(obj.claimedStreak3Cycle, 0, 9999),
     claimedStreak7Cycle: safeNonNegInt(obj.claimedStreak7Cycle, 0, 9999),
+    streakShields: safeNonNegInt(obj.streakShields, 0, 3),
+    pendingStreakRescue: safeNonNegInt(obj.pendingStreakRescue, 0, 9999),
+    lastShareBonusDate,
   };
   syncDailyChallengeDate(state, fallbackDateKey);
   return state;
 }
 
-function syncDailyChallengeDate(state: DailyChallengeState, dateKey: string): boolean {
+function syncDailyChallengeDate(
+  state: DailyChallengeState,
+  dateKey: string,
+): { changed: boolean; shieldAutoUsed: boolean } {
   let changed = false;
+  let shieldAutoUsed = false;
   if (state.todayDateKey !== dateKey) {
     state.todayDateKey = dateKey;
     state.todayCleared = state.lastClearedDate === dateKey;
@@ -140,13 +169,37 @@ function syncDailyChallengeDate(state: DailyChallengeState, dateKey: string): bo
   }
 
   const gap = dayDiff(state.lastClearedDate, dateKey);
-  if (gap !== null && gap > 1 && state.streak > 0) {
-    state.streak = 0;
-    state.claimedStreak3Cycle = 0;
-    state.claimedStreak7Cycle = 0;
+  if (gap !== null && gap === 2 && state.streak > 0) {
+    if (state.streakShields > 0) {
+      // Auto-consume 1 Kupon Cuti shield to bridge a 1-day miss cleanly!
+      state.streakShields -= 1;
+      const todayMs = parseDateKeyUtcMs(dateKey);
+      if (todayMs !== null) {
+        state.lastClearedDate = formatUtcDateKey(todayMs - 86400000);
+      }
+      shieldAutoUsed = true;
+      changed = true;
+    } else {
+      // Offer 1x optional Streak Rescue ad before hard-losing the streak
+      state.pendingStreakRescue = state.streak;
+      state.streak = 0;
+      state.claimedStreak3Cycle = 0;
+      state.claimedStreak7Cycle = 0;
+      changed = true;
+    }
+  } else if (gap !== null && gap >= 3) {
+    if (state.streak > 0 || state.pendingStreakRescue > 0) {
+      state.streak = 0;
+      state.pendingStreakRescue = 0;
+      state.claimedStreak3Cycle = 0;
+      state.claimedStreak7Cycle = 0;
+      changed = true;
+    }
+  } else if (gap !== null && gap > 2 && state.pendingStreakRescue > 0) {
+    state.pendingStreakRescue = 0;
     changed = true;
   }
-  return changed;
+  return { changed, shieldAutoUsed };
 }
 
 export function ensureDailyChallengeFresh(
@@ -157,21 +210,57 @@ export function ensureDailyChallengeFresh(
     save.dailyChallenge = createDefaultDailyChallenge(dateKey);
     return true;
   }
+  return syncDailyChallengeDate(save.dailyChallenge, dateKey).changed;
+}
+
+export function syncDailyChallengeWithShieldStatus(
+  save: SaveData,
+  dateKey: string = getLocalDateKey(),
+): { changed: boolean; shieldAutoUsed: boolean } {
+  if (!save.dailyChallenge) {
+    save.dailyChallenge = createDefaultDailyChallenge(dateKey);
+    return { changed: true, shieldAutoUsed: false };
+  }
   return syncDailyChallengeDate(save.dailyChallenge, dateKey);
 }
 
-/** Deterministic daily seeded Bandung challenge stage shared across all players on the same date. */
-export function getDailyChallengeStage(dateKey: string = getLocalDateKey()): SagaStageDef {
+/** Restores a 1-day-missed streak via optional rewarded ad (`streak_rescue`). */
+export function rescueDailyStreak(
+  state: DailyChallengeState,
+  dateKey: string = getLocalDateKey(),
+): number {
+  if (state.pendingStreakRescue <= 0) return 0;
+  const restored = state.pendingStreakRescue;
+  state.streak = restored;
+  state.pendingStreakRescue = 0;
+  if (state.streak > state.bestStreak) state.bestStreak = state.streak;
+  state.claimedStreak3Cycle = Math.floor(restored / 3);
+  state.claimedStreak7Cycle = Math.floor(restored / 7);
+  const todayMs = parseDateKeyUtcMs(dateKey);
+  if (todayMs !== null) {
+    state.lastClearedDate = formatUtcDateKey(todayMs - 86400000);
+  }
+  return restored;
+}
+
+/** Deterministic daily seeded challenge stage shared across all players on the same date. */
+export function getDailyChallengeStage(
+  dateKey: string = getLocalDateKey(),
+  includeJabar = false,
+): SagaStageDef {
   const rng = createSeededRng(`batagor-daily-stage-${dateKey}`);
   const chapterIndex = Math.floor(rng() * BANDUNG_CHAPTERS.length);
   const chapter = BANDUNG_CHAPTERS[chapterIndex];
   const archetype = DAILY_ARCHETYPES[Math.floor(rng() * DAILY_ARCHETYPES.length)];
+  const snackPool: readonly SliceableEntityId[] = includeJabar
+    ? [...DAILY_SNACK_POOL, ...DAILY_JBR_SNACKS]
+    : DAILY_SNACK_POOL;
 
   const pickTwoSnacks = (): [SliceableEntityId, SliceableEntityId] => {
-    const aIdx = Math.floor(rng() * DAILY_SNACK_POOL.length);
-    let bIdx = Math.floor(rng() * DAILY_SNACK_POOL.length);
-    if (bIdx === aIdx) bIdx = (bIdx + 1) % DAILY_SNACK_POOL.length;
-    return [DAILY_SNACK_POOL[aIdx], DAILY_SNACK_POOL[bIdx]];
+    const aIdx = Math.floor(rng() * snackPool.length);
+    let bIdx = Math.floor(rng() * snackPool.length);
+    if (bIdx === aIdx) bIdx = (bIdx + 1) % snackPool.length;
+    return [snackPool[aIdx], snackPool[bIdx]];
   };
 
   const [snackA, snackB] = pickTwoSnacks();
@@ -190,7 +279,7 @@ export function getDailyChallengeStage(dateKey: string = getLocalDateKey()): Sag
     timeLimitSec: 45,
     starThresholds: [40, 62, 85],
     starMetric: 'score',
-    allowedSnacks: DAILY_SNACK_POOL,
+    allowedSnacks: snackPool,
     allowedSpecials: ['jeruk_limau', 'batagor_emas', 'batagor_kuah'],
     allowedHazards: ['batagor_gosong', 'cabai_bomb', 'pare_pahit'],
     allowedComedy: ['cicak', 'kecoa', 'pesawat_kertas', 'garpu_somay', 'telor_mentah', 'sendal_jepit'],

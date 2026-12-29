@@ -1591,6 +1591,54 @@ def gen_gunting_snip() -> List[float]:
     return buf
 
 
+def gen_seblak_crunch() -> List[float]:
+    """Crisp spicy kerupuk snap + airy crackle for Kerupuk Seblak Rafael."""
+    rng = random.Random(1801)
+    dur = 0.24
+    n = int(SR * dur)
+    buf = [0.0] * n
+    svf_hi = SVF(3600.0, 1.5)
+    svf_mid = SVF(1450.0, 1.8)
+    for i in range(n):
+        t = i / SR
+        w = rng.uniform(-1.0, 1.0)
+        # Double crisp crackle snaps at 0ms and 52ms
+        e1 = math.exp(-t * 42.0)
+        e2 = math.exp(-max(0.0, t - 0.052) * 34.0) if t >= 0.052 else 0.0
+        hp = svf_hi.process(w)[1]
+        bp = svf_mid.process(w)[1]
+        sizzle = math.sin(2.0 * math.pi * 1900.0 * t + 1.4 * math.sin(2.0 * math.pi * 88.0 * t)) * math.exp(-t * 18.0)
+        buf[i] = (hp * 0.72 + bp * 0.45) * (e1 + 0.75 * e2) + sizzle * 0.14
+    normalize_peak(buf, -2.0)
+    return buf
+
+
+def gen_shield_save() -> List[float]:
+    """Warm brass protective chime + soft upward breeze when Kupon Cuti saves a streak."""
+    rng = random.Random(1802)
+    dur = 0.48
+    n = int(SR * dur)
+    buf = [0.0] * n
+    svf = SVF(1800.0, 1.4)
+    notes = [(0.0, 587.33), (0.09, 880.0), (0.18, 1174.66)]  # D5 - A5 - D6 warm chord
+    for i in range(n):
+        t = i / SR
+        val = 0.0
+        for start, freq in notes:
+            if t >= start:
+                dt = t - start
+                env = min(1.0, dt / 0.008) * math.exp(-dt * 5.8)
+                val += env * (
+                    0.70 * math.sin(2.0 * math.pi * freq * dt)
+                    + 0.22 * math.sin(2.0 * math.pi * freq * 2.0 * dt)
+                )
+        whoosh_env = math.sin(math.pi * min(1.0, t / 0.28)) * (1.0 if t < 0.28 else 0.0)
+        whoosh = svf.process(rng.uniform(-1.0, 1.0))[1] * whoosh_env * 0.12
+        buf[i] = val * 0.42 + whoosh
+    normalize_peak(buf, -2.0)
+    return buf
+
+
 GENERATORS: List[Tuple[str, Callable[[], List[float]]]] = [
     ("swipe_1.mp3", gen_swipe_1),
     ("swipe_2.mp3", gen_swipe_2),
@@ -1615,6 +1663,8 @@ GENERATORS: List[Tuple[str, Callable[[], List[float]]]] = [
     ("cimol_pop.mp3", gen_cimol_pop),
     ("pare_bitter.mp3", gen_pare_bitter),
     ("gunting_snip.mp3", gen_gunting_snip),
+    ("seblak_crunch.mp3", gen_seblak_crunch),
+    ("shield_save.mp3", gen_shield_save),
     ("bgm_gerobak.mp3", gen_bgm_gerobak),
 ]
 

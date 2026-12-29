@@ -41,7 +41,14 @@ export interface EntityDef {
   fallbackAccent: string;
 }
 
-export type BladeTrailStyle = 'steel' | 'bamboo' | 'flame' | 'dragon' | 'scissor';
+export type BladeTrailStyle =
+  | 'steel'
+  | 'bamboo'
+  | 'flame'
+  | 'dragon'
+  | 'scissor'
+  | 'tropical'
+  | 'kujang';
 
 export interface BladeDef {
   id: BladeId;
@@ -79,8 +86,20 @@ export const CORE_SNACK_IDS: readonly SliceableEntityId[] = [
   'cimol_meletus',
 ];
 
-export const SLICEABLE_ENTITY_IDS: readonly SliceableEntityId[] = [
+export const JBR_SNACK_IDS: readonly SliceableEntityId[] = [
+  'nanas_madu',
+  'udang_pesisir',
+  'kerupuk_seblak',
+  'kupat_tahu',
+];
+
+export const ALL_SNACK_IDS: readonly SliceableEntityId[] = [
   ...CORE_SNACK_IDS,
+  ...JBR_SNACK_IDS,
+];
+
+export const SLICEABLE_ENTITY_IDS: readonly SliceableEntityId[] = [
+  ...ALL_SNACK_IDS,
   'jeruk_limau',
   'batagor_emas',
   'batagor_kuah',
@@ -306,11 +325,71 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     isHazard: false,
     isSpecial: true,
     isComedy: false,
-    splashPrimary: '#F59E0B',
+    splashPrimary: '#FEF3C7',
     splashSecondary: '#4ADE80',
     sauceStyle: 'broth',
-    fallbackFill: '#F8FAFC',
-    fallbackAccent: '#F59E0B',
+    fallbackFill: '#FFFBEB',
+    fallbackAccent: '#FB923C',
+  },
+  nanas_madu: {
+    id: 'nanas_madu',
+    radius: 42,
+    spriteScale: 2.38,
+    points: 1,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#FACC15',
+    splashSecondary: '#84CC16',
+    sauceStyle: 'gold',
+    fallbackFill: '#FCD34D',
+    fallbackAccent: '#65A30D',
+  },
+  udang_pesisir: {
+    id: 'udang_pesisir',
+    radius: 42,
+    spriteScale: 2.4,
+    points: 2,
+    coins: 1,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#FB923C',
+    splashSecondary: '#FED7AA',
+    sauceStyle: 'kecap',
+    fallbackFill: '#F59E0B',
+    fallbackAccent: '#FB7185',
+  },
+  kerupuk_seblak: {
+    id: 'kerupuk_seblak',
+    radius: 44,
+    spriteScale: 2.42,
+    points: 2,
+    coins: 1,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#F97316',
+    splashSecondary: '#EF4444',
+    sauceStyle: 'spicy',
+    fallbackFill: '#FDE68A',
+    fallbackAccent: '#EA580C',
+  },
+  kupat_tahu: {
+    id: 'kupat_tahu',
+    radius: 44,
+    spriteScale: 2.4,
+    points: 1,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#C8823B',
+    splashSecondary: '#86EFAC',
+    sauceStyle: 'peanut',
+    fallbackFill: '#D9F99D',
+    fallbackAccent: '#B45309',
   },
   cabai_bomb: {
     id: 'cabai_bomb',
@@ -500,6 +579,26 @@ export const BLADE_LIST: readonly BladeDef[] = [
     trailStyle: 'scissor',
     trailWidth: 16,
   },
+  {
+    id: 'pisau_nanas',
+    price: 750,
+    coreColor: '#FFFBEB',
+    glowColor: '#FACC15',
+    sparkColor: '#84CC16',
+    accentColor: '#65A30D',
+    trailStyle: 'tropical',
+    trailWidth: 16,
+  },
+  {
+    id: 'kujang_sunda',
+    price: 1200,
+    coreColor: '#FFFDF0',
+    glowColor: '#10B981',
+    sparkColor: '#FFD43B',
+    accentColor: '#D97706',
+    trailStyle: 'kujang',
+    trailWidth: 18,
+  },
 ];
 
 export const BLADE_DEFS: Record<BladeId, BladeDef> = {
@@ -508,6 +607,8 @@ export const BLADE_DEFS: Record<BladeId, BladeDef> = {
   sodet_wajan: BLADE_LIST[2],
   sumpit_emas: BLADE_LIST[3],
   gunting_gerobak: BLADE_LIST[4],
+  pisau_nanas: BLADE_LIST[5],
+  kujang_sunda: BLADE_LIST[6],
 };
 
 export const BOARD_LIST: readonly BoardDef[] = [
@@ -574,6 +675,42 @@ export const BOARD_LIST: readonly BoardDef[] = [
     fallbackBottom: '#1B2E22',
     plankLineColor: 'rgba(110, 231, 183, 0.14)',
   },
+  {
+    id: 'subang_kebun',
+    price: 700,
+    overlayColor: 'rgba(38, 28, 10, 0.20)',
+    accentColor: '#FACC15',
+    fallbackTop: '#6B4E22',
+    fallbackBottom: '#3D2A10',
+    plankLineColor: 'rgba(250, 204, 21, 0.14)',
+  },
+  {
+    id: 'cirebon_pelabuhan',
+    price: 850,
+    overlayColor: 'rgba(24, 18, 22, 0.22)',
+    accentColor: '#60A5FA',
+    fallbackTop: '#4A3628',
+    fallbackBottom: '#261A14',
+    plankLineColor: 'rgba(96, 165, 250, 0.14)',
+  },
+  {
+    id: 'garut_kawah',
+    price: 950,
+    overlayColor: 'rgba(34, 18, 10, 0.22)',
+    accentColor: '#FB923C',
+    fallbackTop: '#5E3A24',
+    fallbackBottom: '#301B10',
+    plankLineColor: 'rgba(251, 146, 60, 0.14)',
+  },
+  {
+    id: 'tasik_payung',
+    price: 1100,
+    overlayColor: 'rgba(34, 22, 14, 0.20)',
+    accentColor: '#F472B6',
+    fallbackTop: '#5C3D2E',
+    fallbackBottom: '#2E1D15',
+    plankLineColor: 'rgba(244, 114, 182, 0.14)',
+  },
 ];
 
 export const BOARD_DEFS: Record<BoardId, BoardDef> = {
@@ -584,6 +721,10 @@ export const BOARD_DEFS: Record<BoardId, BoardDef> = {
   sudirman_cibadak: BOARD_LIST[4],
   pasupati: BOARD_LIST[5],
   lembang: BOARD_LIST[6],
+  subang_kebun: BOARD_LIST[7],
+  cirebon_pelabuhan: BOARD_LIST[8],
+  garut_kawah: BOARD_LIST[9],
+  tasik_payung: BOARD_LIST[10],
 };
 
 export function isSliceableEntity(id: EntityId): id is SliceableEntityId {

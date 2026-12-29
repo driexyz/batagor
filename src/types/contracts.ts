@@ -6,6 +6,7 @@ export type GameMode = 'classic' | 'arcade' | 'saga';
 export type GameScreen =
   | 'TITLE'
   | 'SAGA_MAP'
+  | 'DAILY_CHECKIN'
   | 'DAILY_MISSIONS'
   | 'DAILY_CHALLENGE'
   | 'LIGA_JURAGAN'
@@ -19,7 +20,7 @@ export type GameScreen =
 
 export type Locale = 'en' | 'id';
 
-export type RegionId = 'bandung';
+export type RegionId = 'bandung' | 'jabar';
 
 export type SagaProvinceTabId = 'bdg' | 'jbr' | 'jtg' | 'jtm' | 'nsr';
 
@@ -32,6 +33,14 @@ export type AchievementId =
   | 'juragan_tur_bandung'
   | 'raja_pedas'
   | 'gunung_everest';
+
+export type TitleBadgeId =
+  | 'juragan_tur'
+  | 'golden_crown'
+  | 'sultan_pedas'
+  | 'stempel_emas'
+  | 'kolektor_resep'
+  | 'kelana_jabar';
 
 export type LeaderboardId = 'classic_high_score' | 'arcade_high_score';
 
@@ -59,6 +68,10 @@ export type EntityId =
   | 'bala_bala'
   | 'cimol_meletus'
   | 'batagor_kuah'
+  | 'nanas_madu'
+  | 'udang_pesisir'
+  | 'kerupuk_seblak'
+  | 'kupat_tahu'
   | 'cabai_bomb'
   | 'batagor_gosong'
   | 'pare_pahit'
@@ -77,7 +90,11 @@ export type SliceableEntityId =
   | 'odading'
   | 'bala_bala'
   | 'cimol_meletus'
-  | 'batagor_kuah';
+  | 'batagor_kuah'
+  | 'nanas_madu'
+  | 'udang_pesisir'
+  | 'kerupuk_seblak'
+  | 'kupat_tahu';
 
 export type HalvedEntityId = SliceableEntityId | SlicedComedyEntityId;
 
@@ -88,7 +105,9 @@ export type BladeId =
   | 'golok_sunda'
   | 'sodet_wajan'
   | 'sumpit_emas'
-  | 'gunting_gerobak';
+  | 'gunting_gerobak'
+  | 'pisau_nanas'
+  | 'kujang_sunda';
 
 export type BoardId =
   | 'gerobak_klasik'
@@ -97,7 +116,11 @@ export type BoardId =
   | 'gedung_sate'
   | 'sudirman_cibadak'
   | 'pasupati'
-  | 'lembang';
+  | 'lembang'
+  | 'subang_kebun'
+  | 'cirebon_pelabuhan'
+  | 'garut_kawah'
+  | 'tasik_payung';
 
 export type AudioId =
   | 'swipe_1'
@@ -123,6 +146,8 @@ export type AudioId =
   | 'cimol_pop'
   | 'pare_bitter'
   | 'gunting_snip'
+  | 'seblak_crunch'
+  | 'shield_save'
   | 'voice_gaskeun'
   | 'voice_raos_pisan'
   | 'voice_mantap'
@@ -152,6 +177,14 @@ export interface SagaSaveState {
   regions: Record<RegionId, SagaRegionProgress>;
 }
 
+export interface CheckInState {
+  daysClaimed: number; // 0..7 in current cycle (cumulative, never resets on missed day!)
+  cycle: number; // 0 = first cycle (awards stempel_emas on Day 7)
+  lastClaimDate: string | null;
+  trialBladeId: BladeId | null;
+  trialExpiresAt: number; // epoch ms
+}
+
 export interface DailyChallengeState {
   lastClearedDate: string | null;
   streak: number;
@@ -162,6 +195,9 @@ export interface DailyChallengeState {
   todayStars: number;
   claimedStreak3Cycle: number;
   claimedStreak7Cycle: number;
+  streakShields: number;
+  pendingStreakRescue: number;
+  lastShareBonusDate: string | null;
 }
 
 export type DailyMissionKind =
@@ -208,6 +244,11 @@ export interface SaveData {
   dailyMissions: DailyMissionsState;
   dailyChallenge: DailyChallengeState;
   unlockedAchievements: AchievementId[];
+  checkIn: CheckInState;
+  snackCounts: Partial<Record<EntityId, number>>;
+  snackMasteryClaimed: Partial<Record<EntityId, number>>;
+  unlockedTitleBadges: TitleBadgeId[];
+  jbrTastingTicketUsed: boolean;
 }
 
 export interface RevisitRewardInfo {
@@ -233,7 +274,8 @@ export type RewardedAdPlacement =
   | 'double_coins'
   | 'shop_free_coins'
   | 'saga_continue'
-  | 'mercy_boost';
+  | 'mercy_boost'
+  | 'streak_rescue';
 
 export type RewardedAdStatus = 'completed' | 'closed_early' | 'unavailable' | 'error';
 

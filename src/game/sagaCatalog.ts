@@ -215,8 +215,8 @@ export const BANDUNG_CHAPTERS: readonly SagaChapterDef[] = [
     boardId: 'gedung_sate',
     nameId: 'Gedung Sate',
     nameEn: 'Gedung Sate',
-    subtitleId: 'Gehu Jeletot & Batagor Kuah',
-    subtitleEn: 'Spicy Gehu & Warm Broth',
+    subtitleId: 'Gehu Jeletot & Siomay Kukus',
+    subtitleEn: 'Spicy Gehu & Steamed Siomay',
     stageIds: [16, 17, 18, 19, 20],
     bossChestCoins: 175,
     themeBgTop: '#EEDCB7',
@@ -808,6 +808,347 @@ function buildPedasRemixStage(base: SagaStageDef): SagaStageDef {
   };
 }
 
+// === REGION 2: TUR JAWA BARAT (JBR — 4 Chapters, 20 Normal + 20 Pedas = 120★) ===
+
+export const JABAR_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  { starsRequired: 15, coins: 200 },
+  { starsRequired: 35, coins: 350 },
+  { starsRequired: 60, coins: 600 },
+];
+
+export const JABAR_PEDAS_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  { starsRequired: 90, coins: 450 },
+  { starsRequired: 120, coins: 900 },
+];
+
+export const JABAR_ALL_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  ...JABAR_STAR_VAULTS,
+  ...JABAR_PEDAS_STAR_VAULTS,
+];
+
+const JBR1_SNACKS: readonly SliceableEntityId[] = [
+  'batagor_tahu',
+  'siomay_goreng',
+  'cireng',
+  'odading',
+  'nanas_madu',
+];
+const JBR2_SNACKS: readonly SliceableEntityId[] = [...JBR1_SNACKS, 'udang_pesisir', 'gehu_jeletot'];
+const JBR3_SNACKS: readonly SliceableEntityId[] = [...JBR2_SNACKS, 'kerupuk_seblak', 'cimol_meletus'];
+const JBR4_SNACKS: readonly SliceableEntityId[] = [...JBR3_SNACKS, 'kupat_tahu', 'bala_bala'];
+
+export const JABAR_CHAPTERS: readonly SagaChapterDef[] = [
+  {
+    regionId: 'jabar',
+    index: 0,
+    boardId: 'subang_kebun',
+    nameId: 'Kebun Nanas Subang',
+    nameEn: 'Subang Pineapple Hills',
+    subtitleId: 'Nanas Madu Segar & Kombo',
+    subtitleEn: 'Sweet Honey Pineapple',
+    stageIds: [1, 2, 3, 4, 5],
+    bossChestCoins: 150,
+    themeBgTop: '#F3E8C8',
+    themeBgBottom: '#E9D6A5',
+    accentColor: '#C96D50',
+    roadTint: '#C2512D',
+    finialKind: 'pine',
+  },
+  {
+    regionId: 'jabar',
+    index: 1,
+    boardId: 'cirebon_pelabuhan',
+    nameId: 'Keraton Cirebon',
+    nameEn: 'Cirebon Harbor',
+    subtitleId: 'Udang Pesisir & Mega Mendung',
+    subtitleEn: 'Coastal Shrimp & Heritage',
+    stageIds: [6, 7, 8, 9, 10],
+    bossChestCoins: 200,
+    themeBgTop: '#E7E4DC',
+    themeBgBottom: '#EBD9C4',
+    accentColor: '#B85234',
+    roadTint: '#C2512D',
+    finialKind: 'arch',
+  },
+  {
+    regionId: 'jabar',
+    index: 2,
+    boardId: 'garut_kawah',
+    nameId: 'Kawah Garut',
+    nameEn: 'Garut Highlands',
+    subtitleId: 'Seblak Rafael Pedas Kencur',
+    subtitleEn: 'Spicy Rafael Seblak',
+    stageIds: [11, 12, 13, 14, 15],
+    bossChestCoins: 250,
+    themeBgTop: '#EFE0CF',
+    themeBgBottom: '#E8CBB4',
+    accentColor: '#C2512D',
+    roadTint: '#B85234',
+    finialKind: 'lantern',
+  },
+  {
+    regionId: 'jabar',
+    index: 3,
+    boardId: 'tasik_payung',
+    nameId: 'Kampung Tasikmalaya',
+    nameEn: 'Tasikmalaya Village',
+    subtitleId: 'Kupat Tahu & Payung Geulis',
+    subtitleEn: 'Kupat Tahu & Parasols',
+    stageIds: [16, 17, 18, 19, 20],
+    bossChestCoins: 350,
+    themeBgTop: '#EAE3CE',
+    themeBgBottom: '#E7D5BA',
+    accentColor: '#8A321B',
+    roadTint: '#C2512D',
+    finialKind: 'cart',
+  },
+];
+
+export const JABAR_NORMAL_STAGES: readonly SagaStageDef[] = [
+  // Ch 1: Subang
+  {
+    id: 1, difficulty: 'normal', regionId: 'jabar', chapterIndex: 0, nodeIndex: 0, code: '1-1',
+    boardId: 'subang_kebun', archetype: 'order_target', isBoss: false,
+    titleId: 'Cicip Nanas Subang', titleEn: 'Subang Pineapple Taste',
+    timeLimitSec: 48,
+    orderTargets: [{ entityId: 'nanas_madu', count: 8 }, { entityId: 'batagor_tahu', count: 6 }],
+    starThresholds: [6, 14, 22], starMetric: 'time_left',
+    allowedSnacks: JBR1_SNACKS, allowedSpecials: CH1_SPECIALS, allowedHazards: CH1_HAZARDS, allowedComedy: [],
+    hazardChance: 0.10, maxHazardsPerWave: 1, comedyChance: 0, specialChance: 0.18,
+    minSnacks: 2, maxSnacks: 4, speedMultiplier: 0.96, firstClearCoins: 75, replayCoins: 18,
+  },
+  {
+    id: 2, difficulty: 'normal', regionId: 'jabar', chapterIndex: 0, nodeIndex: 1, code: '1-2',
+    boardId: 'subang_kebun', archetype: 'combo_feast', isBoss: false,
+    titleId: 'Magnet Kombo Nanas', titleEn: 'Pineapple Combo Pull',
+    timeLimitSec: 45, comboTarget: 5,
+    starThresholds: [5, 12, 20], starMetric: 'time_left',
+    allowedSnacks: JBR1_SNACKS, allowedSpecials: CH3_SPECIALS, allowedHazards: CH2_HAZARDS, allowedComedy: [],
+    hazardChance: 0.14, maxHazardsPerWave: 1, comedyChance: 0, specialChance: 0.18,
+    tightClusterChance: 0.35, minSnacks: 3, maxSnacks: 4, speedMultiplier: 1.0, firstClearCoins: 80, replayCoins: 20,
+  },
+  {
+    id: 3, difficulty: 'normal', regionId: 'jabar', chapterIndex: 0, nodeIndex: 2, code: '1-3',
+    boardId: 'subang_kebun', archetype: 'golden_harvest', isBoss: false,
+    titleId: 'Panen Kebun Emas', titleEn: 'Golden Grove Harvest',
+    timeLimitSec: 36, scoreTarget: 46,
+    starThresholds: [46, 66, 90], starMetric: 'score',
+    allowedSnacks: JBR1_SNACKS, allowedSpecials: CH3_SPECIALS, allowedHazards: [], allowedComedy: [],
+    hazardChance: 0, maxHazardsPerWave: 0, comedyChance: 0, specialChance: 0.28, goldenChance: 0.2,
+    minSnacks: 3, maxSnacks: 5, speedMultiplier: 1.02, firstClearCoins: 85, replayCoins: 20,
+  },
+  {
+    id: 4, difficulty: 'normal', regionId: 'jabar', chapterIndex: 0, nodeIndex: 3, code: '1-4',
+    boardId: 'subang_kebun', archetype: 'zero_hazard', isBoss: false,
+    titleId: 'Saung Anti Tutung', titleEn: 'Clean Grove Cut',
+    timeLimitSec: 0, snackTarget: 24, maxHazardsAllowed: 0,
+    starThresholds: [28, 40, 56], starMetric: 'score',
+    allowedSnacks: JBR1_SNACKS, allowedSpecials: CH3_SPECIALS, allowedHazards: CH2_HAZARDS, allowedComedy: [],
+    hazardChance: 0.18, maxHazardsPerWave: 1, comedyChance: 0, specialChance: 0.15,
+    minSnacks: 2, maxSnacks: 4, speedMultiplier: 1.02, firstClearCoins: 90, replayCoins: 22,
+  },
+  {
+    id: 5, difficulty: 'normal', regionId: 'jabar', chapterIndex: 0, nodeIndex: 4, code: '1-5',
+    boardId: 'subang_kebun', archetype: 'tour_boss', isBoss: true,
+    titleId: 'Bos Wisatawan Subang', titleEn: 'Subang Grove Boss',
+    timeLimitSec: 55,
+    bossPhases: [
+      { kind: 'order', targetOrder: [{ entityId: 'nanas_madu', count: 8 }, { entityId: 'cireng', count: 6 }] },
+      { kind: 'frenzy', durationSec: 12 },
+      { kind: 'score', scoreTarget: 32 },
+    ],
+    starThresholds: [6, 14, 22], starMetric: 'time_left',
+    allowedSnacks: JBR1_SNACKS, allowedSpecials: CH3_SPECIALS, allowedHazards: CH2_HAZARDS, allowedComedy: CH3_COMEDY,
+    hazardChance: 0.16, maxHazardsPerWave: 1, comedyChance: 0.08, specialChance: 0.2,
+    minSnacks: 3, maxSnacks: 4, speedMultiplier: 1.04, firstClearCoins: 110, replayCoins: 25, bossChestCoins: 150,
+  },
+  // Ch 2: Cirebon
+  {
+    id: 6, difficulty: 'normal', regionId: 'jabar', chapterIndex: 1, nodeIndex: 0, code: '2-1',
+    boardId: 'cirebon_pelabuhan', archetype: 'order_target', isBoss: false,
+    titleId: 'Pesanan Dermaga', titleEn: 'Harbor Shrimp Order',
+    timeLimitSec: 46,
+    orderTargets: [{ entityId: 'udang_pesisir', count: 8 }, { entityId: 'gehu_jeletot', count: 6 }],
+    starThresholds: [6, 14, 22], starMetric: 'time_left',
+    allowedSnacks: JBR2_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH2_HAZARDS, allowedComedy: CH3_COMEDY,
+    hazardChance: 0.16, maxHazardsPerWave: 1, comedyChance: 0.1, specialChance: 0.18,
+    minSnacks: 2, maxSnacks: 4, speedMultiplier: 1.05, sideCannonChance: 0.16, firstClearCoins: 85, replayCoins: 20,
+  },
+  {
+    id: 7, difficulty: 'normal', regionId: 'jabar', chapterIndex: 1, nodeIndex: 1, code: '2-2',
+    boardId: 'cirebon_pelabuhan', archetype: 'score_rush', isBoss: false,
+    titleId: 'Omzet Pesisir Utara', titleEn: 'North Coast Rush',
+    timeLimitSec: 42, scoreTarget: 54,
+    starThresholds: [54, 76, 102], starMetric: 'score',
+    allowedSnacks: JBR2_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH2_HAZARDS, allowedComedy: CH3_COMEDY,
+    hazardChance: 0.18, maxHazardsPerWave: 1, comedyChance: 0.1, specialChance: 0.18,
+    minSnacks: 3, maxSnacks: 4, speedMultiplier: 1.08, sideCannonChance: 0.2, firstClearCoins: 90, replayCoins: 22,
+  },
+  {
+    id: 8, difficulty: 'normal', regionId: 'jabar', chapterIndex: 1, nodeIndex: 2, code: '2-3',
+    boardId: 'cirebon_pelabuhan', archetype: 'clean_plate', isBoss: false,
+    titleId: 'Keraton Rapi Bersih', titleEn: 'Tidy Palace Plate',
+    timeLimitSec: 44, scoreTarget: 48, maxComedyAllowed: 1,
+    starThresholds: [48, 68, 92], starMetric: 'score',
+    allowedSnacks: JBR2_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH2_HAZARDS, allowedComedy: CH3_COMEDY,
+    hazardChance: 0.14, maxHazardsPerWave: 1, comedyChance: 0.24, specialChance: 0.16,
+    minSnacks: 2, maxSnacks: 4, speedMultiplier: 1.06, firstClearCoins: 95, replayCoins: 22,
+  },
+  {
+    id: 9, difficulty: 'normal', regionId: 'jabar', chapterIndex: 1, nodeIndex: 3, code: '2-4',
+    boardId: 'cirebon_pelabuhan', archetype: 'plate_mountain', isBoss: false,
+    titleId: 'Gunung Udang Pesisir', titleEn: 'Shrimp Mountain',
+    timeLimitSec: 46, plateTarget: 36,
+    starThresholds: [5, 12, 20], starMetric: 'time_left',
+    allowedSnacks: JBR2_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH3_COMEDY,
+    hazardChance: 0.16, maxHazardsPerWave: 1, comedyChance: 0.1, specialChance: 0.2,
+    minSnacks: 3, maxSnacks: 5, speedMultiplier: 1.08, firstClearCoins: 100, replayCoins: 24,
+  },
+  {
+    id: 10, difficulty: 'normal', regionId: 'jabar', chapterIndex: 1, nodeIndex: 4, code: '2-5',
+    boardId: 'cirebon_pelabuhan', archetype: 'tour_boss', isBoss: true,
+    titleId: 'Bos Keraton Cirebon', titleEn: 'Cirebon Palace Boss',
+    timeLimitSec: 56,
+    bossPhases: [
+      { kind: 'order', targetOrder: [{ entityId: 'udang_pesisir', count: 9 }, { entityId: 'nanas_madu', count: 7 }] },
+      { kind: 'frenzy', durationSec: 12 },
+      { kind: 'score', scoreTarget: 36 },
+    ],
+    starThresholds: [5, 13, 21], starMetric: 'time_left',
+    allowedSnacks: JBR2_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+    hazardChance: 0.18, maxHazardsPerWave: 2, comedyChance: 0.12, specialChance: 0.2,
+    minSnacks: 3, maxSnacks: 4, speedMultiplier: 1.09, sideCannonChance: 0.22, firstClearCoins: 120, replayCoins: 28, bossChestCoins: 200,
+  },
+  // Ch 3: Garut
+  {
+    id: 11, difficulty: 'normal', regionId: 'jabar', chapterIndex: 2, nodeIndex: 0, code: '3-1',
+    boardId: 'garut_kawah', archetype: 'combo_feast', isBoss: false,
+    titleId: 'Pesta Seblak Rafael', titleEn: 'Seblak Combo Feast',
+    timeLimitSec: 46, comboTarget: 7,
+    starThresholds: [5, 12, 20], starMetric: 'time_left',
+    allowedSnacks: JBR3_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+    hazardChance: 0.18, maxHazardsPerWave: 2, comedyChance: 0.12, specialChance: 0.18,
+    tightClusterChance: 0.4, minSnacks: 3, maxSnacks: 5, speedMultiplier: 1.09, firstClearCoins: 95, replayCoins: 22,
+  },
+  {
+    id: 12, difficulty: 'normal', regionId: 'jabar', chapterIndex: 2, nodeIndex: 1, code: '3-2',
+    boardId: 'garut_kawah', archetype: 'order_target', isBoss: false,
+    titleId: 'Pesanan Kawah Hangat', titleEn: 'Crater Spicy Order',
+    timeLimitSec: 46,
+    orderTargets: [{ entityId: 'kerupuk_seblak', count: 9 }, { entityId: 'cimol_meletus', count: 8 }],
+    starThresholds: [5, 12, 20], starMetric: 'time_left',
+    allowedSnacks: JBR3_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+    hazardChance: 0.2, maxHazardsPerWave: 2, comedyChance: 0.12, specialChance: 0.18,
+    minSnacks: 3, maxSnacks: 4, speedMultiplier: 1.1, firstClearCoins: 100, replayCoins: 24,
+  },
+  {
+    id: 13, difficulty: 'normal', regionId: 'jabar', chapterIndex: 2, nodeIndex: 2, code: '3-3',
+    boardId: 'garut_kawah', archetype: 'zero_hazard', isBoss: false,
+    titleId: 'Mawar Anti Gosong', titleEn: 'Crispy No-Burn Run',
+    timeLimitSec: 0, snackTarget: 28, maxHazardsAllowed: 0,
+    starThresholds: [36, 52, 72], starMetric: 'score',
+    allowedSnacks: JBR3_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+    hazardChance: 0.22, maxHazardsPerWave: 2, comedyChance: 0.1, specialChance: 0.16,
+    minSnacks: 2, maxSnacks: 4, speedMultiplier: 1.1, firstClearCoins: 105, replayCoins: 24,
+  },
+  {
+    id: 14, difficulty: 'normal', regionId: 'jabar', chapterIndex: 2, nodeIndex: 3, code: '3-4',
+    boardId: 'garut_kawah', archetype: 'golden_harvest', isBoss: false,
+    titleId: 'Hujan Emas Papandayan', titleEn: 'Papandayan Gold Rain',
+    timeLimitSec: 36, scoreTarget: 58,
+    starThresholds: [58, 82, 110], starMetric: 'score',
+    allowedSnacks: JBR3_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: [], allowedComedy: [],
+    hazardChance: 0, maxHazardsPerWave: 0, comedyChance: 0, specialChance: 0.3, goldenChance: 0.22,
+    minSnacks: 3, maxSnacks: 5, speedMultiplier: 1.12, firstClearCoins: 105, replayCoins: 24,
+  },
+  {
+    id: 15, difficulty: 'normal', regionId: 'jabar', chapterIndex: 2, nodeIndex: 4, code: '3-5',
+    boardId: 'garut_kawah', archetype: 'tour_boss', isBoss: true,
+    titleId: 'Bos Puncak Garut', titleEn: 'Garut Highland Boss',
+    timeLimitSec: 58,
+    bossPhases: [
+      { kind: 'order', targetOrder: [{ entityId: 'kerupuk_seblak', count: 10 }, { entityId: 'udang_pesisir', count: 8 }] },
+      { kind: 'frenzy', durationSec: 12 },
+      { kind: 'score', scoreTarget: 40 },
+    ],
+    starThresholds: [5, 13, 21], starMetric: 'time_left',
+    allowedSnacks: JBR3_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+    hazardChance: 0.2, maxHazardsPerWave: 2, comedyChance: 0.14, specialChance: 0.2,
+    minSnacks: 3, maxSnacks: 5, speedMultiplier: 1.12, sideCannonChance: 0.24, firstClearCoins: 130, replayCoins: 30, bossChestCoins: 250,
+  },
+  // Ch 4: Tasikmalaya
+  {
+    id: 16, difficulty: 'normal', regionId: 'jabar', chapterIndex: 3, nodeIndex: 0, code: '4-1',
+    boardId: 'tasik_payung', archetype: 'order_target', isBoss: false,
+    titleId: 'Pesanan Kupat Tahu', titleEn: 'Kupat Tahu Order',
+    timeLimitSec: 46,
+    orderTargets: [{ entityId: 'kupat_tahu', count: 9 }, { entityId: 'bala_bala', count: 8 }],
+    starThresholds: [5, 12, 20], starMetric: 'time_left',
+    allowedSnacks: JBR4_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+    hazardChance: 0.2, maxHazardsPerWave: 2, comedyChance: 0.12, specialChance: 0.18,
+    minSnacks: 3, maxSnacks: 4, speedMultiplier: 1.1, firstClearCoins: 105, replayCoins: 25,
+  },
+  {
+    id: 17, difficulty: 'normal', regionId: 'jabar', chapterIndex: 3, nodeIndex: 1, code: '4-2',
+    boardId: 'tasik_payung', archetype: 'plate_mountain', isBoss: false,
+    titleId: 'Tumpukan Payung Geulis', titleEn: 'Parasol Feast Stack',
+    timeLimitSec: 48, plateTarget: 42,
+    starThresholds: [5, 12, 20], starMetric: 'time_left',
+    allowedSnacks: JBR4_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+    hazardChance: 0.2, maxHazardsPerWave: 2, comedyChance: 0.12, specialChance: 0.2,
+    minSnacks: 3, maxSnacks: 5, speedMultiplier: 1.12, firstClearCoins: 110, replayCoins: 25,
+  },
+  {
+    id: 18, difficulty: 'normal', regionId: 'jabar', chapterIndex: 3, nodeIndex: 2, code: '4-3',
+    boardId: 'tasik_payung', archetype: 'clean_plate', isBoss: false,
+    titleId: 'Plaza Bebas Nyasar', titleEn: 'Spotless Village Plate',
+    timeLimitSec: 45, scoreTarget: 58, maxComedyAllowed: 1,
+    starThresholds: [58, 82, 108], starMetric: 'score',
+    allowedSnacks: JBR4_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+    hazardChance: 0.18, maxHazardsPerWave: 2, comedyChance: 0.26, specialChance: 0.18,
+    minSnacks: 3, maxSnacks: 4, speedMultiplier: 1.12, firstClearCoins: 115, replayCoins: 26,
+  },
+  {
+    id: 19, difficulty: 'normal', regionId: 'jabar', chapterIndex: 3, nodeIndex: 3, code: '4-4',
+    boardId: 'tasik_payung', archetype: 'score_rush', isBoss: false,
+    titleId: 'Kejar Omzet Priangan', titleEn: 'Priangan Finale Rush',
+    timeLimitSec: 44, scoreTarget: 68,
+    starThresholds: [68, 94, 124], starMetric: 'score',
+    allowedSnacks: JBR4_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+    hazardChance: 0.22, maxHazardsPerWave: 2, comedyChance: 0.14, specialChance: 0.2,
+    minSnacks: 3, maxSnacks: 5, speedMultiplier: 1.14, sideCannonChance: 0.24, firstClearCoins: 120, replayCoins: 28,
+  },
+  {
+    id: 20, difficulty: 'normal', regionId: 'jabar', chapterIndex: 3, nodeIndex: 4, code: '4-5',
+    boardId: 'tasik_payung', archetype: 'tour_boss', isBoss: true,
+    titleId: 'Juara Tur Jawa Barat', titleEn: 'West Java Grand Boss',
+    timeLimitSec: 60,
+    bossPhases: [
+      { kind: 'order', targetOrder: [{ entityId: 'kupat_tahu', count: 10 }, { entityId: 'kerupuk_seblak', count: 8 }, { entityId: 'nanas_madu', count: 6 }] },
+      { kind: 'frenzy', durationSec: 13 },
+      { kind: 'score', scoreTarget: 46 },
+    ],
+    starThresholds: [5, 13, 21], starMetric: 'time_left',
+    allowedSnacks: JBR4_SNACKS, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+    hazardChance: 0.22, maxHazardsPerWave: 2, comedyChance: 0.14, specialChance: 0.22,
+    minSnacks: 3, maxSnacks: 5, speedMultiplier: 1.15, sideCannonChance: 0.26, firstClearCoins: 160, replayCoins: 35, bossChestCoins: 350,
+  },
+];
+
+export const JABAR_PEDAS_STAGES: readonly SagaStageDef[] = JABAR_NORMAL_STAGES.map((base) => {
+  const remixed = buildPedasRemixStage(base);
+  return {
+    ...remixed,
+    id: base.id + 20,
+    allowedSnacks: JBR4_SNACKS,
+  };
+});
+
+export const JABAR_STAGES: readonly SagaStageDef[] = [
+  ...JABAR_NORMAL_STAGES,
+  ...JABAR_PEDAS_STAGES,
+];
+
 export const BANDUNG_PEDAS_STAGES: readonly SagaStageDef[] =
   BANDUNG_NORMAL_STAGES.map(buildPedasRemixStage);
 
@@ -826,10 +1167,48 @@ export const SAGA_REGIONS: Record<RegionId, SagaRegionDef> = {
     starVaults: SAGA_ALL_STAR_VAULTS,
     maxStars: BANDUNG_STAGES.length * 3, // 210★
   },
+  jabar: {
+    id: 'jabar',
+    nameId: 'Tur Jawa Barat',
+    nameEn: 'West Java Tour',
+    chapters: JABAR_CHAPTERS,
+    stages: JABAR_STAGES,
+    starVaults: JABAR_ALL_STAR_VAULTS,
+    maxStars: JABAR_STAGES.length * 3, // 120★
+  },
 };
 
-export function isPedasUnlocked(progress: SagaRegionProgress): boolean {
-  return progress.highestUnlocked >= 36 || (progress.stars['35'] ?? 0) >= 1;
+export function getNormalStageCount(regionId: RegionId = 'bandung'): number {
+  return regionId === 'jabar' ? JABAR_NORMAL_STAGES.length : BANDUNG_NORMAL_STAGES.length;
+}
+
+export function isPedasUnlocked(
+  progress: SagaRegionProgress,
+  regionId: RegionId = 'bandung',
+): boolean {
+  const normalCount = getNormalStageCount(regionId);
+  return progress.highestUnlocked >= normalCount + 1 || (progress.stars[String(normalCount)] ?? 0) >= 1;
+}
+
+export function isRegionUnlocked(
+  save: { saga: { regions: Record<RegionId, SagaRegionProgress> } },
+  regionId: RegionId,
+): boolean {
+  if (regionId === 'bandung') return true;
+  const bdg = save.saga.regions.bandung;
+  return bdg.highestUnlocked >= 36 || (bdg.stars['35'] ?? 0) >= 1;
+}
+
+export function hasJbrTastingTicket(
+  save: {
+    jbrTastingTicketUsed: boolean;
+    saga: { regions: Record<RegionId, SagaRegionProgress> };
+  },
+): boolean {
+  if (isRegionUnlocked(save, 'jabar')) return false;
+  if (save.jbrTastingTicketUsed) return false;
+  const bdg = save.saga.regions.bandung;
+  return (bdg.stars['15'] ?? 0) >= 1 || bdg.highestUnlocked >= 16;
 }
 
 export function getSagaStage(
@@ -868,7 +1247,7 @@ export function getChapterStars(
   difficulty: SagaDifficulty = 'normal',
 ): number {
   const chapter = getSagaChapter(chapterIndex, regionId);
-  const offset = difficulty === 'pedas' ? 35 : 0;
+  const offset = difficulty === 'pedas' ? getNormalStageCount(regionId) : 0;
   let sum = 0;
   for (let i = 0; i < chapter.stageIds.length; i += 1) {
     sum += Math.min(3, Math.max(0, progress.stars[String(chapter.stageIds[i] + offset)] ?? 0));
@@ -879,11 +1258,13 @@ export function getChapterStars(
 export function getNextUnfinishedStageId(
   progress: SagaRegionProgress,
   difficulty: SagaDifficulty = 'normal',
+  regionId: RegionId = 'bandung',
 ): number {
+  const normalCount = getNormalStageCount(regionId);
   if (difficulty === 'pedas') {
-    return Math.max(36, Math.min(70, progress.highestUnlocked));
+    return Math.max(normalCount + 1, Math.min(normalCount * 2, progress.highestUnlocked));
   }
-  return Math.max(1, Math.min(35, progress.highestUnlocked));
+  return Math.max(1, Math.min(normalCount, progress.highestUnlocked));
 }
 
 // === Pure 4 Culinary Passport Paper Bounds & Province Tabs ===
@@ -924,14 +1305,14 @@ export const SAGA_PROVINCE_TABS: readonly SagaProvinceTabDef[] = [
   {
     id: 'jbr',
     code: 'JBR',
-    available: false,
+    available: true,
     color: '#C96D50',
     lipColor: '#8F432B',
     textColor: '#FFF8EE',
     nameId: 'Jawa Barat',
     nameEn: 'West Java',
-    subtitleId: 'Tur Priangan & Pantura',
-    subtitleEn: 'Priangan & North Coast Tour',
+    subtitleId: '4 Landmark · 20 Stage',
+    subtitleEn: '4 Landmarks · 20 Stages',
     teasersId: [
       'Subang · Nanas Madu',
       'Cirebon · Udang Pesisir',
@@ -1057,21 +1438,34 @@ export interface SagaMapLayout {
   chapterBounds: Array<{ chapterIndex: number; topY: number; bottomY: number; midY: number }>;
 }
 
-const cachedBandungLayouts: Partial<Record<SagaDifficulty, SagaMapLayout>> = {};
+const cachedRegionLayouts: Record<string, SagaMapLayout> = {};
 
 export function getSagaMapLayout(
   regionId: RegionId = 'bandung',
   difficulty: SagaDifficulty = 'normal',
 ): SagaMapLayout {
-  if (regionId === 'bandung' && cachedBandungLayouts[difficulty]) {
-    return cachedBandungLayouts[difficulty]!;
+  const cacheKey = `${regionId}:${difficulty}`;
+  if (cachedRegionLayouts[cacheKey]) {
+    return cachedRegionLayouts[cacheKey];
   }
 
   const region = SAGA_REGIONS[regionId];
   const stageList =
-    difficulty === 'pedas' ? BANDUNG_PEDAS_STAGES : BANDUNG_NORMAL_STAGES;
+    regionId === 'jabar'
+      ? difficulty === 'pedas'
+        ? JABAR_PEDAS_STAGES
+        : JABAR_NORMAL_STAGES
+      : difficulty === 'pedas'
+        ? BANDUNG_PEDAS_STAGES
+        : BANDUNG_NORMAL_STAGES;
   const vaultList =
-    difficulty === 'pedas' ? SAGA_PEDAS_STAR_VAULTS : SAGA_STAR_VAULTS;
+    regionId === 'jabar'
+      ? difficulty === 'pedas'
+        ? JABAR_PEDAS_STAR_VAULTS
+        : JABAR_STAR_VAULTS
+      : difficulty === 'pedas'
+        ? SAGA_PEDAS_STAR_VAULTS
+        : SAGA_STAR_VAULTS;
   const nodeCount = stageList.length;
   const chapterGaps = Math.max(0, region.chapters.length - 1);
   const totalHeight =
@@ -1141,9 +1535,14 @@ export function getSagaMapLayout(
   });
 
   // Star Vault chests perched on dotted side spurs strictly inside notebook paper (x=46..466)
-  const vaultAnchorIndices = [4, 11, 19, 28, 34];
+  const vaultAnchorIndices =
+    regionId === 'jabar'
+      ? difficulty === 'pedas'
+        ? [9, 19]
+        : [4, 11, 19]
+      : [4, 11, 19, 28, 34];
   const vaults: SagaVaultLayout[] = vaultList.map((v, idx) => {
-    const anchor = nodes[Math.min(nodes.length - 1, vaultAnchorIndices[idx])];
+    const anchor = nodes[Math.min(nodes.length - 1, vaultAnchorIndices[idx] ?? nodes.length - 1)];
     const placeRight = anchor.x < SAGA_PAPER_CENTER;
     const vx = placeRight ? Math.min(430, anchor.x + 132) : Math.max(82, anchor.x - 132);
     return {
@@ -1165,8 +1564,6 @@ export function getSagaMapLayout(
     vaults,
     chapterBounds,
   };
-  if (regionId === 'bandung') {
-    cachedBandungLayouts[difficulty] = layout;
-  }
+  cachedRegionLayouts[cacheKey] = layout;
   return layout;
 }

@@ -216,7 +216,7 @@ describe('GameEngine Saga Integration', () => {
 
   it('keeps Pure 4 layout strictly inside open notebook paper and handles province tab switching cleanly', () => {
     expect(SAGA_PROVINCE_TABS).toHaveLength(5);
-    expect(SAGA_PROVINCE_TABS.filter((t) => t.available).map((t) => t.id)).toEqual(['bdg']);
+    expect(SAGA_PROVINCE_TABS.filter((t) => t.available).map((t) => t.id)).toEqual(['bdg', 'jbr']);
     for (const tab of SAGA_PROVINCE_TABS) {
       if (!tab.available) {
         expect(tab.teasersId.length).toBeGreaterThan(0);
@@ -247,9 +247,13 @@ describe('GameEngine Saga Integration', () => {
     engine.setSagaProvinceTab('jbr');
     expect(engine.sagaActiveTab).toBe('jbr');
     expect(engine.sagaSelectedStageId).toBeNull();
-    expect(engine.save.saga.activeRegion).toBe('bandung');
+    expect(engine.save.saga.activeRegion).toBe('jabar');
 
-    engine.openSagaMap();
+    engine.setSagaProvinceTab('jtg');
+    expect(engine.sagaActiveTab).toBe('jtg');
+    expect(engine.save.saga.activeRegion).toBe('jabar');
+
+    engine.openSagaMap(undefined, 'bandung');
     expect(engine.sagaActiveTab).toBe('bdg');
   });
 });

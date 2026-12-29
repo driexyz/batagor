@@ -32,6 +32,13 @@ const DAILY_SNACK_POOL: readonly SliceableEntityId[] = [
   'cimol_meletus',
 ];
 
+const DAILY_JBR_SNACKS: readonly SliceableEntityId[] = [
+  'nanas_madu',
+  'udang_pesisir',
+  'kerupuk_seblak',
+  'kupat_tahu',
+];
+
 export interface DailyRunSummary {
   mode: GameMode;
   totalSliced: number;
@@ -65,10 +72,16 @@ function pickFrom<T>(arr: readonly T[], seed: number): T {
   return arr[idx < 0 ? 0 : idx];
 }
 
-export function generateDailyMissions(dateKey: string): DailyMissionsState {
+export function generateDailyMissions(
+  dateKey: string,
+  includeJabar = false,
+): DailyMissionsState {
   const baseHash = hashString(`batagor-daily-${dateKey}`);
   const slot1UseSnack = (baseHash & 1) === 1;
-  const snackEntity = pickFrom(DAILY_SNACK_POOL, baseHash >>> 2);
+  const snackPool = includeJabar
+    ? [...DAILY_SNACK_POOL, ...DAILY_JBR_SNACKS]
+    : DAILY_SNACK_POOL;
+  const snackEntity = pickFrom(snackPool, baseHash >>> 2);
 
   // Slot 1: Core slicing volume or specific Bandung snack
   const m1: DailyMissionItem = slot1UseSnack
@@ -239,7 +252,11 @@ export function ensureDailyMissionsFresh(
   dateKey: string = getLocalDateKey(),
 ): boolean {
   if (!save.dailyMissions || save.dailyMissions.dateKey !== dateKey) {
-    save.dailyMissions = generateDailyMissions(dateKey);
+    const bdg = save.saga?.regions?.bandung;
+    const includeJabar = Boolean(
+      bdg && (bdg.highestUnlocked >= 36 || (bdg.stars['35'] ?? 0) >= 1),
+    );
+    save.dailyMissions = generateDailyMissions(dateKey, includeJabar);
     return true;
   }
   return false;

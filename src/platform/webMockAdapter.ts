@@ -80,6 +80,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
         return 'Lanjut Stage (+15d)';
       case 'mercy_boost':
         return 'Boost Semangat (+10d)';
+      case 'streak_rescue':
+        return 'Selamatkan Streak';
     }
   }
   switch (placement) {
@@ -93,6 +95,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
       return 'Continue Stage (+15s)';
     case 'mercy_boost':
       return 'Mercy Boost (+10s)';
+    case 'streak_rescue':
+      return 'Streak Rescue';
   }
 }
 

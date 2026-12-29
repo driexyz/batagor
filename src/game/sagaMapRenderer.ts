@@ -4,12 +4,11 @@ import {
   type LogicalViewportBounds,
   type PlatformCanvas,
   type PlatformImage,
+  type RegionId,
   type SagaDifficulty,
   type SagaProvinceTabId,
 } from '../types/contracts';
 import { getBladeDef } from './catalog';
-import { canClaimStreakChest } from './dailyChallenge';
-import { countClaimableDailyRewards } from './dailyMissions';
 import {
   createHitRegistry,
   drawAutoFitOutlinedText,
@@ -26,6 +25,7 @@ import {
 } from './engine';
 import { formatTemplate, type TranslationBundle } from './i18n';
 import type { LoadedAssets } from './renderer';
+import { countAllDailyHubBadges } from './retention';
 import { fontSpec, getFontFamily } from './typography';
 import { drawAtlasIcon } from './uiAtlas';
 import {
@@ -36,12 +36,15 @@ import {
   SAGA_REGIONS,
   getChapterStars,
   getNextUnfinishedStageId,
+  getNormalStageCount,
   getSagaChapter,
   getSagaMapLayout,
   getSagaProvinceTab,
   getSagaStage,
   getTotalSagaStars,
+  hasJbrTastingTicket,
   isPedasUnlocked,
+  isRegionUnlocked,
   type SagaChapterDef,
   type SagaMapLayout,
   type SagaNodeLayout,
@@ -170,16 +173,64 @@ function drawSepiaDoodle(
   kind: number,
   x: number,
   y: number,
+  regionId: RegionId = 'bandung',
 ): void {
   ctx.save();
   ctx.translate(x, y);
-  ctx.strokeStyle = 'rgba(116, 72, 40, 0.30)';
-  ctx.fillStyle = 'rgba(208, 174, 128, 0.14)';
+  ctx.strokeStyle =
+    regionId === 'jabar' ? 'rgba(184, 82, 52, 0.30)' : 'rgba(116, 72, 40, 0.30)';
+  ctx.fillStyle =
+    regionId === 'jabar' ? 'rgba(201, 109, 80, 0.14)' : 'rgba(208, 174, 128, 0.14)';
   ctx.lineWidth = 1.6;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
   const variant = ((kind % 3) + 3) % 3;
+  if (regionId === 'jabar') {
+    if (variant === 0) {
+      // Nanas madu doodle (oval + crosshatch + leafy crown)
+      ctx.rotate(-0.14);
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 11, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-6, -1); ctx.lineTo(6, 9);
+      ctx.moveTo(6, -1); ctx.lineTo(-6, 9);
+      ctx.moveTo(-4, -9); ctx.lineTo(-8, -18); ctx.lineTo(0, -11); ctx.lineTo(0, -21); ctx.lineTo(4, -11); ctx.lineTo(8, -18); ctx.lineTo(4, -9);
+      ctx.stroke();
+    } else if (variant === 1) {
+      // Udang pesisir curved shrimp silhouette
+      ctx.rotate(0.2);
+      ctx.beginPath();
+      ctx.arc(0, 2, 12, Math.PI * 0.2, Math.PI * 1.45, false);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 2, 6, Math.PI * 0.35, Math.PI * 1.35, false);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(10, -4); ctx.quadraticCurveTo(18, -10, 20, -2);
+      ctx.moveTo(10, -2); ctx.quadraticCurveTo(16, 4, 21, 3);
+      ctx.stroke();
+    } else {
+      // Ketupat woven diamond + ribbons
+      ctx.rotate(0.08);
+      ctx.beginPath();
+      ctx.moveTo(0, -15); ctx.lineTo(14, 0); ctx.lineTo(0, 15); ctx.lineTo(-14, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-7, -7); ctx.lineTo(7, 7);
+      ctx.moveTo(7, -7); ctx.lineTo(-7, 7);
+      ctx.moveTo(-4, 15); ctx.lineTo(-7, 23);
+      ctx.moveTo(4, 15); ctx.lineTo(7, 23);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
   if (variant === 0) {
     // Crispy batagor triangle + tiny crumb dots
     ctx.rotate(-0.18);
@@ -332,14 +383,16 @@ export class SagaMapRenderer {
   private tileSlots: MapTileSlot[] = [];
   private useCounter = 0;
   private roadPoints: Array<{ x: number; y: number }> | null = null;
+  private cachedRegion: RegionId = 'bandung';
   private cachedDifficulty: SagaDifficulty = 'normal';
 
   constructor(createOffscreen?: (w: number, h: number) => PlatformCanvas | null) {
     this.createOffscreen = createOffscreen;
   }
 
-  private ensureDifficulty(diff: SagaDifficulty): void {
-    if (this.cachedDifficulty !== diff) {
+  private ensureRegionAndDifficulty(regionId: RegionId, diff: SagaDifficulty): void {
+    if (this.cachedRegion !== regionId || this.cachedDifficulty !== diff) {
+      this.cachedRegion = regionId;
       this.cachedDifficulty = diff;
       this.tileSlots.forEach((s) => {
         s.tileIdx = -1;
@@ -355,13 +408,14 @@ export class SagaMapRenderer {
     return this.roadPoints;
   }
 
-  /** Bakes aged ruled notebook paper, crimson margins, sepia doodles & dotted travel ink trail. */
+  /** Bakes aged ruled notebook paper, crimson/terracotta margins, sepia doodles & dotted travel ink trail. */
   private drawTerrainBand(
     ctx: CanvasRenderingContext2D,
     layout: SagaMapLayout,
     worldTopY: number,
     height: number,
   ): void {
+    const isJabar = this.cachedRegion === 'jabar';
     // 1. Continuous warm cream handmade paper gradient (sambal warmth in Mode Pedas!)
     const grad = ctx.createLinearGradient(0, -worldTopY, 0, layout.totalHeight - worldTopY);
     if (this.cachedDifficulty === 'pedas') {
@@ -404,8 +458,8 @@ export class SagaMapRenderer {
       ctx.stroke();
     }
 
-    // Subtle vertical crimson margin line near left spine
-    ctx.strokeStyle = 'rgba(182, 78, 56, 0.18)';
+    // Subtle vertical crimson (BDG) or terracotta (JBR) margin line near left spine
+    ctx.strokeStyle = isJabar ? 'rgba(184, 82, 52, 0.24)' : 'rgba(182, 78, 56, 0.18)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(28.5, 0);
@@ -414,23 +468,23 @@ export class SagaMapRenderer {
     ctx.lineTo(32.5, height);
     ctx.stroke();
 
-    // 3. Hand-drawn sepia-ink margin doodles (batagor, lime wedge, chili)
+    // 3. Hand-drawn sepia-ink margin doodles (batagor/lime/chili OR nanas/udang/ketupat)
     const firstDoodleY = Math.floor(worldTopY / 190) * 190;
     for (let dy = firstDoodleY; dy <= worldTopY + height + 80; dy += 190) {
       const seed = Math.round(dy / 190);
       const onLeft = seed % 2 === 0;
       const dx = onLeft ? 58 + (seed % 3) * 8 : PAPER_W - 56 - (seed % 3) * 6;
       const ly = dy - worldTopY;
-      drawSepiaDoodle(ctx, seed, dx, ly);
+      drawSepiaDoodle(ctx, seed, dx, ly, this.cachedRegion);
     }
 
-    // 4. Soft chapter divider dashed lines (sepia ink)
+    // 4. Soft chapter divider dashed lines
     for (let c = 1; c < layout.chapterBounds.length; c += 1) {
       const dividerY = layout.chapterBounds[c].bottomY - 6;
       if (dividerY >= worldTopY - 24 && dividerY <= worldTopY + height + 24) {
         const ly = dividerY - worldTopY;
         ctx.save();
-        ctx.strokeStyle = 'rgba(138, 42, 30, 0.28)';
+        ctx.strokeStyle = isJabar ? 'rgba(184, 82, 52, 0.34)' : 'rgba(138, 42, 30, 0.28)';
         ctx.lineWidth = 1.6;
         ctx.setLineDash([8, 8]);
         ctx.beginPath();
@@ -442,13 +496,13 @@ export class SagaMapRenderer {
       }
     }
 
-    // 5. Hand-drawn dotted sepia-ink travel route connecting all 35 nodes
+    // 5. Hand-drawn dotted travel route connecting all region nodes
     const pts = this.getRoadPoints(layout);
     ctx.save();
     ctx.translate(-SAGA_PAPER_LEFT, -worldTopY);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(116, 75, 42, 0.68)';
+    ctx.strokeStyle = isJabar ? 'rgba(194, 81, 45, 0.72)' : 'rgba(116, 75, 42, 0.68)';
     ctx.lineWidth = 4.2;
     ctx.setLineDash([9, 9]);
     ctx.beginPath();
@@ -505,6 +559,8 @@ export class SagaMapRenderer {
     isActive: boolean,
     isPressed: boolean,
     uiAtlas?: PlatformImage,
+    jbrUnlocked = false,
+    jbrTasting = false,
   ): void {
     const pressOffset = isPressed ? 2 : 0;
     const tx = x + (isActive ? 0 : 2) + pressOffset;
@@ -579,6 +635,29 @@ export class SagaMapRenderer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(tab.code, labelCx, labelCy + 13);
+    } else if (tab.id === 'jbr') {
+      ctx.save();
+      ctx.translate(labelCx, labelCy - (jbrUnlocked ? 0 : 7));
+      ctx.rotate(Math.PI * 0.5);
+      ctx.font = `900 13px ${getFontFamily()}`;
+      ctx.fillStyle = tab.textColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tab.code, 0, 0);
+      ctx.restore();
+      if (!jbrUnlocked) {
+        if (jbrTasting) {
+          ctx.fillStyle = '#FFD43B';
+          ctx.beginPath();
+          ctx.arc(labelCx, labelCy + 20, 6.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#3A1804';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        } else {
+          drawMiniPadlock(ctx, labelCx, labelCy + 20, 0.55, '#F8E3B5', '#3A1804', uiAtlas);
+        }
+      }
     } else {
       // Rotated bold province code + tiny padlock dot at bottom
       ctx.save();
@@ -605,6 +684,7 @@ export class SagaMapRenderer {
     screenY: number,
     isUnlocked: boolean,
     s: TranslationBundle,
+    kraftDim = false,
   ): void {
     ctx.save();
     const cx = pc.x + pc.w * 0.5;
@@ -642,7 +722,7 @@ export class SagaMapRenderer {
       ctx.fillRect(imgX, imgY, imgW, imgH);
     }
     if (!isUnlocked) {
-      ctx.fillStyle = 'rgba(72, 48, 28, 0.42)';
+      ctx.fillStyle = kraftDim ? 'rgba(138, 98, 62, 0.52)' : 'rgba(72, 48, 28, 0.42)';
       ctx.fillRect(imgX, imgY, imgW, imgH);
     }
     ctx.restore();
@@ -653,12 +733,12 @@ export class SagaMapRenderer {
     // Caption strip
     const cap = s.localeCode === 'ID' ? chapter.nameId : chapter.nameEn;
     ctx.font = `800 10px ${getFontFamily()}`;
-    ctx.fillStyle = '#4E2A12';
+    ctx.fillStyle = chapter.regionId === 'jabar' ? '#8A321B' : '#4E2A12';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(cap.toUpperCase(), 0, pc.h * 0.5 - 11.5);
 
-    // Patterned terracotta batik washi tape across top center
+    // Patterned batik washi tape across top center (Mega Mendung clouds on JBR!)
     ctx.save();
     ctx.translate(0, -pc.h * 0.5 - 2);
     ctx.rotate(-0.04);
@@ -673,19 +753,31 @@ export class SagaMapRenderer {
     ctx.lineTo(-tapeW * 0.5, tapeH * 0.5);
     ctx.lineTo(-tapeW * 0.5 + 3, 0);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(200, 92, 58, 0.86)';
+    ctx.fillStyle =
+      chapter.regionId === 'jabar' ? 'rgba(201, 109, 80, 0.90)' : 'rgba(200, 92, 58, 0.86)';
     ctx.fill();
-    // Tiny cream batik diamond pattern
-    ctx.strokeStyle = 'rgba(255, 242, 214, 0.65)';
-    ctx.lineWidth = 1.2;
-    for (let dx = -22; dx <= 22; dx += 11) {
+    ctx.strokeStyle = 'rgba(255, 242, 214, 0.72)';
+    ctx.lineWidth = 1.25;
+    if (chapter.regionId === 'jabar') {
+      // Mega Mendung cloud-wave motif
       ctx.beginPath();
-      ctx.moveTo(dx, -5);
-      ctx.lineTo(dx + 4, 0);
-      ctx.lineTo(dx, 5);
-      ctx.lineTo(dx - 4, 0);
-      ctx.closePath();
+      for (let wx = -24; wx <= 16; wx += 16) {
+        ctx.moveTo(wx, 3);
+        ctx.arc(wx + 4, 2, 4.2, Math.PI, 0, false);
+        ctx.arc(wx + 11, 1, 3.4, Math.PI, 0, false);
+      }
       ctx.stroke();
+    } else {
+      // Tiny cream batik diamond pattern
+      for (let dx = -22; dx <= 22; dx += 11) {
+        ctx.beginPath();
+        ctx.moveTo(dx, -5);
+        ctx.lineTo(dx + 4, 0);
+        ctx.lineTo(dx, 5);
+        ctx.lineTo(dx - 4, 0);
+        ctx.closePath();
+        ctx.stroke();
+      }
     }
     ctx.restore();
 
@@ -1358,6 +1450,18 @@ export class SagaMapRenderer {
       sheetY + 59,
     );
 
+    if (
+      stage.regionId === 'jabar' &&
+      !isRegionUnlocked(engine.save, 'jabar') &&
+      hasJbrTastingTicket(engine.save) &&
+      stage.id === 1
+    ) {
+      drawRoundedRect(ctx, sheetX + 246, sheetY + 46, 124, 24, 12, '#F59E0B', '#FFFBEB', 1.8);
+      ctx.font = fontSpec(900, 10.5);
+      ctx.fillStyle = '#3A1804';
+      ctx.fillText(s.jbrTastingBadge, sheetX + 308, sheetY + 59);
+    }
+
     const closeRect = { x: sheetX + sheetW - 50, y: sheetY + 42, w: 36, h: 32 };
     drawButton(ctx, closeRect, '✕', {
       theme: 'crimson',
@@ -1488,7 +1592,8 @@ export class SagaMapRenderer {
     ctx.textAlign = 'center';
     ctx.fillText(`${timerTxt}   •   ${hazardTxt}`, LOGICAL_WIDTH * 0.5, slipY + 102);
 
-    const bladeDef = getBladeDef(engine.save.equippedBlade);
+    const activeBladeId = engine.getActiveBladeId();
+    const bladeDef = getBladeDef(activeBladeId);
     const bladeRowY = slipY + slipH + 10;
     const bladeRect = { x: slipX, y: bladeRowY, w: slipW, h: 36 };
     drawRoundedRect(ctx, bladeRect.x, bladeRect.y, bladeRect.w, bladeRect.h, 12, '#EAD4AC', '#8C582B', 1.8);
@@ -1500,7 +1605,7 @@ export class SagaMapRenderer {
     ctx.fillStyle = '#3A1804';
     ctx.textAlign = 'left';
     ctx.fillText(
-      `${s.sagaSheetBladeLabel} ${s.bladeNames[engine.save.equippedBlade]}`,
+      `${s.sagaSheetBladeLabel} ${s.bladeNames[activeBladeId]}`,
       bladeRect.x + 36,
       bladeRect.y + 19,
     );
@@ -1566,14 +1671,22 @@ export class SagaMapRenderer {
     viewSafeBottom = bleed.bottom - safeBottom,
   ): void {
     const difficulty = engine.sagaDifficulty;
-    this.ensureDifficulty(difficulty);
-    const stageOffset = difficulty === 'pedas' ? 35 : 0;
-    const layout = getSagaMapLayout(engine.save.saga.activeRegion, difficulty);
-    const progress = engine.getSagaProgress();
-    const pedasOpen = isPedasUnlocked(progress);
-    const totalStars = getTotalSagaStars(progress);
-    const maxDisplayStars = pedasOpen ? SAGA_REGIONS.bandung.maxStars : 105;
     const activeTabId: SagaProvinceTabId = engine.sagaActiveTab;
+    const isPlayableTab = activeTabId === 'bdg' || activeTabId === 'jbr';
+    const regionId: RegionId = engine.save.saga.activeRegion;
+    this.ensureRegionAndDifficulty(regionId, difficulty);
+    const region = SAGA_REGIONS[regionId];
+    const normalCount = getNormalStageCount(regionId);
+    const stageOffset = difficulty === 'pedas' ? normalCount : 0;
+    const layout = getSagaMapLayout(regionId, difficulty);
+    const progress = engine.getSagaProgress();
+    const regionUnlocked = isRegionUnlocked(engine.save, regionId);
+    const jbrUnlocked = isRegionUnlocked(engine.save, 'jabar');
+    const jbrTasting = hasJbrTastingTicket(engine.save);
+    const tastingAvailable = regionId === 'jabar' && !regionUnlocked && jbrTasting;
+    const pedasOpen = isPedasUnlocked(progress, regionId);
+    const totalStars = getTotalSagaStars(progress);
+    const maxDisplayStars = pedasOpen ? region.maxStars : normalCount * 3;
     const activeTabDef = getSagaProvinceTab(activeTabId);
     const scrollY = engine.sagaScrollY;
     const uiAtlas = assets.icons.uiAtlas;
@@ -1585,7 +1698,7 @@ export class SagaMapRenderer {
     const headerFloorY = pageTop + 66;
     const ribbonY = headerFloorY + 2;
     const ribbonH = 32;
-    const mapClipTop = activeTabId === 'bdg' ? ribbonY + ribbonH + 4 : headerFloorY - 2;
+    const mapClipTop = isPlayableTab ? ribbonY + ribbonH + 4 : headerFloorY - 2;
     const mapOriginY = Math.round(
       SAGA_VIEWPORT_TOP + (mapClipTop + pageBottom - (168 + 864)) * 0.5,
     );
@@ -1603,7 +1716,19 @@ export class SagaMapRenderer {
       const tab = SAGA_PROVINCE_TABS[i];
       if (tab.id === activeTabId) continue;
       const ty = tabStartY + i * (tabH + tabGap);
-      this.drawProvinceTab(ctx, tab, tabX, ty, tabW, tabH, false, pressedId === `saga_tab_${tab.id}`, uiAtlas);
+      this.drawProvinceTab(
+        ctx,
+        tab,
+        tabX,
+        ty,
+        tabW,
+        tabH,
+        false,
+        pressedId === `saga_tab_${tab.id}`,
+        uiAtlas,
+        jbrUnlocked,
+        jbrTasting,
+      );
     }
 
     // 3. Leather Book Cover Rim + Stacked Cream Page Edges (bled off-canvas on left)
@@ -1619,19 +1744,19 @@ export class SagaMapRenderer {
       SAGA_PAPER_RIGHT + 16,
       pageBottom - pageTop,
       14,
-      difficulty === 'pedas' && activeTabId === 'bdg' ? '#FBE2C6' : '#FBF2DC',
+      difficulty === 'pedas' && isPlayableTab ? '#FBE2C6' : '#FBF2DC',
       '#9C7248',
       1.8,
     );
 
-    // 4. Interior Content: Bandung Scrollable Scrapbook OR Coming Soon Province Page
-    if (activeTabId === 'bdg') {
+    // 4. Interior Content: Playable Scrapbook (Bandung / West Java) OR Coming Soon Province Page
+    if (isPlayableTab) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(SAGA_PAPER_LEFT + 2, mapClipTop, PAPER_W - 4, pageBottom - mapClipTop - 2);
       ctx.clip();
 
-      // Continuous ruled horizontal lines & crimson double margin so tall 20:9 screens never show blank gaps past tile ends
+      // Continuous ruled horizontal lines & crimson/terracotta double margin so tall 20:9 screens never show blank gaps past tile ends
       ctx.strokeStyle = 'rgba(154, 118, 78, 0.16)';
       ctx.lineWidth = 1;
       const bgLineStart = Math.floor((mapClipTop - mapOriginY + scrollY) / LINE_SPACING) * LINE_SPACING;
@@ -1644,7 +1769,8 @@ export class SagaMapRenderer {
           ctx.stroke();
         }
       }
-      ctx.strokeStyle = 'rgba(182, 78, 56, 0.18)';
+      ctx.strokeStyle =
+        regionId === 'jabar' ? 'rgba(184, 82, 52, 0.24)' : 'rgba(182, 78, 56, 0.18)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(SAGA_PAPER_LEFT + 28.5, mapClipTop);
@@ -1673,17 +1799,23 @@ export class SagaMapRenderer {
         }
       }
 
-      // Warm golden-amber (or fiery crimson in Pedas) ink highlight along unlocked route segments
-      const unlockedCount = Math.max(
-        0,
-        Math.min(layout.nodes.length, progress.highestUnlocked - stageOffset),
-      );
+      // Warm golden-amber (or fiery crimson in Pedas / terracotta on JBR) ink highlight along unlocked route segments
+      const unlockedCount =
+        regionId === 'jabar' && !regionUnlocked
+          ? tastingAvailable
+            ? 1
+            : 0
+          : Math.max(0, Math.min(layout.nodes.length, progress.highestUnlocked - stageOffset));
       if (unlockedCount > 1) {
         ctx.save();
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.strokeStyle =
-          difficulty === 'pedas' ? 'rgba(200, 40, 32, 0.34)' : 'rgba(217, 119, 6, 0.34)';
+          difficulty === 'pedas'
+            ? 'rgba(200, 40, 32, 0.34)'
+            : regionId === 'jabar'
+              ? 'rgba(194, 81, 45, 0.34)'
+              : 'rgba(217, 119, 6, 0.34)';
         ctx.lineWidth = 10;
         ctx.beginPath();
         for (let i = 0; i < unlockedCount; i += 1) {
@@ -1699,7 +1831,8 @@ export class SagaMapRenderer {
         }
         ctx.stroke();
 
-        ctx.strokeStyle = difficulty === 'pedas' ? '#C82820' : '#C86D12';
+        ctx.strokeStyle =
+          difficulty === 'pedas' ? '#C82820' : regionId === 'jabar' ? '#C2512D' : '#C86D12';
         ctx.lineWidth = 4;
         ctx.setLineDash([8, 8]);
         ctx.stroke();
@@ -1707,14 +1840,16 @@ export class SagaMapRenderer {
         ctx.restore();
       }
 
-      // Taped Vintage Landmark Postcards (batik washi tape + brass paperclip)
+      // Taped Vintage Landmark Postcards (batik / Mega Mendung washi tape + brass paperclip)
       for (let c = 0; c < layout.postcards.length; c += 1) {
         const pc = layout.postcards[c];
         const screenY = mapOriginY + (pc.worldY - scrollY);
         if (screenY > pageBottom + 44 || screenY + pc.h < mapClipTop - 44) continue;
-        const chapter = SAGA_REGIONS.bandung.chapters[pc.chapterIndex];
-        const unlocked = progress.highestUnlocked >= chapter.stageIds[0] + stageOffset;
-        this.drawPostcard(ctx, pc, chapter, assets, screenY, unlocked, s);
+        const chapter = region.chapters[pc.chapterIndex];
+        const unlocked =
+          regionUnlocked && progress.highestUnlocked >= chapter.stageIds[0] + stageOffset;
+        const kraftDim = regionId === 'jabar' && !regionUnlocked && pc.chapterIndex >= 1;
+        this.drawPostcard(ctx, pc, chapter, assets, screenY, unlocked, s, kraftDim);
       }
 
       // Hand-inked Wooden Star Vault Chests
@@ -1735,23 +1870,43 @@ export class SagaMapRenderer {
         }
       }
 
-      // 35 Wax-Seal & Passport-Stamp Nodes (1-35 Normal or 36-70 Pedas)
-      const activeId = getNextUnfinishedStageId(progress, difficulty);
+      // Wax-Seal & Passport-Stamp Nodes
+      const activeId = getNextUnfinishedStageId(progress, difficulty, regionId);
       for (let i = 0; i < layout.nodes.length; i += 1) {
         const node = layout.nodes[i];
         const screenY = mapOriginY + (node.worldY - scrollY);
         if (screenY > pageBottom + 90 || screenY < mapClipTop - 90) continue;
-        const stage = getSagaStage(node.stageId, engine.save.saga.activeRegion);
+        const stage = getSagaStage(node.stageId, regionId);
         const chapter = getSagaChapter(stage.chapterIndex, stage.regionId);
         const stars = progress.stars[String(node.stageId)] ?? 0;
-        const isLocked = node.stageId > progress.highestUnlocked;
-        const isActive = node.stageId === activeId;
+        const isTastingNode = tastingAvailable && node.stageId === 1;
+        const isLocked =
+          regionId === 'jabar' && !regionUnlocked
+            ? !isTastingNode
+            : node.stageId > progress.highestUnlocked;
+        const isActive =
+          regionId === 'jabar' && !regionUnlocked ? isTastingNode : node.stageId === activeId;
         const shakeX =
           engine.sagaLockedShakeStageId === node.stageId && engine.sagaLockedShakeTimer > 0
             ? Math.sin(engine.sagaLockedShakeTimer * 48) * 7
             : 0;
 
         this.drawNode(ctx, node, screenY, stage, stars, isActive, isLocked, shakeX, t, s, chapter, uiAtlas);
+
+        if (isTastingNode) {
+          ctx.save();
+          const pillW = 94;
+          const pillH = 20;
+          const px = node.x + shakeX - pillW * 0.5;
+          const py = screenY + 38;
+          drawRoundedRect(ctx, px, py, pillW, pillH, 10, '#F59E0B', '#4A1D06', 1.8);
+          ctx.font = fontSpec(900, 9.5);
+          ctx.fillStyle = '#3A1804';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(s.jbrTastingBadge, node.x + shakeX, py + pillH * 0.5 + 0.5);
+          ctx.restore();
+        }
 
         if (engine.sagaSelectedStageId === null) {
           const hitHalf = node.isBoss ? 46 : 36;
@@ -1766,6 +1921,38 @@ export class SagaMapRenderer {
             });
           }
         }
+      }
+
+      // Compact warm parchment status banner pinned inside top of locked JBR map
+      if (regionId === 'jabar' && !regionUnlocked) {
+        const bx = SAGA_PAPER_LEFT + 12;
+        const by = mapClipTop + 6;
+        const bw = PAPER_W - 24;
+        const bh = 30;
+        drawRoundedRect(
+          ctx,
+          bx,
+          by,
+          bw,
+          bh,
+          10,
+          tastingAvailable ? '#FFF2C6' : '#EFE2C8',
+          tastingAvailable ? '#D97706' : '#8F6F49',
+          1.8,
+        );
+        drawAutoFitOutlinedText(
+          ctx,
+          tastingAvailable ? s.jbrTastingBanner : s.jbrLockedBanner,
+          bx + bw * 0.5,
+          by + bh * 0.5 + 0.5,
+          bw - 18,
+          11,
+          9,
+          900,
+          tastingAvailable ? '#78350F' : '#5C3D24',
+          '#FFFDF2',
+          0,
+        );
       }
 
       ctx.restore();
@@ -1822,7 +2009,19 @@ export class SagaMapRenderer {
     const activeTabIdx = SAGA_PROVINCE_TABS.findIndex((tb) => tb.id === activeTabId);
     if (activeTabIdx >= 0) {
       const ty = tabStartY + activeTabIdx * (tabH + tabGap);
-      this.drawProvinceTab(ctx, activeTabDef, tabX, ty, tabW, tabH, true, pressedId === `saga_tab_${activeTabId}`, uiAtlas);
+      this.drawProvinceTab(
+        ctx,
+        activeTabDef,
+        tabX,
+        ty,
+        tabW,
+        tabH,
+        true,
+        pressedId === `saga_tab_${activeTabId}`,
+        uiAtlas,
+        jbrUnlocked,
+        jbrTasting,
+      );
     }
     // Register hit targets for all 5 right-edge province tabs
     if (engine.sagaSelectedStageId === null) {
@@ -1842,20 +2041,20 @@ export class SagaMapRenderer {
       SAGA_PAPER_LEFT + 1,
       pageTop + 1,
       PAPER_W - 2,
-      activeTabId === 'bdg' ? headerH + ribbonH + 6 : headerH,
+      isPlayableTab ? headerH + ribbonH + 6 : headerH,
       12,
     );
-    ctx.fillStyle = difficulty === 'pedas' && activeTabId === 'bdg' ? '#FBE2C6' : '#FBF2DC';
+    ctx.fillStyle = difficulty === 'pedas' && isPlayableTab ? '#FBE2C6' : '#FBF2DC';
     ctx.fill();
     // Decorative top & bottom crimson double menu dividers
     const chIdx = engine.getCurrentSagaChapterIndex();
-    const curCh = getSagaChapter(chIdx, engine.save.saga.activeRegion);
-    const chStars = getChapterStars(progress, chIdx, engine.save.saga.activeRegion, difficulty);
+    const curCh = getSagaChapter(chIdx, regionId);
+    const chStars = getChapterStars(progress, chIdx, regionId, difficulty);
 
     drawMenuDivider(ctx, SAGA_PAPER_CENTER, pageTop + 8, 162, true);
     drawMenuDivider(ctx, SAGA_PAPER_CENTER, pageTop + headerH - 6, 174, true);
 
-    if (activeTabId === 'bdg') {
+    if (isPlayableTab) {
       const prevRect = { x: SAGA_PAPER_LEFT + 12, y: pageTop + 17, w: 32, h: 30 };
       const prevDisabled = chIdx <= 0;
       const prevPressed = pressedId === 'saga_prev_chapter';
@@ -1878,7 +2077,7 @@ export class SagaMapRenderer {
       if (!prevDisabled) registry.add('saga_prev_chapter', prevRect);
 
       const nextRect = { x: SAGA_PAPER_RIGHT - 44, y: pageTop + 17, w: 32, h: 30 };
-      const nextDisabled = chIdx >= SAGA_REGIONS.bandung.chapters.length - 1;
+      const nextDisabled = chIdx >= region.chapters.length - 1;
       const nextPressed = pressedId === 'saga_next_chapter';
       drawButton(ctx, nextRect, '', {
         theme: 'wood',
@@ -1906,12 +2105,13 @@ export class SagaMapRenderer {
         15.5,
         11,
         900,
-        difficulty === 'pedas' ? '#B91C1C' : '#7E2318',
+        difficulty === 'pedas' ? '#B91C1C' : regionId === 'jabar' ? '#8A321B' : '#7E2318',
         '#FFFDF2',
         0,
       );
       ctx.font = fontSpec(800, 10.5);
-      ctx.fillStyle = difficulty === 'pedas' ? '#9A3412' : '#9C5E22';
+      ctx.fillStyle =
+        difficulty === 'pedas' ? '#9A3412' : regionId === 'jabar' ? '#9A4A2E' : '#9C5E22';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
@@ -2070,7 +2270,7 @@ export class SagaMapRenderer {
     );
 
     const coinX = starPillX + starPillW + 6;
-    const jumpW = activeTabId === 'bdg' ? 40 : 0;
+    const jumpW = isPlayableTab ? 40 : 0;
     const coinW = Math.max(82, maxHeaderX - coinX - (jumpW > 0 ? jumpW + 6 : 0));
     drawRoundedRect(ctx, coinX, topY + 2, coinW, 38, 12, 'rgba(30, 14, 5, 0.35)');
     drawRoundedRect(ctx, coinX, topY, coinW, 38, 12, '#734121', '#2B1306', 2.2);
@@ -2090,7 +2290,7 @@ export class SagaMapRenderer {
       'left',
     );
 
-    if (activeTabId === 'bdg') {
+    if (isPlayableTab) {
       const jumpRect = { x: coinX + coinW + 6, y: topY, w: jumpW, h: 38 };
       const jumpPressed = pressedId === 'saga_jump_active';
       drawButton(ctx, jumpRect, '', {
@@ -2125,7 +2325,7 @@ export class SagaMapRenderer {
     }
 
     // 9. Rustic Bottom Wooden Dock (full-bleed horizontally & downward!)
-    const activeId = getNextUnfinishedStageId(progress, difficulty);
+    const activeId = getNextUnfinishedStageId(progress, difficulty, regionId);
     ctx.fillStyle = 'rgba(28, 12, 4, 0.88)';
     ctx.fillRect(bleed.left, dockTop - 6, bleed.width, bleed.bottom - dockTop + 6);
     ctx.fillStyle = '#8F5B32';
@@ -2190,12 +2390,7 @@ export class SagaMapRenderer {
     ctx.restore();
     registry.add('open_daily_missions', dailyRect);
 
-    const dcState = engine.save.dailyChallenge;
-    const claimableDaily =
-      countClaimableDailyRewards(engine.save.dailyMissions) +
-      (canClaimStreakChest(dcState, 3) ? 1 : 0) +
-      (canClaimStreakChest(dcState, 7) ? 1 : 0) +
-      (!dcState.todayCleared ? 1 : 0);
+    const claimableDaily = countAllDailyHubBadges(engine.save);
     if (claimableDaily > 0) {
       ctx.save();
       ctx.fillStyle = '#E11D48';
@@ -2213,23 +2408,31 @@ export class SagaMapRenderer {
       ctx.restore();
     }
 
+    const isJbrLocked = regionId === 'jabar' && !regionUnlocked;
+    const playLabel = isJbrLocked
+      ? tastingAvailable
+        ? s.jbrTastingPlayBtn
+        : formatTemplate(s.sagaContinueStage, { n: 1 })
+      : `${formatTemplate(s.sagaContinueStage, { n: activeId })} ▶`;
+    const playTheme = isJbrLocked
+      ? tastingAvailable
+        ? 'gold'
+        : 'slate'
+      : difficulty === 'pedas'
+        ? 'crimson'
+        : 'emerald';
     const playRect = { x: 226, y: dockTop + 4, w: LOGICAL_WIDTH - 242, h: 54 };
-    drawButton(
-      ctx,
-      playRect,
-      `${formatTemplate(s.sagaContinueStage, { n: activeId })} ▶`,
-      {
-        theme: difficulty === 'pedas' ? 'crimson' : 'emerald',
-        fontSize: 16,
-        radius: 14,
-        pressed: pressedId === 'saga_quick_play',
-      },
-    );
+    drawButton(ctx, playRect, playLabel, {
+      theme: playTheme,
+      fontSize: 16,
+      radius: 14,
+      pressed: pressedId === 'saga_quick_play',
+    });
     registry.add('saga_quick_play', playRect);
 
     // 10. Pre-Level Bottom Sheet ("Kertas Pesanan") when a stage node is selected
     if (engine.sagaSelectedStageId !== null) {
-      const stage = getSagaStage(engine.sagaSelectedStageId, engine.save.saga.activeRegion);
+      const stage = getSagaStage(engine.sagaSelectedStageId, regionId);
       this.drawOrderSheet(ctx, engine, assets, s, stage, registry, pressedId, viewSafeBottom, bleed);
     }
   }

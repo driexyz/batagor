@@ -2,14 +2,17 @@ import type {
   AchievementId,
   BladeId,
   BoardId,
+  EntityId,
   Locale,
+  RegionId,
   RevisitClaimState,
   SagaRegionProgress,
   SagaSaveState,
   SaveData,
+  TitleBadgeId,
 } from '../types/contracts';
 import { ACHIEVEMENT_LIST } from './achievements';
-import { BLADE_DEFS, BOARD_DEFS } from './catalog';
+import { BLADE_DEFS, BOARD_DEFS, ENTITY_DEFS } from './catalog';
 import {
   createDefaultDailyChallenge,
   sanitizeDailyChallenge,
@@ -19,16 +22,32 @@ import {
   getLocalDateKey,
   sanitizeDailyMissions,
 } from './dailyMissions';
+import {
+  createDefaultCheckIn,
+  isBladeTrialActive,
+  sanitizeCheckIn,
+} from './retention';
 
 export const SAVE_STORAGE_KEY = 'batagor_master_save_v1';
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 const MAX_BANDUNG_STAGES = 70;
+const MAX_JABAR_STAGES = 40;
 
 const VALID_BLADE_IDS = Object.keys(BLADE_DEFS) as BladeId[];
 const VALID_BOARD_IDS = Object.keys(BOARD_DEFS) as BoardId[];
-const VALID_VAULT_STARS = new Set<number>([15, 35, 60, 85, 105, 125, 145, 165, 185, 210]);
-const VALID_BOSS_STAGES = new Set<number>([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70]);
+const VALID_BANDUNG_VAULTS = new Set<number>([15, 35, 60, 85, 105, 125, 145, 165, 185, 210]);
+const VALID_BANDUNG_BOSSES = new Set<number>([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70]);
+const VALID_JABAR_VAULTS = new Set<number>([15, 35, 60, 90, 120]);
+const VALID_JABAR_BOSSES = new Set<number>([5, 10, 15, 20, 25, 30, 35, 40]);
 const VALID_ACHIEVEMENTS = new Set<AchievementId>(ACHIEVEMENT_LIST);
+const VALID_TITLE_BADGES = new Set<TitleBadgeId>([
+  'juragan_tur',
+  'golden_crown',
+  'sultan_pedas',
+  'stempel_emas',
+  'kolektor_resep',
+  'kelana_jabar',
+]);
 
 function isBladeId(value: unknown): value is BladeId {
   return typeof value === 'string' && (VALID_BLADE_IDS as string[]).includes(value);
@@ -82,17 +101,23 @@ export function createDefaultSagaState(): SagaSaveState {
     activeRegion: 'bandung',
     regions: {
       bandung: createDefaultSagaRegionProgress(),
+      jabar: createDefaultSagaRegionProgress(),
     },
   };
 }
 
-function sanitizeSagaRegionProgress(raw: unknown): SagaRegionProgress {
+function sanitizeSagaRegionProgress(
+  raw: unknown,
+  maxStages: number,
+  validVaults: Set<number>,
+  validBosses: Set<number>,
+): SagaRegionProgress {
   if (!raw || typeof raw !== 'object') {
     return createDefaultSagaRegionProgress();
   }
   const obj = raw as Record<string, unknown>;
   const highestRaw = safeNonNegativeInt(obj.highestUnlocked, 1);
-  const highestUnlocked = Math.max(1, Math.min(MAX_BANDUNG_STAGES, highestRaw));
+  const highestUnlocked = Math.max(1, Math.min(maxStages, highestRaw));
 
   const stars: Record<string, number> = {};
   if (obj.stars && typeof obj.stars === 'object') {
@@ -103,7 +128,7 @@ function sanitizeSagaRegionProgress(raw: unknown): SagaRegionProgress {
       if (
         Number.isInteger(stageId) &&
         stageId >= 1 &&
-        stageId <= MAX_BANDUNG_STAGES &&
+        stageId <= maxStages &&
         typeof val === 'number' &&
         Number.isFinite(val) &&
         val >= 1
@@ -116,7 +141,7 @@ function sanitizeSagaRegionProgress(raw: unknown): SagaRegionProgress {
   const vaultSet = new Set<number>();
   if (Array.isArray(obj.claimedVaults)) {
     for (const v of obj.claimedVaults) {
-      if (typeof v === 'number' && VALID_VAULT_STARS.has(v)) {
+      if (typeof v === 'number' && validVaults.has(v)) {
         vaultSet.add(v);
       }
     }
@@ -125,7 +150,7 @@ function sanitizeSagaRegionProgress(raw: unknown): SagaRegionProgress {
   const bossSet = new Set<number>();
   if (Array.isArray(obj.claimedBossChests)) {
     for (const b of obj.claimedBossChests) {
-      if (typeof b === 'number' && VALID_BOSS_STAGES.has(b)) {
+      if (typeof b === 'number' && validBosses.has(b)) {
         bossSet.add(b);
       }
     }
@@ -140,7 +165,7 @@ function sanitizeSagaRegionProgress(raw: unknown): SagaRegionProgress {
       if (
         Number.isInteger(stageId) &&
         stageId >= 1 &&
-        stageId <= MAX_BANDUNG_STAGES &&
+        stageId <= maxStages &&
         typeof val === 'number' &&
         Number.isFinite(val) &&
         val >= 1
@@ -168,10 +193,22 @@ function sanitizeSagaState(raw: unknown): SagaSaveState {
     obj.regions && typeof obj.regions === 'object'
       ? (obj.regions as Record<string, unknown>)
       : {};
+  const activeRegion: RegionId = obj.activeRegion === 'jabar' ? 'jabar' : 'bandung';
   return {
-    activeRegion: 'bandung',
+    activeRegion,
     regions: {
-      bandung: sanitizeSagaRegionProgress(regionsRaw.bandung),
+      bandung: sanitizeSagaRegionProgress(
+        regionsRaw.bandung,
+        MAX_BANDUNG_STAGES,
+        VALID_BANDUNG_VAULTS,
+        VALID_BANDUNG_BOSSES,
+      ),
+      jabar: sanitizeSagaRegionProgress(
+        regionsRaw.jabar,
+        MAX_JABAR_STAGES,
+        VALID_JABAR_VAULTS,
+        VALID_JABAR_BOSSES,
+      ),
     },
   };
 }
@@ -182,6 +219,32 @@ function sanitizeAchievements(raw: unknown): AchievementId[] {
   for (const item of raw) {
     if (typeof item === 'string' && VALID_ACHIEVEMENTS.has(item as AchievementId)) {
       seen.add(item as AchievementId);
+    }
+  }
+  return Array.from(seen);
+}
+
+function sanitizeEntityCountMap(raw: unknown, maxVal = 9999999): Partial<Record<EntityId, number>> {
+  const out: Partial<Record<EntityId, number>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const obj = raw as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (key in ENTITY_DEFS) {
+      const val = safeNonNegativeInt(obj[key], 0);
+      if (val > 0) {
+        out[key as EntityId] = Math.min(maxVal, val);
+      }
+    }
+  }
+  return out;
+}
+
+function sanitizeTitleBadges(raw: unknown): TitleBadgeId[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<TitleBadgeId>();
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_TITLE_BADGES.has(item as TitleBadgeId)) {
+      seen.add(item as TitleBadgeId);
     }
   }
   return Array.from(seen);
@@ -209,6 +272,11 @@ export function createDefaultSave(
     dailyMissions: generateDailyMissions(dateKey),
     dailyChallenge: createDefaultDailyChallenge(dateKey),
     unlockedAchievements: [],
+    checkIn: createDefaultCheckIn(),
+    snackCounts: {},
+    snackMasteryClaimed: {},
+    unlockedTitleBadges: [],
+    jbrTastingTicketUsed: false,
   };
 }
 
@@ -248,9 +316,11 @@ export function loadSave(
       }
     }
   }
+  const checkIn = sanitizeCheckIn(obj.checkIn);
   const unlockedBlades = Array.from(unlockedBladesSet);
   const equippedBlade =
-    isBladeId(obj.equippedBlade) && unlockedBladesSet.has(obj.equippedBlade)
+    isBladeId(obj.equippedBlade) &&
+    (unlockedBladesSet.has(obj.equippedBlade) || isBladeTrialActive(checkIn, obj.equippedBlade))
       ? obj.equippedBlade
       : 'pisau_dapur';
 
@@ -271,6 +341,23 @@ export function loadSave(
   const locale: Locale =
     obj.locale === 'en' || obj.locale === 'id' ? obj.locale : defaultLocale;
 
+  const saga = sanitizeSagaState(obj.saga);
+  const unlockedTitleBadges = sanitizeTitleBadges(obj.unlockedTitleBadges);
+  // Losslessly backfill Bandung Star Vault badges for migrated v2/v3 saves
+  const bdgStars = Object.values(saga.regions.bandung.stars).reduce(
+    (acc, v) => acc + Math.min(3, Math.max(0, v)),
+    0,
+  );
+  if (bdgStars >= 60 && !unlockedTitleBadges.includes('juragan_tur')) {
+    unlockedTitleBadges.push('juragan_tur');
+  }
+  if (bdgStars >= 105 && !unlockedTitleBadges.includes('golden_crown')) {
+    unlockedTitleBadges.push('golden_crown');
+  }
+  if (bdgStars >= 210 && !unlockedTitleBadges.includes('sultan_pedas')) {
+    unlockedTitleBadges.push('sultan_pedas');
+  }
+
   return {
     version: SAVE_VERSION,
     coins: safeNonNegativeInt(obj.coins, 0),
@@ -285,10 +372,15 @@ export function loadSave(
     voiceEnabled: typeof obj.voiceEnabled === 'boolean' ? obj.voiceEnabled : true,
     revisitClaims: sanitizeClaims(obj.revisitClaims),
     totalSliced: safeNonNegativeInt(obj.totalSliced, 0),
-    saga: sanitizeSagaState(obj.saga),
+    saga,
     dailyMissions: sanitizeDailyMissions(obj.dailyMissions, dateKey),
     dailyChallenge: sanitizeDailyChallenge(obj.dailyChallenge, dateKey),
     unlockedAchievements: sanitizeAchievements(obj.unlockedAchievements),
+    checkIn,
+    snackCounts: sanitizeEntityCountMap(obj.snackCounts),
+    snackMasteryClaimed: sanitizeEntityCountMap(obj.snackMasteryClaimed, 4),
+    unlockedTitleBadges,
+    jbrTastingTicketUsed: Boolean(obj.jbrTastingTicketUsed),
   };
 }
 

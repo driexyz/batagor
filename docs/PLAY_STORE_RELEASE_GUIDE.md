@@ -1,6 +1,6 @@
-# Panduan Rilis Google Play Store — Batagor Slayer `v1.7.0` (`DarDerDor Games`)
+# Panduan Rilis Google Play Store — Batagor Slayer `v1.8.0` (`DarDerDor Games`)
 
-Panduan praktis langkah demi langkah dari nol sampai **Live di Google Play Store** untuk **`com.darderdor.batagorslayer`** (`versionCode 11`, Android 16 / API 36).
+Panduan praktis langkah demi langkah dari nol sampai **Live di Google Play Store** untuk **`com.darderdor.batagorslayer`** (`versionCode 12`, Android 16 / API 36).
 
 > **Keunggulan akun 2017:** Karena akun developer **DarDerDor Games** dibuat tahun 2017, Anda **tidak wajib** melewati Closed Testing 12 tester × 14 hari — aplikasi bisa langsung diajukan ke track **Production** (tetap disarankan uji cepat 1× di **Internal Testing** untuk cek iklan & Play Games!).
 
@@ -46,7 +46,7 @@ Panduan praktis langkah demi langkah dari nol sampai **Live di Google Play Store
    ```bash
    keytool -list -v -keystore android/darderdor-upload.jks -alias batagorslayer
    ```
-4. Catatan: build `.aab` di `releases/batagor-slayer-v1.7.0-unsigned.aab` masih **unsigned** untuk referensi. Setelah Langkah 4 & 5 (ID AdMob & GPGS produksi terisi), jalankan perintah ini di komputer lokal untuk menghasilkan `.aab` **signed** siap unggah:
+4. Catatan: build `.aab` di `releases/batagor-slayer-v1.8.0-unsigned.aab` masih **unsigned** untuk referensi. Setelah Langkah 4 & 5 (ID AdMob & GPGS produksi terisi), jalankan perintah ini di komputer lokal untuk menghasilkan `.aab` **signed** siap unggah:
    ```bash
    npm run build:android:aab
    ```
@@ -126,7 +126,7 @@ Gunakan tabel contekan di Bagian 4 [`docs/PLAY_STORE_LISTING.md`](./PLAY_STORE_L
 ## Langkah 8 — Upload Signed `.aab` & Rilis!
 1. Masuk ke **Release → Testing → Internal testing** (disarankan) atau langsung **Production → Create new release**.
 2. Biarkan **Google Play App Signing** aktif (default).
-3. Unggah `android/app/build/outputs/bundle/release/app-release.aab` (`versionCode 11`, `versionName 1.7.0`).
+3. Unggah `android/app/build/outputs/bundle/release/app-release.aab` (`versionCode 12`, `versionName 1.8.0`).
 4. Tempel **Release Notes** dari Bagian 2 [`docs/PLAY_STORE_LISTING.md`](./PLAY_STORE_LISTING.md).
 5. Klik **Next → Save → Send for review**! Review pertama biasanya selesai dalam **1–3 hari kerja**.
 
@@ -139,4 +139,4 @@ Gunakan tabel contekan di Bagian 4 [`docs/PLAY_STORE_LISTING.md`](./PLAY_STORE_L
 - [ ] Jika GPGS aktif: `achievements-import*.zip` sudah di-import, 2 Leaderboard dibuat, ID produksi sudah terpasang, `.aab` di-rebuild setelahnya, dan **Play Games Services → Publish** sudah diklik.
 - [ ] `icon-512x512.png`, `feature-graphic-1024x500.png`, dan 6 screenshot `1080×1920` sudah terunggah.
 - [ ] Seluruh deklarasi App Content (Privacy Policy, Ads, IARC, Target Audience `13+`, Data Safety, `AD_ID`) hijau semua.
-- [ ] Signed `.aab` (`versionCode 11`) sudah lulus upload tanpa error dan lolos uji instalasi di HP fisik.
+- [ ] Signed `.aab` (`versionCode 12`) sudah lulus upload tanpa error dan lolos uji instalasi di HP fisik.

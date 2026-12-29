@@ -39,6 +39,13 @@ if (import.meta.env.DEV) {
     sagaStage: (stageId = 8) => app.startSagaStageForDev(stageId),
     sagaVictory: (stageId = 5, stars: 1 | 2 | 3 = 3) =>
       app.previewSagaVictoryForDev(stageId, stars),
+    dailyCheckIn: () => app.previewDailyCheckInForDev(),
+    recipeBook: (selectEntityId?: string) => app.previewRecipeBookForDev(selectEntityId),
+    jbrMap: (mode: 'unlocked' | 'tasting' | 'locked' = 'unlocked') =>
+      app.previewJbrMapForDev(mode),
+    jbrLive: () => app.previewJbrLiveForDev(),
+    titleWithShopDot: () => app.previewTitleWithShopDotForDev(),
+    gameOverNearMission: () => app.previewGameOverNearMissionForDev(),
   };
 
   const params = new URLSearchParams(window.location.search);

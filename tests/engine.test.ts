@@ -390,8 +390,8 @@ describe('Combo batch window (220ms) and Sundanese tiers', () => {
   it('maps exact combo counts to Sundanese tier identifiers', () => {
     expect(getComboTier(3)).toBe('mantap');
     expect(getComboTier(4)).toBe('raoseun');
-    expect(getComboTier(5)).toBe('lada_pisan');
-    expect(getComboTier(6)).toBe('lada_pisan');
+    expect(getComboTier(5)).toBe('wareug_pisan');
+    expect(getComboTier(6)).toBe('wareug_pisan');
     expect(getComboTier(7)).toBe('gaskeun');
     expect(getComboTier(10)).toBe('gaskeun');
   });
@@ -414,8 +414,8 @@ describe('Combo batch window (220ms) and Sundanese tiers', () => {
   it.each([
     { count: 3, tier: 'mantap' },
     { count: 4, tier: 'raoseun' },
-    { count: 5, tier: 'lada_pisan' },
-    { count: 6, tier: 'lada_pisan' },
+    { count: 5, tier: 'wareug_pisan' },
+    { count: 6, tier: 'wareug_pisan' },
     { count: 7, tier: 'gaskeun' },
     { count: 8, tier: 'gaskeun' },
   ] as const)(

@@ -1,10 +1,21 @@
 # Roadmap — Batagor Master (TikTok) & Batagor Slayer (Android)
 
-Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — batas ketat `4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.7.0` / `versionCode 11`).
+Dokumen ini merangkum rencana pengembangan berkelanjutan untuk **Batagor Master** (TikTok Native Mini Games — batas ketat `4.00 MB`) dan **Batagor Slayer** (Android / Google Play — `com.darderdor.batagorslayer`, DarDerDor Games, saat ini `v1.8.0` / `versionCode 12`).
 
 ---
 
 ## Rilis Saat Ini
+
+### v1.8.0 — Absen Warung, Buku Resep, Tur Jawa Barat (`JBR`), Siomay Kukus Hangat & `WAREUG PISAN!`
+
+Fokus: memperkuat retensi D1–D7 & *coin sink* jangka menengah, membuka provinsi kedua (**Tur Jawa Barat**), memoles logika makanan dengan redesign **Siomay Kukus Hangat**, dan menyempurnakan eskalasi kombo Sunda tanpa mengorbankan 60 FPS atau batas `4.00 MB` TikTok.
+
+- **Absen Warung 7 Hari & Kupon Cuti (Streak Shield + Rescue)**: stempel kumulatif anti hangus (`+50` → `+400` + lencana `stempel_emas`, siklus 1+ `+500`), Hari ke-3 `1× Kupon Cuti`, Hari ke-5 uji coba pisau `24 jam`, beli `Kupon Cuti` (`150 Koin`, maks `3/3`) untuk auto-save celah 1 hari (`gap === 2`) + opsi Rewarded Ad `streak_rescue`.
+- **Buku Resep Mang (23 Entri · 4 Tier)**: tab `RESEP` di `LIGA JURAGAN`, grid `3×3` berhalaman (`3` hal), siluet `???`, popover *lore* EN/ID, klaim koin Tier 1–4 (`+25/+50/+100/+150`), dan lencana `kolektor_resep`.
+- **Tur Jawa Barat (`JBR` · 40 Stage / 120★) & 4 Jajanan Baru**: Bab Subang (*Nanas Madu* magnet kombo), Cirebon (*Udang Pesisir* `+2` poin/`+1` koin), Garut (*Kerupuk Seblak Rafael* `+0.18 dtk` jendela kombo + SFX `seblak_crunch.mp3`), Tasikmalaya (*Kupat Tahu* bonus tahu non-rekursif), **Tiket Cicip Subang 1-1** (usai BDG Stage 15), 4 board/landmark JBR, washi tape Mega Mendung, dan 2 pisau baru (`pisau_nanas`, `kujang_sunda`).
+- **Redesign `batagor_kuah` → Siomay Kukus Hangat**: sprite kukus putih-krem baru (`0` bocor magenta, `0.0%` white edge) menggantikan potongan mangkok keramik agar 100% tumpukan piring berupa makanan asli; copy ID/EN (`SIOMAY KUKUS!` / `WARM SIOMAY!`), lore, dan fallback vektor diperbarui.
+- **Share Card v2, Micro-Hooks & `WAREUG PISAN!`**: stempel region `BDG`/`JBR`, kapsul Streak Flame, lencana judul terpadu, bonus bagikan harian `+25 Koin`, D1 Smart Entry (swipe item Title → Stage `1-1` + hook Hari ke-2), titik emas tombol Toko, strip misi `≥ 70%` di Game Over, `ui_atlas.png` `512×320`, serta kombo `5–6×` **`WAREUG PISAN!`**.
+- **Verifikasi `v1.8.0`**: `typecheck` 0 error, `vitest` **12/12 file (99/99 tes)** PASS, `dist/ttmg` **`3.05 MB / 4.00 MB`** (`136` file, `audit:ttmg` PASS), `revisit-reward-koin-180.png` `180×180 colorType=6`, Android `assembleDebug bundleRelease` **`BUILD SUCCESSFUL`**, QA visual Playwright multi-resolusi (`9:16`, `20:9` inset `36px/24px`, `4:3`) `0` error & `0` bar `#1C120D`.
 
 ### v1.7.0 — Polish Anti-AI-Slop, Multi-Resolusi Full-Bleed & Overhaul UI/VFX
 
@@ -150,8 +161,8 @@ Disusun dari audit bersama **Retention Game Designer** (ekonomi, progresi, loop 
 
 | Rilis | Tema Utama | Target Retensi (KPI) | Sink Koin Kumulatif | Estimasi `dist/ttmg` Utama |
 |---|---|---|---:|---:|
-| **`v1.7.0`** *(Live)* | Polish Anti-AI-Slop, Full-Bleed Multi-Res & UI/VFX | Baseline visual & konversi | `5.650` | **`2.43 MB / 4.00 MB`** (`1.57 MB` sisa) |
-| **`v1.8.0`** | **Absen Warung, Buku Resep & Tur Jawa Barat (`JBR`)** | D1 `+6–9pp`, D7 `+5–8pp`, survival streak `>65%` | **`11.200+`** *(+150/mgg)* | **`~2.89 MB / 4.00 MB`** (`+475 KB`, single) |
+| **`v1.7.0`** | Polish Anti-AI-Slop, Full-Bleed Multi-Res & UI/VFX | Baseline visual & konversi | `5.650` | `2.43 MB / 4.00 MB` (`1.57 MB` sisa) |
+| **`v1.8.0`** *(Live)* | **Absen Warung, Buku Resep, Tur Jawa Barat (`JBR`) & Siomay Kukus** | D1 `+6–9pp`, D7 `+5–8pp`, survival streak `>65%` | **`11.200+`** *(+150/mgg)* | **`3.05 MB / 4.00 MB`** (`0.95 MB` sisa, single) |
 | **`v1.9.0`** | **Meja Saji (Plating), Shift Malam & Tur Jawa (`JTG`+`JTM`)** | D14–D30 `+6–10pp`, durasi sesi `+25%` | **`28.250+`** | **`~3.46 MB / 4.00 MB`** (`+578 KB`, single*) |
 | **`v2.0.0`** | **Tur Nusantara (`NSR`), Festival Mingguan & Renovasi Gerobak** | D30+ `10–14%+`, retensi mingguan `>35%` | **`52.650+`** | **`~2.70 MB / 4.00 MB`** *(via `subpackages`)* |
 
@@ -177,6 +188,9 @@ Disusun dari audit bersama **Retention Game Designer** (ekonomi, progresi, loop 
 4. **Share Card v2 & Ekspansi Tunggal `ui_atlas.png` (`512×256` → `512×320`)**
    - Share Card `540×720`: kapsul *streak* kiri atas, stempel wilayah kanan atas, 1 pil Gelar Aktif terpadu, Gunung Batagor bersih di tengah, footer kode `#HARI-YYYY-MM-DD`, bonus **`+25 Koin/hari`**.
    - Tambah 1 baris (`y=256`, 8 slot `64×64`) pada `ui_atlas.png` sekaligus untuk seluruh `v1.8–v2.0` (`+~20 KB`): `calendar_stamp`, `ticket_cuti`, `recipe_book`, `share_card`, `plate_atelier`, `night_lantern`, `festival_banner`, `gerobak_wrench`.
+5. **Polish Istilah Sunda Kombo (`LADA PISAN!` → `WAREUG PISAN!`, `0 KB` aset)**
+   - Mengganti *callout* kombo tier `5–6×` dari `LADA PISAN!` menjadi **`WAREUG PISAN!`** (*"kenyang puas banget!"*) agar eskalasi kombo terasa lebih pas secara kuliner (`MANTAP! → RAOS PISAN! → WAREUG PISAN! → GASKEUN!`) dan tidak tumpang tindih dengan peringatan hazard bom cabai (`KADÉ LADA!` & `voice_kade_lada.mp3` tetap khusus hazard `cabai_bomb`).
+   - Cakupan update kode & teks saat implementasi `v1.8.0`: `src/game/i18n.ts` (`comboLadaPisan` → `comboWareugPisan`), `src/game/engine.ts` (`ComboTier`), `src/game/app.ts`, `tests/i18n.test.ts`, `tests/engine.test.ts`, dan `docs/PLAY_STORE_LISTING.md`.
 
 #### `v1.9.0` — Meja Saji (Plating Atelier), Shift Malam & Tur Jawa (`JTG` + `JTM`)
 1. **Meja Saji (`SAJIAN` — Tab 3 `TOKO WARUNG`, total sink `10.200 Koin`)**

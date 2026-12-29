@@ -45,6 +45,7 @@ ART_DIR = Path(
 HUD_SHEET = ART_DIR / "ui_icons_hud_1798341089514.jpg"
 FEAT_SHEET = ART_DIR / "ui_icons_features_1798341089721.jpg"
 AWNING_SHEET = ART_DIR / "ui_awning_strip_1798341101981.jpg"
+V180_SHEET = ART_DIR / "ui_icons_v180_1798503663637.jpg"
 
 # Reuse keying helpers from process-assets.py via direct import
 import sys
@@ -77,6 +78,17 @@ FEAT_KEYS = [
     "chest",
     "crown",
     "compass",
+]
+
+ROADMAP_KEYS = [
+    "calendar_stamp",
+    "ticket_cuti",
+    "recipe_book",
+    "share_card",
+    "plate_atelier",
+    "night_lantern",
+    "festival_banner",
+    "gerobak_wrench",
 ]
 
 
@@ -142,9 +154,9 @@ def verify_no_magenta_leaks(img: Image.Image) -> int:
 
 def main() -> None:
     UI_DIR.mkdir(parents=True, exist_ok=True)
-    atlas = Image.new("RGBA", (512, 256), (0, 0, 0, 0))
+    atlas = Image.new("RGBA", (512, 320), (0, 0, 0, 0))
 
-    print("=== Building assets/ui/ui_atlas.png (512x256 RGBA) ===")
+    print("=== Building assets/ui/ui_atlas.png (512x320 RGBA) ===")
     hud_cells = extract_grid_cells(HUD_SHEET, 4, 2)
     for idx, icon in enumerate(hud_cells):
         atlas.paste(icon, (idx * 64, 0), icon)
@@ -158,6 +170,12 @@ def main() -> None:
     awning = extract_awning_strip(AWNING_SHEET, 512, 80)
     atlas.paste(awning, (0, 128), awning)
     print("    STRIP    awning_strip     -> (0, 128, 512, 80)")
+
+    # Row 3 (y=256, 48px safety gutter from awning_strip bottom at y=208)
+    roadmap_cells = extract_grid_cells(V180_SHEET, 4, 2)
+    for idx, icon in enumerate(roadmap_cells):
+        atlas.paste(icon, (idx * 64, 256), icon)
+        print(f"    V180[{idx}] {ROADMAP_KEYS[idx]:16s} -> ({idx * 64}, 256, 64, 64)")
 
     leaks = verify_no_magenta_leaks(atlas)
     assert leaks == 0, f"Found {leaks} magenta leak pixels in ui_atlas.png!"

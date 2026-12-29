@@ -14,7 +14,11 @@ function collectLeafEntries(
   for (const key of Object.keys(obj).sort()) {
     const fullKey = prefix ? `${prefix}.${key}` : key;
     const value = obj[key];
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i += 1) {
+        entries.push({ key: `${fullKey}[${i}]`, value: value[i] });
+      }
+    } else if (value !== null && typeof value === 'object') {
       entries.push(...collectLeafEntries(value as Record<string, unknown>, fullKey));
     } else {
       entries.push({ key: fullKey, value });
@@ -46,7 +50,7 @@ describe('i18n EN/ID bundle parity', () => {
       const strings = getStrings(locale);
       expect(strings.comboMantap).toBe('MANTAP!');
       expect(strings.comboRaoseun).toBe('RAOS PISAN!');
-      expect(strings.comboLadaPisan).toBe('LADA PISAN!');
+      expect(strings.comboWareugPisan).toBe('WAREUG PISAN!');
       expect(strings.comboGaskeun).toBe('GASKEUN!');
       expect(strings.reviveTitle).toBe('KADÉ LADA!');
       expect(strings.cabaiTitle).toBe('KADÉ LADA!');
@@ -77,8 +81,8 @@ describe('i18n EN/ID bundle parity', () => {
       'ADA 24 BARANG NYASAR!',
     );
     expect(formatTemplate(getStrings('en').platingComedyShort, { n: 5 })).toBe('+5 PROPS');
-    expect(getStrings('id').kuahTitle).toBe('BATAGOR KUAH!');
-    expect(getStrings('en').kuahTitle).toBe('HOT BROTH!');
+    expect(getStrings('id').kuahTitle).toBe('SIOMAY KUKUS!');
+    expect(getStrings('en').kuahTitle).toBe('WARM SIOMAY!');
     expect(getStrings('id').pareTitle).toBe('PAHIT PISAN!');
     expect(getStrings('en').pareTitle).toBe('SO BITTER!');
     expect(getStrings('id').bladeNames.gunting_gerobak).toBe('Gunting Gerobak');
@@ -115,7 +119,7 @@ describe('i18n EN/ID bundle parity', () => {
   });
 
   it('interpolates template placeholders cleanly', () => {
-    expect(formatTemplate(getStrings('en').comboLadaPisanSub, { n: 5 })).toBe('5× COMBO');
+    expect(formatTemplate(getStrings('en').comboWareugPisanSub, { n: 5 })).toBe('5× COMBO');
     expect(formatTemplate(getStrings('id').revisitToastEducation, { coins: 250 })).toBe(
       'Bonus Kembali: +250 Koin Kacang!',
     );

@@ -1,6 +1,7 @@
 import type { PlatformCanvas } from '../types/contracts';
 import { getBoardDef } from './catalog';
 import {
+  drawAutoFitOutlinedText,
   drawOutlinedText,
   drawRoundedRect,
   drawStampBadge,
@@ -9,8 +10,9 @@ import {
 import type { GameEngine } from './engine';
 import { formatTemplate, type TranslationBundle } from './i18n';
 import type { LoadedAssets } from './renderer';
-import { getTotalSagaStars } from './sagaCatalog';
+import { getHighestTitleBadge } from './retention';
 import { fontSpec } from './typography';
+import { drawAtlasIcon } from './uiAtlas';
 
 export const SHARE_CARD_WIDTH = 540;
 export const SHARE_CARD_HEIGHT = 720;
@@ -62,8 +64,16 @@ export function renderShareCard(
   ctx.fillStyle = 'rgba(22, 10, 4, 0.52)';
   ctx.fillRect(0, 0, SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT);
 
-  // Outer frame (Golden Crown Edition if player achieved 105★ in Tur Bandung!)
-  const hasCrown = getTotalSagaStars(engine.getSagaProgress()) >= 105;
+  const activeBadge = getHighestTitleBadge(engine.save);
+  const isJabar = engine.activeSagaStage?.regionId === 'jabar';
+  const regionCode = isJabar ? 'JBR' : 'BDG';
+  const dc = engine.save.dailyChallenge;
+  const hasHighTierFrame =
+    activeBadge === 'golden_crown' ||
+    activeBadge === 'sultan_pedas' ||
+    activeBadge === 'kelana_jabar';
+
+  // Outer frame (Golden border when player holds crown / sultan / kelana_jabar)
   drawRoundedRect(
     ctx,
     14,
@@ -72,56 +82,123 @@ export function renderShareCard(
     SHARE_CARD_HEIGHT - 28,
     24,
     undefined,
-    hasCrown ? '#FFD43B' : '#E8B84B',
-    hasCrown ? 7 : 4,
+    hasHighTierFrame ? '#FFD43B' : '#E8B84B',
+    hasHighTierFrame ? 7 : 4,
   );
 
+  // Top-left Streak Flame capsule when streak > 0
+  if (dc.streak > 0) {
+    drawRoundedRect(ctx, 26, 26, 78, 30, 15, '#5C1E0B', '#FCD34D', 2);
+    if (!drawAtlasIcon(ctx, assets.icons.uiAtlas, 'flame', 44, 41, 20)) {
+      ctx.fillStyle = '#FB923C';
+      ctx.beginPath();
+      ctx.arc(44, 42, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    drawOutlinedText(
+      ctx,
+      `${dc.streak}d`,
+      74,
+      42,
+      fontSpec(900, 13),
+      '#FFF5C0',
+      '#2B1002',
+      2,
+    );
+  }
+
+  // Top-right circular tilted Region Stamp (BDG / JBR)
+  ctx.save();
+  ctx.translate(SHARE_CARD_WIDTH - 56, 54);
+  ctx.rotate(0.16);
+  const stampColor = isJabar ? '#C2512D' : '#B45309';
+  ctx.fillStyle = 'rgba(252, 242, 218, 0.90)';
+  ctx.beginPath();
+  ctx.arc(0, 0, 24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = stampColor;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 19, 0, Math.PI * 2);
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+  ctx.font = fontSpec(900, 12);
+  ctx.fillStyle = stampColor;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(regionCode, 0, 1);
+  ctx.restore();
+
   // Brand title header
-  drawOutlinedText(
+  drawAutoFitOutlinedText(
     ctx,
     brandTitle,
     SHARE_CARD_WIDTH * 0.5,
     58,
-    fontSpec(900, 32),
+    300,
+    32,
+    22,
+    900,
     '#FFD84D',
     '#2E1103',
     7,
   );
 
   // Mode / Stage Badge
+  const modeBase = isJabar ? s.modeSagaJbr : s.modeSaga;
   const badgeText =
     engine.mode === 'saga' && engine.activeSagaStage
-      ? `${s.modeSaga} • ${formatTemplate(s.sagaStageLabel, { code: engine.activeSagaStage.code })}`
+      ? `${modeBase} • ${formatTemplate(s.sagaStageLabel, { code: engine.activeSagaStage.code })}`
       : engine.mode === 'arcade'
         ? s.modeArcade
         : s.modeClassic;
-  drawRoundedRect(ctx, 110, 82, 320, 32, 16, '#4E230B', '#FFD43B', 2.2);
-  drawOutlinedText(
+  drawRoundedRect(ctx, 100, 82, 340, 32, 16, '#4E230B', '#FFD43B', 2.2);
+  drawAutoFitOutlinedText(
     ctx,
     badgeText,
     SHARE_CARD_WIDTH * 0.5,
     99,
-    fontSpec(900, 13),
+    316,
+    13,
+    10,
+    900,
     '#FFF5D1',
     '#1C0B02',
     2,
   );
 
-  if (hasCrown) {
-    drawRoundedRect(ctx, 150, 120, 240, 24, 12, '#B45309', '#FEF08A', 2);
-    drawOutlinedText(
+  // Single unified Active Title Badge pill under Mode Pill (no double stacked pills!)
+  if (activeBadge) {
+    const pillLabel = `♛ ${s.titleBadgeNames[activeBadge]}`;
+    const pillW = Math.min(280, Math.max(180, pillLabel.length * 8.6 + 32));
+    drawRoundedRect(
       ctx,
-      `♛ ${s.shareCardCrownTag}`,
+      SHARE_CARD_WIDTH * 0.5 - pillW * 0.5,
+      120,
+      pillW,
+      24,
+      12,
+      activeBadge === 'kelana_jabar' ? '#9A3412' : '#B45309',
+      '#FEF08A',
+      2,
+    );
+    drawAutoFitOutlinedText(
+      ctx,
+      pillLabel,
       SHARE_CARD_WIDTH * 0.5,
       133,
-      fontSpec(900, 11),
+      pillW - 20,
+      11,
+      9,
+      900,
       '#FFFDE0',
       '#3B1806',
       2,
     );
   }
 
-  // Spotlight halo behind Gunung Batagor
+  // Spotlight halo behind Gunung Batagor (kept clean & uncluttered!)
   ctx.save();
   ctx.fillStyle = '#FFD068';
   ctx.globalAlpha = 0.16;
@@ -202,17 +279,55 @@ export function renderShareCard(
           : s.rankPemula;
   drawStampBadge(ctx, rankLabel.toUpperCase(), 370, 616, -0.08, '#B91C1C', 0.64);
 
-  // Footer greeting
-  drawOutlinedText(
-    ctx,
-    s.serveSubtitle,
-    SHARE_CARD_WIDTH * 0.5,
-    676,
-    fontSpec(900, 18),
-    '#FFE98A',
-    '#240D02',
-    4,
-  );
+  // Footer: daily ticket-stub pill when Daily Challenge, plus greeting
+  if (engine.isDailyChallengeRun) {
+    const stubW = 196;
+    const stubX = SHARE_CARD_WIDTH * 0.5 - stubW * 0.5;
+    const stubY = 650;
+    ctx.save();
+    drawRoundedRect(ctx, stubX, stubY, stubW, 24, 6, '#FFF7E4', '#92400E', 1.8);
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = 'rgba(146, 64, 14, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(stubX + 12, stubY + 4);
+    ctx.lineTo(stubX + 12, stubY + 20);
+    ctx.moveTo(stubX + stubW - 12, stubY + 4);
+    ctx.lineTo(stubX + stubW - 12, stubY + 20);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    drawOutlinedText(
+      ctx,
+      `#HARI-${dc.todayDateKey}`,
+      SHARE_CARD_WIDTH * 0.5,
+      stubY + 12.5,
+      fontSpec(900, 11),
+      '#78350F',
+      '#FFFDF2',
+      0,
+    );
+    drawOutlinedText(
+      ctx,
+      s.serveSubtitle,
+      SHARE_CARD_WIDTH * 0.5,
+      688,
+      fontSpec(900, 16),
+      '#FFE98A',
+      '#240D02',
+      3.5,
+    );
+  } else {
+    drawOutlinedText(
+      ctx,
+      s.serveSubtitle,
+      SHARE_CARD_WIDTH * 0.5,
+      676,
+      fontSpec(900, 18),
+      '#FFE98A',
+      '#240D02',
+      4,
+    );
+  }
 
   return card;
 }
