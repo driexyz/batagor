@@ -2,17 +2,21 @@ import type {
   AchievementId,
   BladeId,
   BoardId,
+  BowlId,
   EntityId,
   Locale,
+  PlateId,
   RegionId,
   RevisitClaimState,
   SagaRegionProgress,
   SagaSaveState,
   SaveData,
   TitleBadgeId,
+  TopperId,
 } from '../types/contracts';
 import { ACHIEVEMENT_LIST } from './achievements';
 import { BLADE_DEFS, BOARD_DEFS, ENTITY_DEFS } from './catalog';
+import { BOWL_DEFS, PLATE_DEFS, TOPPER_DEFS } from './platingShop';
 import {
   createDefaultDailyChallenge,
   sanitizeDailyChallenge,
@@ -29,16 +33,21 @@ import {
 } from './retention';
 
 export const SAVE_STORAGE_KEY = 'batagor_master_save_v1';
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 const MAX_BANDUNG_STAGES = 70;
 const MAX_JABAR_STAGES = 40;
+const MAX_JATENG_STAGES = 40;
+const MAX_JATIM_STAGES = 40;
 
 const VALID_BLADE_IDS = Object.keys(BLADE_DEFS) as BladeId[];
 const VALID_BOARD_IDS = Object.keys(BOARD_DEFS) as BoardId[];
+const VALID_PLATE_IDS = Object.keys(PLATE_DEFS) as PlateId[];
+const VALID_BOWL_IDS = Object.keys(BOWL_DEFS) as BowlId[];
+const VALID_TOPPER_IDS = Object.keys(TOPPER_DEFS) as TopperId[];
 const VALID_BANDUNG_VAULTS = new Set<number>([15, 35, 60, 85, 105, 125, 145, 165, 185, 210]);
 const VALID_BANDUNG_BOSSES = new Set<number>([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70]);
-const VALID_JABAR_VAULTS = new Set<number>([15, 35, 60, 90, 120]);
-const VALID_JABAR_BOSSES = new Set<number>([5, 10, 15, 20, 25, 30, 35, 40]);
+const VALID_REGIONAL_VAULTS = new Set<number>([15, 35, 60, 90, 120]);
+const VALID_REGIONAL_BOSSES = new Set<number>([5, 10, 15, 20, 25, 30, 35, 40]);
 const VALID_ACHIEVEMENTS = new Set<AchievementId>(ACHIEVEMENT_LIST);
 const VALID_TITLE_BADGES = new Set<TitleBadgeId>([
   'juragan_tur',
@@ -47,6 +56,9 @@ const VALID_TITLE_BADGES = new Set<TitleBadgeId>([
   'stempel_emas',
   'kolektor_resep',
   'kelana_jabar',
+  'kelana_jateng',
+  'kelana_jatim',
+  'juragan_malam',
 ]);
 
 function isBladeId(value: unknown): value is BladeId {
@@ -55,6 +67,18 @@ function isBladeId(value: unknown): value is BladeId {
 
 function isBoardId(value: unknown): value is BoardId {
   return typeof value === 'string' && (VALID_BOARD_IDS as string[]).includes(value);
+}
+
+function isPlateId(value: unknown): value is PlateId {
+  return typeof value === 'string' && (VALID_PLATE_IDS as string[]).includes(value);
+}
+
+function isBowlId(value: unknown): value is BowlId {
+  return typeof value === 'string' && (VALID_BOWL_IDS as string[]).includes(value);
+}
+
+function isTopperId(value: unknown): value is TopperId {
+  return typeof value === 'string' && (VALID_TOPPER_IDS as string[]).includes(value);
 }
 
 function safeNonNegativeInt(value: unknown, fallback = 0): number {
@@ -102,6 +126,8 @@ export function createDefaultSagaState(): SagaSaveState {
     regions: {
       bandung: createDefaultSagaRegionProgress(),
       jabar: createDefaultSagaRegionProgress(),
+      jateng: createDefaultSagaRegionProgress(),
+      jatim: createDefaultSagaRegionProgress(),
     },
   };
 }
@@ -193,7 +219,12 @@ function sanitizeSagaState(raw: unknown): SagaSaveState {
     obj.regions && typeof obj.regions === 'object'
       ? (obj.regions as Record<string, unknown>)
       : {};
-  const activeRegion: RegionId = obj.activeRegion === 'jabar' ? 'jabar' : 'bandung';
+  const activeRegion: RegionId =
+    obj.activeRegion === 'jabar' ||
+    obj.activeRegion === 'jateng' ||
+    obj.activeRegion === 'jatim'
+      ? obj.activeRegion
+      : 'bandung';
   return {
     activeRegion,
     regions: {
@@ -206,8 +237,20 @@ function sanitizeSagaState(raw: unknown): SagaSaveState {
       jabar: sanitizeSagaRegionProgress(
         regionsRaw.jabar,
         MAX_JABAR_STAGES,
-        VALID_JABAR_VAULTS,
-        VALID_JABAR_BOSSES,
+        VALID_REGIONAL_VAULTS,
+        VALID_REGIONAL_BOSSES,
+      ),
+      jateng: sanitizeSagaRegionProgress(
+        regionsRaw.jateng,
+        MAX_JATENG_STAGES,
+        VALID_REGIONAL_VAULTS,
+        VALID_REGIONAL_BOSSES,
+      ),
+      jatim: sanitizeSagaRegionProgress(
+        regionsRaw.jatim,
+        MAX_JATIM_STAGES,
+        VALID_REGIONAL_VAULTS,
+        VALID_REGIONAL_BOSSES,
       ),
     },
   };
@@ -277,6 +320,16 @@ export function createDefaultSave(
     snackMasteryClaimed: {},
     unlockedTitleBadges: [],
     jbrTastingTicketUsed: false,
+    jtgTastingTicketUsed: false,
+    jtmTastingTicketUsed: false,
+    unlockedPlates: ['piring_ayam_jago'],
+    equippedPlate: 'piring_ayam_jago',
+    unlockedBowls: ['mangkok_kacang'],
+    equippedBowl: 'mangkok_kacang',
+    unlockedToppers: ['none'],
+    equippedTopper: 'none',
+    bestShiftMalamOrders: 0,
+    friendChallengesBeaten: 0,
   };
 }
 
@@ -338,12 +391,43 @@ export function loadSave(
       ? obj.equippedBoard
       : 'gerobak_klasik';
 
+  const unlockedPlatesSet = new Set<PlateId>(['piring_ayam_jago']);
+  if (Array.isArray(obj.unlockedPlates)) {
+    for (const entry of obj.unlockedPlates) {
+      if (isPlateId(entry)) unlockedPlatesSet.add(entry);
+    }
+  }
+  const unlockedPlates = Array.from(unlockedPlatesSet);
+  const equippedPlate =
+    isPlateId(obj.equippedPlate) && unlockedPlatesSet.has(obj.equippedPlate)
+      ? obj.equippedPlate
+      : 'piring_ayam_jago';
+
+  const unlockedBowlsSet = new Set<BowlId>(['mangkok_kacang']);
+  if (Array.isArray(obj.unlockedBowls)) {
+    for (const entry of obj.unlockedBowls) {
+      if (isBowlId(entry)) unlockedBowlsSet.add(entry);
+    }
+  }
+  const unlockedBowls = Array.from(unlockedBowlsSet);
+  const equippedBowl =
+    isBowlId(obj.equippedBowl) && unlockedBowlsSet.has(obj.equippedBowl)
+      ? obj.equippedBowl
+      : 'mangkok_kacang';
+
+  const unlockedToppersSet = new Set<TopperId>(['none']);
+  if (Array.isArray(obj.unlockedToppers)) {
+    for (const entry of obj.unlockedToppers) {
+      if (isTopperId(entry)) unlockedToppersSet.add(entry);
+    }
+  }
+
   const locale: Locale =
     obj.locale === 'en' || obj.locale === 'id' ? obj.locale : defaultLocale;
 
   const saga = sanitizeSagaState(obj.saga);
   const unlockedTitleBadges = sanitizeTitleBadges(obj.unlockedTitleBadges);
-  // Losslessly backfill Bandung Star Vault badges for migrated v2/v3 saves
+  // Losslessly backfill Bandung Star Vault badges & mahkota_juragan topper for migrated saves
   const bdgStars = Object.values(saga.regions.bandung.stars).reduce(
     (acc, v) => acc + Math.min(3, Math.max(0, v)),
     0,
@@ -354,9 +438,17 @@ export function loadSave(
   if (bdgStars >= 105 && !unlockedTitleBadges.includes('golden_crown')) {
     unlockedTitleBadges.push('golden_crown');
   }
-  if (bdgStars >= 210 && !unlockedTitleBadges.includes('sultan_pedas')) {
-    unlockedTitleBadges.push('sultan_pedas');
+  if (bdgStars >= 210) {
+    if (!unlockedTitleBadges.includes('sultan_pedas')) {
+      unlockedTitleBadges.push('sultan_pedas');
+    }
+    unlockedToppersSet.add('mahkota_juragan');
   }
+  const unlockedToppers = Array.from(unlockedToppersSet);
+  const equippedTopper =
+    isTopperId(obj.equippedTopper) && unlockedToppersSet.has(obj.equippedTopper)
+      ? obj.equippedTopper
+      : 'none';
 
   return {
     version: SAVE_VERSION,
@@ -381,6 +473,16 @@ export function loadSave(
     snackMasteryClaimed: sanitizeEntityCountMap(obj.snackMasteryClaimed, 4),
     unlockedTitleBadges,
     jbrTastingTicketUsed: Boolean(obj.jbrTastingTicketUsed),
+    jtgTastingTicketUsed: Boolean(obj.jtgTastingTicketUsed),
+    jtmTastingTicketUsed: Boolean(obj.jtmTastingTicketUsed),
+    unlockedPlates,
+    equippedPlate,
+    unlockedBowls,
+    equippedBowl,
+    unlockedToppers,
+    equippedTopper,
+    bestShiftMalamOrders: safeNonNegativeInt(obj.bestShiftMalamOrders, 0),
+    friendChallengesBeaten: safeNonNegativeInt(obj.friendChallengesBeaten, 0),
   };
 }
 

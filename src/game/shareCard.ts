@@ -65,15 +65,27 @@ export function renderShareCard(
   ctx.fillRect(0, 0, SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT);
 
   const activeBadge = getHighestTitleBadge(engine.save);
-  const isJabar = engine.activeSagaStage?.regionId === 'jabar';
-  const regionCode = isJabar ? 'JBR' : 'BDG';
+  const activeRegion = engine.activeSagaStage?.regionId ?? 'bandung';
+  const isShift = engine.mode === 'shift';
+  const regionCode = isShift
+    ? 'SHIFT'
+    : activeRegion === 'jateng'
+      ? 'JTG'
+      : activeRegion === 'jatim'
+        ? 'JTM'
+        : activeRegion === 'jabar'
+          ? 'JBR'
+          : 'BDG';
   const dc = engine.save.dailyChallenge;
   const hasHighTierFrame =
     activeBadge === 'golden_crown' ||
     activeBadge === 'sultan_pedas' ||
-    activeBadge === 'kelana_jabar';
+    activeBadge === 'kelana_jabar' ||
+    activeBadge === 'kelana_jateng' ||
+    activeBadge === 'kelana_jatim' ||
+    activeBadge === 'juragan_malam';
 
-  // Outer frame (Golden border when player holds crown / sultan / kelana_jabar)
+  // Outer frame (Golden border when player holds high-tier title badge)
   drawRoundedRect(
     ctx,
     14,
@@ -107,11 +119,19 @@ export function renderShareCard(
     );
   }
 
-  // Top-right circular tilted Region Stamp (BDG / JBR)
+  // Top-right circular tilted Region / Mode Stamp (BDG / JBR / JTG / JTM / SHIFT)
   ctx.save();
   ctx.translate(SHARE_CARD_WIDTH - 56, 54);
   ctx.rotate(0.16);
-  const stampColor = isJabar ? '#C2512D' : '#B45309';
+  const stampColor = isShift
+    ? '#7C3AED'
+    : activeRegion === 'jateng'
+      ? '#2F6470'
+      : activeRegion === 'jatim'
+        ? '#466C3C'
+        : activeRegion === 'jabar'
+          ? '#C2512D'
+          : '#B45309';
   ctx.fillStyle = 'rgba(252, 242, 218, 0.90)';
   ctx.beginPath();
   ctx.arc(0, 0, 24, 0, Math.PI * 2);
@@ -123,7 +143,7 @@ export function renderShareCard(
   ctx.arc(0, 0, 19, 0, Math.PI * 2);
   ctx.lineWidth = 1.1;
   ctx.stroke();
-  ctx.font = fontSpec(900, 12);
+  ctx.font = fontSpec(900, isShift ? 10 : 12);
   ctx.fillStyle = stampColor;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -146,9 +166,17 @@ export function renderShareCard(
   );
 
   // Mode / Stage Badge
-  const modeBase = isJabar ? s.modeSagaJbr : s.modeSaga;
-  const badgeText =
-    engine.mode === 'saga' && engine.activeSagaStage
+  const modeBase =
+    activeRegion === 'jateng'
+      ? s.modeSagaJtg
+      : activeRegion === 'jatim'
+        ? s.modeSagaJtm
+        : activeRegion === 'jabar'
+          ? s.modeSagaJbr
+          : s.modeSaga;
+  const badgeText = isShift
+    ? s.shiftMalamTitle
+    : engine.mode === 'saga' && engine.activeSagaStage
       ? `${modeBase} • ${formatTemplate(s.sagaStageLabel, { code: engine.activeSagaStage.code })}`
       : engine.mode === 'arcade'
         ? s.modeArcade
@@ -172,6 +200,16 @@ export function renderShareCard(
   if (activeBadge) {
     const pillLabel = `♛ ${s.titleBadgeNames[activeBadge]}`;
     const pillW = Math.min(280, Math.max(180, pillLabel.length * 8.6 + 32));
+    const pillBg =
+      activeBadge === 'juragan_malam'
+        ? '#5B21B6'
+        : activeBadge === 'kelana_jateng'
+          ? '#1F4E5A'
+          : activeBadge === 'kelana_jatim'
+            ? '#2D5428'
+            : activeBadge === 'kelana_jabar'
+              ? '#9A3412'
+              : '#B45309';
     drawRoundedRect(
       ctx,
       SHARE_CARD_WIDTH * 0.5 - pillW * 0.5,
@@ -179,7 +217,7 @@ export function renderShareCard(
       pillW,
       24,
       12,
-      activeBadge === 'kelana_jabar' ? '#9A3412' : '#B45309',
+      pillBg,
       '#FEF08A',
       2,
     );
@@ -234,21 +272,24 @@ export function renderShareCard(
     }
   }
 
-  // Score + Slices + Height stat card
+  // Score (or Shift Malam orders) + Slices + Height stat card
   drawRoundedRect(ctx, 44, 536, SHARE_CARD_WIDTH - 88, 108, 18, '#FCF2DA', '#6E3B1B', 3);
-  drawOutlinedText(
+  drawAutoFitOutlinedText(
     ctx,
-    s.finalScoreLabel,
+    isShift ? s.shiftMalamButton : s.finalScoreLabel,
     144,
     562,
-    fontSpec(800, 13),
+    160,
+    13,
+    10,
+    800,
     '#754721',
     '#FFFDF2',
     0,
   );
   drawOutlinedText(
     ctx,
-    String(engine.score),
+    String(isShift ? engine.shiftOrdersCompleted : engine.score),
     144,
     604,
     fontSpec(900, 48),
@@ -257,7 +298,23 @@ export function renderShareCard(
     3,
   );
 
-  if (plating && plating.tier !== 'empty') {
+  if (isShift) {
+    ctx.font = fontSpec(800, 12);
+    ctx.fillStyle = '#5C2C14';
+    ctx.textAlign = 'center';
+    const meta =
+      plating && plating.tier !== 'empty'
+        ? `${s.finalScoreLabel} ${engine.score} · ${formatTemplate(s.platedCountLabel, { n: plating.totalSliced })}`
+        : `${s.finalScoreLabel} ${engine.score}`;
+    ctx.fillText(meta, 370, 566);
+    if (plating && plating.tier !== 'empty') {
+      const heightStr =
+        plating.heightCm >= 100
+          ? formatTemplate(s.mountainHeightM, { m: (plating.heightCm / 100).toFixed(1) })
+          : formatTemplate(s.mountainHeightCm, { cm: plating.heightCm });
+      ctx.fillText(heightStr, 370, 586);
+    }
+  } else if (plating && plating.tier !== 'empty') {
     const heightStr =
       plating.heightCm >= 100
         ? formatTemplate(s.mountainHeightM, { m: (plating.heightCm / 100).toFixed(1) })
@@ -279,9 +336,14 @@ export function renderShareCard(
           : s.rankPemula;
   drawStampBadge(ctx, rankLabel.toUpperCase(), 370, 616, -0.08, '#B91C1C', 0.64);
 
-  // Footer: daily ticket-stub pill when Daily Challenge, plus greeting
-  if (engine.isDailyChallengeRun) {
-    const stubW = 196;
+  // Footer: daily ticket-stub pill, challenge code pill, plus greeting
+  const footerStubText = engine.isDailyChallengeRun
+    ? `#HARI-${dc.todayDateKey}`
+    : engine.lastGeneratedChallengeCode
+      ? formatTemplate(s.challengeCodeLabel, { code: engine.lastGeneratedChallengeCode })
+      : '';
+  if (footerStubText) {
+    const stubW = Math.min(260, Math.max(196, footerStubText.length * 9 + 40));
     const stubX = SHARE_CARD_WIDTH * 0.5 - stubW * 0.5;
     const stubY = 650;
     ctx.save();
@@ -296,12 +358,15 @@ export function renderShareCard(
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
-    drawOutlinedText(
+    drawAutoFitOutlinedText(
       ctx,
-      `#HARI-${dc.todayDateKey}`,
+      footerStubText,
       SHARE_CARD_WIDTH * 0.5,
       stubY + 12.5,
-      fontSpec(900, 11),
+      stubW - 32,
+      11,
+      9,
+      900,
       '#78350F',
       '#FFFDF2',
       0,

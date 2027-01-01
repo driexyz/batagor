@@ -125,6 +125,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
         return 'Boost Semangat (+10d)';
       case 'streak_rescue':
         return 'Selamatkan Streak';
+      case 'shift_continue':
+        return 'Lanjut Shift (+12d)';
     }
   }
   switch (placement) {
@@ -140,6 +142,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
       return 'Mercy Boost (+10s)';
     case 'streak_rescue':
       return 'Streak Rescue';
+    case 'shift_continue':
+      return 'Continue Shift (+12s)';
   }
 }
 
@@ -1270,6 +1274,14 @@ export class AndroidPlatformAdapter implements PlatformAdapter {
 
   reportReady(): void {
     // Not applicable on Android Play Store
+  }
+
+  loadSubpackage(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
+  resolveAssetUrl(path: string): string {
+    return path;
   }
 
   dispose(): void {

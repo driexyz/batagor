@@ -6,7 +6,7 @@ import {
   AndroidPlatformAdapter,
   type AndroidAppConfig,
 } from '../platform/androidAdapter';
-import type { TikTokConfig } from '../types/contracts';
+import type { BowlId, PlateId, TikTokConfig, TopperId } from '../types/contracts';
 
 const androidConfig = androidConfigJson as AndroidAppConfig;
 const fallbackConfig = tiktokConfigJson as TikTokConfig;
@@ -46,6 +46,15 @@ if (import.meta.env.DEV) {
     jbrLive: () => app.previewJbrLiveForDev(),
     titleWithShopDot: () => app.previewTitleWithShopDotForDev(),
     gameOverNearMission: () => app.previewGameOverNearMissionForDev(),
+    shopSajian: (section: 'plates' | 'bowls' | 'toppers' = 'plates') =>
+      app.previewShopSajianForDev(section),
+    shiftLive: () => app.previewShiftMalamLiveForDev(),
+    challengeModal: () => app.previewChallengeModalForDev(),
+    jtgMap: () => app.previewJtgMapForDev(),
+    jtmMap: () => app.previewJtmMapForDev(),
+    ligaJuragan: (trophyPage = 0) => app.previewLigaJuraganForDev(trophyPage),
+    customPlating: (plate: PlateId, bowl: BowlId, topper: TopperId, count = 48) =>
+      app.previewCustomPlatingForDev(plate, bowl, topper, count),
   };
 
   const params = new URLSearchParams(window.location.search);

@@ -19,6 +19,14 @@ export const ASSET_MANIFEST: AssetManifest = {
     udang_pesisir: 'assets/sprites/udang_pesisir.png',
     kerupuk_seblak: 'assets/sprites/kerupuk_seblak.png',
     kupat_tahu: 'assets/sprites/kupat_tahu.png',
+    lumpia_semarang: 'assets/sprites/lumpia_semarang.png',
+    bakpia_pathok: 'assets/sprites/bakpia_pathok.png',
+    tempe_mendoan: 'assets/sprites/tempe_mendoan.png',
+    sosis_solo: 'assets/sprites/sosis_solo.png',
+    ote_ote: 'assets/sprites/ote_ote.png',
+    sempol_malang: 'assets/sprites/sempol_malang.png',
+    tahu_walik: 'assets/sprites/tahu_walik.png',
+    brem_madiun: 'assets/sprites/brem_madiun.png',
     cabai_bomb: 'assets/sprites/cabai_bomb.png',
     batagor_gosong: 'assets/sprites/batagor_gosong.png',
     pare_pahit: 'assets/sprites/pare_pahit.png',
@@ -98,6 +106,38 @@ export const ASSET_MANIFEST: AssetManifest = {
       left: 'assets/sprites/kupat_tahu_half_l.png',
       right: 'assets/sprites/kupat_tahu_half_r.png',
     },
+    lumpia_semarang: {
+      left: 'assets/sprites/lumpia_semarang_half_l.png',
+      right: 'assets/sprites/lumpia_semarang_half_r.png',
+    },
+    bakpia_pathok: {
+      left: 'assets/sprites/bakpia_pathok_half_l.png',
+      right: 'assets/sprites/bakpia_pathok_half_r.png',
+    },
+    tempe_mendoan: {
+      left: 'assets/sprites/tempe_mendoan_half_l.png',
+      right: 'assets/sprites/tempe_mendoan_half_r.png',
+    },
+    sosis_solo: {
+      left: 'assets/sprites/sosis_solo_half_l.png',
+      right: 'assets/sprites/sosis_solo_half_r.png',
+    },
+    ote_ote: {
+      left: 'assets/sprites/ote_ote_half_l.png',
+      right: 'assets/sprites/ote_ote_half_r.png',
+    },
+    sempol_malang: {
+      left: 'assets/sprites/sempol_malang_half_l.png',
+      right: 'assets/sprites/sempol_malang_half_r.png',
+    },
+    tahu_walik: {
+      left: 'assets/sprites/tahu_walik_half_l.png',
+      right: 'assets/sprites/tahu_walik_half_r.png',
+    },
+    brem_madiun: {
+      left: 'assets/sprites/brem_madiun_half_l.png',
+      right: 'assets/sprites/brem_madiun_half_r.png',
+    },
     pesawat_kertas: {
       left: 'assets/sprites/pesawat_kertas_half_l.png',
       right: 'assets/sprites/pesawat_kertas_half_r.png',
@@ -127,6 +167,14 @@ export const ASSET_MANIFEST: AssetManifest = {
     cirebon_pelabuhan: 'assets/boards/board_cirebon.jpg',
     garut_kawah: 'assets/boards/board_garut.jpg',
     tasik_payung: 'assets/boards/board_tasik.jpg',
+    semarang_lawang: 'assets/boards/board_semarang.jpg',
+    jogja_tugu: 'assets/boards/board_jogja.jpg',
+    purwokerto_slamet: 'assets/boards/board_purwokerto.jpg',
+    solo_keraton: 'assets/boards/board_solo.jpg',
+    surabaya_suramadu: 'assets/boards/board_surabaya.jpg',
+    malang_jodipan: 'assets/boards/board_malang.jpg',
+    banyuwangi_ijen: 'assets/boards/board_banyuwangi.jpg',
+    madiun_alunalun: 'assets/boards/board_madiun.jpg',
   },
   landmarks: {
     gerobak_klasik: 'assets/landmarks/landmark_gerobak.jpg',
@@ -140,6 +188,27 @@ export const ASSET_MANIFEST: AssetManifest = {
     cirebon_pelabuhan: 'assets/landmarks/landmark_cirebon.jpg',
     garut_kawah: 'assets/landmarks/landmark_garut.jpg',
     tasik_payung: 'assets/landmarks/landmark_tasik.jpg',
+    semarang_lawang: 'assets/landmarks/landmark_semarang.jpg',
+    jogja_tugu: 'assets/landmarks/landmark_jogja.jpg',
+    purwokerto_slamet: 'assets/landmarks/landmark_purwokerto.jpg',
+    solo_keraton: 'assets/landmarks/landmark_solo.jpg',
+    surabaya_suramadu: 'assets/landmarks/landmark_surabaya.jpg',
+    malang_jodipan: 'assets/landmarks/landmark_malang.jpg',
+    banyuwangi_ijen: 'assets/landmarks/landmark_banyuwangi.jpg',
+    madiun_alunalun: 'assets/landmarks/landmark_madiun.jpg',
+  },
+  plates: {
+    piring_ayam_jago: 'assets/sprites/piring_ayam_jago.png',
+    piring_anyaman_bambu: 'assets/sprites/piring_anyaman_bambu.png',
+    piring_keramik_cirebon: 'assets/sprites/piring_keramik_cirebon.png',
+    piring_batik_jogja: 'assets/sprites/piring_batik_jogja.png',
+    piring_sultan_emas: 'assets/sprites/piring_sultan_emas.png',
+  },
+  bowls: {
+    mangkok_kacang: 'assets/sprites/mangkok_bumbu.png',
+    cobek_batu_sambal: 'assets/sprites/cobek_batu_sambal.png',
+    mangkok_cuko_palembang: 'assets/sprites/mangkok_cuko_palembang.png',
+    mangkok_kuah_emas: 'assets/sprites/mangkok_kuah_emas.png',
   },
   props: {
     plate: 'assets/sprites/piring_ayam_jago.png',
@@ -153,6 +222,7 @@ export const ASSET_MANIFEST: AssetManifest = {
     revisitReward180: 'assets/icons/revisit-reward-koin-180.png',
     logo: 'assets/icons/logo.png',
     uiAtlas: 'assets/ui/ui_atlas.png',
+    toppersAtlas: 'assets/ui/toppers_atlas.png',
   },
   audio: {
     swipe_1: 'assets/audio/swipe_1.mp3',
@@ -190,3 +260,101 @@ export const ASSET_MANIFEST: AssetManifest = {
     bgm_gerobak: 'assets/audio/bgm_gerobak.mp3',
   },
 };
+
+import type { RegionId, SubpackageId } from '../types/contracts';
+
+export const REGION_SUBPACKAGES: Record<RegionId, SubpackageId | null> = {
+  bandung: null,
+  jabar: 'jbr',
+  jateng: 'jtg',
+  jatim: 'jtm',
+};
+
+export const SUBPACKAGE_ASSET_PATHS: Record<SubpackageId, readonly string[]> = {
+  jbr: [
+    'assets/sprites/nanas_madu.png',
+    'assets/sprites/nanas_madu_half_l.png',
+    'assets/sprites/nanas_madu_half_r.png',
+    'assets/sprites/udang_pesisir.png',
+    'assets/sprites/udang_pesisir_half_l.png',
+    'assets/sprites/udang_pesisir_half_r.png',
+    'assets/sprites/kerupuk_seblak.png',
+    'assets/sprites/kerupuk_seblak_half_l.png',
+    'assets/sprites/kerupuk_seblak_half_r.png',
+    'assets/sprites/kupat_tahu.png',
+    'assets/sprites/kupat_tahu_half_l.png',
+    'assets/sprites/kupat_tahu_half_r.png',
+    'assets/boards/board_subang.jpg',
+    'assets/boards/board_cirebon.jpg',
+    'assets/boards/board_garut.jpg',
+    'assets/boards/board_tasik.jpg',
+    'assets/landmarks/landmark_subang.jpg',
+    'assets/landmarks/landmark_cirebon.jpg',
+    'assets/landmarks/landmark_garut.jpg',
+    'assets/landmarks/landmark_tasik.jpg',
+  ],
+  jtg: [
+    'assets/sprites/lumpia_semarang.png',
+    'assets/sprites/lumpia_semarang_half_l.png',
+    'assets/sprites/lumpia_semarang_half_r.png',
+    'assets/sprites/bakpia_pathok.png',
+    'assets/sprites/bakpia_pathok_half_l.png',
+    'assets/sprites/bakpia_pathok_half_r.png',
+    'assets/sprites/tempe_mendoan.png',
+    'assets/sprites/tempe_mendoan_half_l.png',
+    'assets/sprites/tempe_mendoan_half_r.png',
+    'assets/sprites/sosis_solo.png',
+    'assets/sprites/sosis_solo_half_l.png',
+    'assets/sprites/sosis_solo_half_r.png',
+    'assets/boards/board_semarang.jpg',
+    'assets/boards/board_jogja.jpg',
+    'assets/boards/board_purwokerto.jpg',
+    'assets/boards/board_solo.jpg',
+    'assets/landmarks/landmark_semarang.jpg',
+    'assets/landmarks/landmark_jogja.jpg',
+    'assets/landmarks/landmark_purwokerto.jpg',
+    'assets/landmarks/landmark_solo.jpg',
+  ],
+  jtm: [
+    'assets/sprites/ote_ote.png',
+    'assets/sprites/ote_ote_half_l.png',
+    'assets/sprites/ote_ote_half_r.png',
+    'assets/sprites/sempol_malang.png',
+    'assets/sprites/sempol_malang_half_l.png',
+    'assets/sprites/sempol_malang_half_r.png',
+    'assets/sprites/tahu_walik.png',
+    'assets/sprites/tahu_walik_half_l.png',
+    'assets/sprites/tahu_walik_half_r.png',
+    'assets/sprites/brem_madiun.png',
+    'assets/sprites/brem_madiun_half_l.png',
+    'assets/sprites/brem_madiun_half_r.png',
+    'assets/boards/board_surabaya.jpg',
+    'assets/boards/board_malang.jpg',
+    'assets/boards/board_banyuwangi.jpg',
+    'assets/boards/board_madiun.jpg',
+    'assets/landmarks/landmark_surabaya.jpg',
+    'assets/landmarks/landmark_malang.jpg',
+    'assets/landmarks/landmark_banyuwangi.jpg',
+    'assets/landmarks/landmark_madiun.jpg',
+  ],
+};
+
+const ASSET_TO_SUBPACKAGE: Record<string, SubpackageId> = {};
+(['jbr', 'jtg', 'jtm'] as SubpackageId[]).forEach((sub) => {
+  for (const p of SUBPACKAGE_ASSET_PATHS[sub]) {
+    ASSET_TO_SUBPACKAGE[p] = sub;
+  }
+});
+
+export function getSubpackageForAsset(path: string): SubpackageId | null {
+  return ASSET_TO_SUBPACKAGE[path] ?? null;
+}
+
+export function resolvePlatformAssetUrl(
+  path: string,
+  platformKind: 'tiktok' | 'web' | 'android',
+): string {
+  if (platformKind !== 'tiktok') return path;
+  const sub = ASSET_TO_SUBPACKAGE[path];
+  return sub ? `subpackages/${sub}/${path}` : path;
+}

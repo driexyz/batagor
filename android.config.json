@@ -2,8 +2,8 @@
   "appId": "com.darderdor.batagorslayer",
   "appName": "Batagor Slayer",
   "developerName": "DarDerDor Games",
-  "versionName": "1.8.0",
-  "versionCode": 12,
+  "versionName": "1.9.0",
+  "versionCode": 13,
   "playStoreUrl": "https://play.google.com/store/apps/details?id=com.darderdor.batagorslayer",
   "admob": {
     "testing": true,
@@ -15,7 +15,8 @@
     "appId": "000000000000",
     "leaderboards": {
       "classic_high_score": "REPLACE_WITH_CLASSIC_LB_ID",
-      "arcade_high_score": "REPLACE_WITH_ARCADE_LB_ID"
+      "arcade_high_score": "REPLACE_WITH_ARCADE_LB_ID",
+      "shift_malam_orders": "REPLACE_WITH_SHIFT_MALAM_LB_ID"
     },
     "achievements": {
       "master_cibadak": "REPLACE_WITH_ACH_CIBADAK",
@@ -23,7 +24,13 @@
       "anti_tutung": "REPLACE_WITH_ACH_ANTI_TUTUNG",
       "juragan_tur_bandung": "REPLACE_WITH_ACH_JURAGAN_BANDUNG",
       "raja_pedas": "REPLACE_WITH_ACH_RAJA_PEDAS",
-      "gunung_everest": "REPLACE_WITH_ACH_GUNUNG_EVEREST"
+      "gunung_everest": "REPLACE_WITH_ACH_GUNUNG_EVEREST",
+      "kelana_jateng": "REPLACE_WITH_ACH_KELANA_JATENG",
+      "kelana_jatim": "REPLACE_WITH_ACH_KELANA_JATIM",
+      "shift_pemula": "REPLACE_WITH_ACH_SHIFT_PEMULA",
+      "shift_master": "REPLACE_WITH_ACH_SHIFT_MASTER",
+      "penantang_sejati": "REPLACE_WITH_ACH_PENANTANG_SEJATI",
+      "kolektor_meja_saji": "REPLACE_WITH_ACH_KOLEKTOR_MEJA_SAJI"
     }
   }
 }

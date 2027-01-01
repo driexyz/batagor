@@ -11,10 +11,12 @@ import {
   type RevisitRewardInfo,
   type SharePayload,
   type ShareResult,
+  type SubpackageId,
   type SystemMetrics,
   type TikTokConfig,
   type TouchPoint,
 } from '../types/contracts';
+import { resolvePlatformAssetUrl } from '../game/assetManifest';
 import { setGameFontFamily } from '../game/typography';
 import { normalizeRevisitScene } from './revisitRewards';
 import type {
@@ -971,6 +973,46 @@ export class TikTokPlatformAdapter implements PlatformAdapter {
     } catch {
       // Ignore telemetry failure
     }
+  }
+
+  resolveAssetUrl(path: string): string {
+    return resolvePlatformAssetUrl(path, 'tiktok');
+  }
+
+  loadSubpackage(name: SubpackageId, onProgress?: (progress: number) => void): Promise<boolean> {
+    const loadSub = this.api.loadSubpackage;
+    if (typeof loadSub !== 'function') {
+      onProgress?.(1);
+      return Promise.resolve(true);
+    }
+
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (ok: boolean): void => {
+        if (settled) return;
+        settled = true;
+        if (ok) onProgress?.(1);
+        resolve(ok);
+      };
+
+      try {
+        const task = loadSub({
+          name,
+          success: () => finish(true),
+          fail: () => finish(false),
+        });
+        if (task && typeof task.onProgressUpdate === 'function') {
+          task.onProgressUpdate((res) => {
+            const pct = Number(res?.progress ?? 0);
+            if (Number.isFinite(pct)) {
+              onProgress?.(Math.max(0, Math.min(1, pct > 1 ? pct / 100 : pct)));
+            }
+          });
+        }
+      } catch {
+        finish(false);
+      }
+    });
   }
 
   dispose(): void {

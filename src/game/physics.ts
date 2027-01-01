@@ -27,6 +27,7 @@ export interface WaveSpawnItem {
   apexX: number;
   apexY: number;
   isSideCannon?: boolean;
+  gravityScale?: number;
 }
 
 export function segmentIntersectsCircle(
@@ -117,7 +118,13 @@ function makeLaunchItem(
   const safeStartX = clamp(startX, PLAY_MIN_X, PLAY_MAX_X);
   const safeApexX = clamp(apexX, PLAY_MIN_X + 16, PLAY_MAX_X - 16);
   const safeApexY = clamp(apexY, APEX_MIN_Y, APEX_MAX_Y);
-  const vel = solveLaunchVelocity(safeStartX, startY, safeApexX, safeApexY, GRAVITY);
+  const gravityScale =
+    entityId === 'tempe_mendoan'
+      ? 0.78
+      : entityId === 'sempol_malang'
+        ? 1.12
+        : 1.0;
+  const vel = solveLaunchVelocity(safeStartX, startY, safeApexX, safeApexY, GRAVITY * gravityScale);
   const spinMag = 1.6 + rng() * 2.8;
   const spin = rng() < 0.5 ? -spinMag : spinMag;
   return {
@@ -125,12 +132,13 @@ function makeLaunchItem(
     startX: safeStartX,
     startY,
     vx: vel.vx,
-    vy: vel.vy,
+    vy: entityId === 'sempol_malang' ? vel.vy * 1.0 : vel.vy,
     delay,
     spin,
     apexX: safeApexX,
     apexY: safeApexY,
     isSideCannon,
+    gravityScale,
   };
 }
 

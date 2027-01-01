@@ -6,7 +6,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
 const ttmgDir = path.join(repoRoot, 'dist', 'ttmg');
-const MAX_PACKAGE_BYTES = 4 * 1024 * 1024; // 4 MB strict TikTok Mini Game budget
+const MAX_MAIN_PACKAGE_BYTES = 4 * 1024 * 1024; // 4 MB strict TikTok Mini Game main budget
+const MAX_SUBPACKAGE_BYTES = 4 * 1024 * 1024; // 4 MB per subpackage
+const MAX_TOTAL_BYTES = 20 * 1024 * 1024; // 20 MB total package budget
+const EXPECTED_SUBPACKAGES = ['jbr', 'jtg', 'jtm'];
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -34,15 +37,19 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function walkFolderSizes(rootDir) {
+function walkFolderSizes(rootDir, excludeTopDir = null) {
   const folderBytes = new Map();
   const folderFiles = new Map();
+  const relFiles = new Set();
   let totalBytes = 0;
 
   function visit(currentDir) {
     const entries = fs.readdirSync(currentDir, { withFileTypes: true });
     for (const entry of entries) {
       const fullPath = path.join(currentDir, entry.name);
+      if (excludeTopDir && currentDir === rootDir && entry.name === excludeTopDir) {
+        continue;
+      }
       if (entry.isDirectory()) {
         visit(fullPath);
       } else if (entry.isFile()) {
@@ -51,12 +58,13 @@ function walkFolderSizes(rootDir) {
         const relDir = path.relative(rootDir, currentDir) || '(root)';
         folderBytes.set(relDir, (folderBytes.get(relDir) ?? 0) + size);
         folderFiles.set(relDir, (folderFiles.get(relDir) ?? 0) + 1);
+        relFiles.add(path.relative(rootDir, fullPath).split(path.sep).join('/'));
       }
     }
   }
 
   visit(rootDir);
-  return { folderBytes, folderFiles, totalBytes };
+  return { folderBytes, folderFiles, relFiles, totalBytes };
 }
 
 function inspectPngIhdr(filePath) {
@@ -97,13 +105,17 @@ function main() {
     }
   }
 
+  let parsedGameJson = null;
   for (const jsonName of ['game.json', 'project.config.json']) {
     const jsonPath = path.join(ttmgDir, jsonName);
     if (!fs.existsSync(jsonPath)) continue;
     try {
       const parsed = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
-      if (jsonName === 'game.json' && !parsed.deviceOrientation) {
-        errors.push('game.json is missing deviceOrientation.');
+      if (jsonName === 'game.json') {
+        parsedGameJson = parsed;
+        if (!parsed.deviceOrientation) {
+          errors.push('game.json is missing deviceOrientation.');
+        }
       }
       if (jsonName === 'project.config.json' && (!parsed.projectname || !parsed.appid)) {
         errors.push('project.config.json is missing projectname or appid.');
@@ -151,24 +163,79 @@ function main() {
     }
   }
 
-  // 4. Per-folder size breakdown & 4 MB cap
-  const { folderBytes, folderFiles, totalBytes } = walkFolderSizes(ttmgDir);
-  const sortedFolders = [...folderBytes.keys()].sort();
+  // 4. Main package size breakdown & 4 MB cap
+  const mainStats = walkFolderSizes(ttmgDir, 'subpackages');
+  const sortedMainFolders = [...mainStats.folderBytes.keys()].sort();
 
-  console.log('\n[audit-package] Package size breakdown (dist/ttmg/):');
-  for (const folder of sortedFolders) {
-    const count = folderFiles.get(folder) ?? 0;
-    const bytes = folderBytes.get(folder) ?? 0;
+  console.log('\n[audit-package] Main package breakdown (excluding subpackages/):');
+  for (const folder of sortedMainFolders) {
+    const count = mainStats.folderFiles.get(folder) ?? 0;
+    const bytes = mainStats.folderBytes.get(folder) ?? 0;
     console.log(`  ${folder.padEnd(22)} ${String(count).padStart(3)} files  ${formatBytes(bytes)}`);
   }
   console.log('  ------------------------------------------------');
   console.log(
-    `  ${'TOTAL'.padEnd(22)} ${String([...folderFiles.values()].reduce((a, b) => a + b, 0)).padStart(3)} files  ${formatBytes(totalBytes)} / ${formatBytes(MAX_PACKAGE_BYTES)}`,
+    `  ${'MAIN TOTAL'.padEnd(22)} ${String([...mainStats.folderFiles.values()].reduce((a, b) => a + b, 0)).padStart(3)} files  ${formatBytes(mainStats.totalBytes)} / ${formatBytes(MAX_MAIN_PACKAGE_BYTES)}`,
   );
 
-  if (totalBytes > MAX_PACKAGE_BYTES) {
+  if (mainStats.totalBytes > MAX_MAIN_PACKAGE_BYTES) {
     errors.push(
-      `Package exceeds 4 MB cap: ${totalBytes} bytes (${formatBytes(totalBytes)} > ${MAX_PACKAGE_BYTES} bytes).`,
+      `Main package exceeds 4 MB cap: ${mainStats.totalBytes} bytes (${formatBytes(mainStats.totalBytes)} > ${MAX_MAIN_PACKAGE_BYTES} bytes).`,
+    );
+  }
+
+  // 5. Subpackages validation (jbr, jtg, jtm)
+  const declaredSubs = Array.isArray(parsedGameJson?.subpackages) ? parsedGameJson.subpackages : [];
+  const declaredMap = new Map(declaredSubs.map((entry) => [entry?.name, entry?.root]));
+  let combinedTotalBytes = mainStats.totalBytes;
+
+  console.log('\n[audit-package] Subpackages breakdown:');
+  for (const subName of EXPECTED_SUBPACKAGES) {
+    const rootRel = declaredMap.get(subName);
+    if (!rootRel) {
+      errors.push(`game.json.subpackages is missing entry "${subName}".`);
+      continue;
+    }
+    const normalizedRoot = String(rootRel).replace(/\/+$/, '');
+    const subDir = path.join(ttmgDir, normalizedRoot);
+    if (!fs.existsSync(subDir)) {
+      errors.push(`Missing subpackage directory: dist/ttmg/${normalizedRoot}`);
+      continue;
+    }
+    const stubPath = path.join(subDir, 'game.js');
+    if (!fs.existsSync(stubPath)) {
+      errors.push(`Missing subpackage stub: dist/ttmg/${normalizedRoot}/game.js`);
+    }
+    const subStats = walkFolderSizes(subDir);
+    combinedTotalBytes += subStats.totalBytes;
+    const fileCount = [...subStats.folderFiles.values()].reduce((a, b) => a + b, 0);
+    console.log(
+      `  ${normalizedRoot.padEnd(22)} ${String(fileCount).padStart(3)} files  ${formatBytes(subStats.totalBytes)} / ${formatBytes(MAX_SUBPACKAGE_BYTES)}`,
+    );
+
+    if (subStats.totalBytes > MAX_SUBPACKAGE_BYTES) {
+      errors.push(
+        `Subpackage "${subName}" exceeds 4 MB cap: ${subStats.totalBytes} bytes (${formatBytes(subStats.totalBytes)}).`,
+      );
+    }
+
+    // Ensure no regional asset is duplicated inside main dist/ttmg/assets/
+    for (const rel of subStats.relFiles) {
+      if (rel === 'game.js') continue;
+      if (mainStats.relFiles.has(rel)) {
+        errors.push(`Duplicate regional asset in main package (also in ${subName}): ${rel}`);
+      }
+    }
+  }
+
+  console.log('  ------------------------------------------------');
+  console.log(
+    `  ${'COMBINED TOTAL'.padEnd(22)} ${formatBytes(combinedTotalBytes)} / ${formatBytes(MAX_TOTAL_BYTES)}`,
+  );
+
+  if (combinedTotalBytes > MAX_TOTAL_BYTES) {
+    errors.push(
+      `Combined package exceeds 20 MB cap: ${combinedTotalBytes} bytes (${formatBytes(combinedTotalBytes)}).`,
     );
   }
 
@@ -180,7 +247,7 @@ function main() {
     process.exit(1);
   }
 
-  console.log('\n[audit-package] PASS: dist/ttmg/ meets all TikTok Native release checks.');
+  console.log('\n[audit-package] PASS: dist/ttmg/ main + jbr/jtg/jtm subpackages meet all TikTok release checks.');
 }
 
 main();

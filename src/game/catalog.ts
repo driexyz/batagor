@@ -48,7 +48,9 @@ export type BladeTrailStyle =
   | 'dragon'
   | 'scissor'
   | 'tropical'
-  | 'kujang';
+  | 'kujang'
+  | 'wayang'
+  | 'suroboyo';
 
 export interface BladeDef {
   id: BladeId;
@@ -93,9 +95,25 @@ export const JBR_SNACK_IDS: readonly SliceableEntityId[] = [
   'kupat_tahu',
 ];
 
+export const JTG_SNACK_IDS: readonly SliceableEntityId[] = [
+  'lumpia_semarang',
+  'bakpia_pathok',
+  'tempe_mendoan',
+  'sosis_solo',
+];
+
+export const JTM_SNACK_IDS: readonly SliceableEntityId[] = [
+  'ote_ote',
+  'sempol_malang',
+  'tahu_walik',
+  'brem_madiun',
+];
+
 export const ALL_SNACK_IDS: readonly SliceableEntityId[] = [
   ...CORE_SNACK_IDS,
   ...JBR_SNACK_IDS,
+  ...JTG_SNACK_IDS,
+  ...JTM_SNACK_IDS,
 ];
 
 export const SLICEABLE_ENTITY_IDS: readonly SliceableEntityId[] = [
@@ -391,6 +409,126 @@ export const ENTITY_DEFS: Record<EntityId, EntityDef> = {
     fallbackFill: '#D9F99D',
     fallbackAccent: '#B45309',
   },
+  lumpia_semarang: {
+    id: 'lumpia_semarang',
+    radius: 43,
+    spriteScale: 2.42,
+    points: 2,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#D98E3F',
+    splashSecondary: '#DC2626',
+    sauceStyle: 'kecap',
+    fallbackFill: '#D98E3F',
+    fallbackAccent: '#B91C1C',
+  },
+  bakpia_pathok: {
+    id: 'bakpia_pathok',
+    radius: 42,
+    spriteScale: 2.38,
+    points: 1,
+    coins: 2,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#A3B86C',
+    splashSecondary: '#FDE68A',
+    sauceStyle: 'gold',
+    fallbackFill: '#EAB676',
+    fallbackAccent: '#84CC16',
+  },
+  tempe_mendoan: {
+    id: 'tempe_mendoan',
+    radius: 45,
+    spriteScale: 2.44,
+    points: 1,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#EAB308',
+    splashSecondary: '#65A30D',
+    sauceStyle: 'kecap',
+    fallbackFill: '#E2BA65',
+    fallbackAccent: '#65A30D',
+  },
+  sosis_solo: {
+    id: 'sosis_solo',
+    radius: 42,
+    spriteScale: 2.4,
+    points: 1,
+    coins: 1,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#F5B041',
+    splashSecondary: '#FEF08A',
+    sauceStyle: 'peanut',
+    fallbackFill: '#F4C46A',
+    fallbackAccent: '#9A3412',
+  },
+  ote_ote: {
+    id: 'ote_ote',
+    radius: 43,
+    spriteScale: 2.42,
+    points: 1,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#FB923C',
+    splashSecondary: '#FED7AA',
+    sauceStyle: 'spicy',
+    fallbackFill: '#E59F47',
+    fallbackAccent: '#FB7185',
+  },
+  sempol_malang: {
+    id: 'sempol_malang',
+    radius: 40,
+    spriteScale: 2.44,
+    points: 2,
+    coins: 0,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#EA580C',
+    splashSecondary: '#FDE047',
+    sauceStyle: 'spicy',
+    fallbackFill: '#D97706',
+    fallbackAccent: '#EF4444',
+  },
+  tahu_walik: {
+    id: 'tahu_walik',
+    radius: 43,
+    spriteScale: 2.42,
+    points: 1,
+    coins: 1,
+    isHazard: false,
+    isSpecial: false,
+    isComedy: false,
+    splashPrimary: '#F59E0B',
+    splashSecondary: '#DC2626',
+    sauceStyle: 'spicy',
+    fallbackFill: '#D98E3F',
+    fallbackAccent: '#EF4444',
+  },
+  brem_madiun: {
+    id: 'brem_madiun',
+    radius: 41,
+    spriteScale: 2.36,
+    points: 2,
+    coins: 1,
+    isHazard: false,
+    isSpecial: true,
+    isComedy: false,
+    splashPrimary: '#BAE6FD',
+    splashSecondary: '#FEF3C7',
+    sauceStyle: 'lime',
+    fallbackFill: '#F5EFE0',
+    fallbackAccent: '#38BDF8',
+  },
   cabai_bomb: {
     id: 'cabai_bomb',
     radius: 38,
@@ -599,6 +737,26 @@ export const BLADE_LIST: readonly BladeDef[] = [
     trailStyle: 'kujang',
     trailWidth: 18,
   },
+  {
+    id: 'sumpit_wayang',
+    price: 1100,
+    coreColor: '#FEF3C7',
+    glowColor: '#0D9488',
+    sparkColor: '#FACC15',
+    accentColor: '#115E59',
+    trailStyle: 'wayang',
+    trailWidth: 17,
+  },
+  {
+    id: 'sodet_suroboyo',
+    price: 1450,
+    coreColor: '#F0FDF4',
+    glowColor: '#16A34A',
+    sparkColor: '#38BDF8',
+    accentColor: '#15803D',
+    trailStyle: 'suroboyo',
+    trailWidth: 19,
+  },
 ];
 
 export const BLADE_DEFS: Record<BladeId, BladeDef> = {
@@ -609,6 +767,8 @@ export const BLADE_DEFS: Record<BladeId, BladeDef> = {
   gunting_gerobak: BLADE_LIST[4],
   pisau_nanas: BLADE_LIST[5],
   kujang_sunda: BLADE_LIST[6],
+  sumpit_wayang: BLADE_LIST[7],
+  sodet_suroboyo: BLADE_LIST[8],
 };
 
 export const BOARD_LIST: readonly BoardDef[] = [
@@ -711,6 +871,78 @@ export const BOARD_LIST: readonly BoardDef[] = [
     fallbackBottom: '#2E1D15',
     plankLineColor: 'rgba(244, 114, 182, 0.14)',
   },
+  {
+    id: 'semarang_lawang',
+    price: 900,
+    overlayColor: 'rgba(22, 30, 32, 0.22)',
+    accentColor: '#2DD4BF',
+    fallbackTop: '#6F4E30',
+    fallbackBottom: '#3B2817',
+    plankLineColor: 'rgba(45, 212, 191, 0.14)',
+  },
+  {
+    id: 'jogja_tugu',
+    price: 1000,
+    overlayColor: 'rgba(28, 18, 10, 0.24)',
+    accentColor: '#F59E0B',
+    fallbackTop: '#4E301D',
+    fallbackBottom: '#26160C',
+    plankLineColor: 'rgba(245, 158, 11, 0.14)',
+  },
+  {
+    id: 'purwokerto_slamet',
+    price: 1050,
+    overlayColor: 'rgba(18, 30, 18, 0.20)',
+    accentColor: '#84CC16',
+    fallbackTop: '#734B2A',
+    fallbackBottom: '#3D2614',
+    plankLineColor: 'rgba(132, 204, 22, 0.14)',
+  },
+  {
+    id: 'solo_keraton',
+    price: 1100,
+    overlayColor: 'rgba(24, 16, 18, 0.24)',
+    accentColor: '#14B8A6',
+    fallbackTop: '#5C2C1B',
+    fallbackBottom: '#2D140B',
+    plankLineColor: 'rgba(20, 184, 166, 0.14)',
+  },
+  {
+    id: 'surabaya_suramadu',
+    price: 1000,
+    overlayColor: 'rgba(14, 28, 34, 0.22)',
+    accentColor: '#0EA5E9',
+    fallbackTop: '#6B492A',
+    fallbackBottom: '#362313',
+    plankLineColor: 'rgba(14, 165, 233, 0.14)',
+  },
+  {
+    id: 'malang_jodipan',
+    price: 1050,
+    overlayColor: 'rgba(30, 22, 16, 0.18)',
+    accentColor: '#FB7185',
+    fallbackTop: '#8C5B2D',
+    fallbackBottom: '#4E3014',
+    plankLineColor: 'rgba(251, 113, 133, 0.14)',
+  },
+  {
+    id: 'banyuwangi_ijen',
+    price: 1100,
+    overlayColor: 'rgba(10, 26, 30, 0.24)',
+    accentColor: '#22D3EE',
+    fallbackTop: '#503622',
+    fallbackBottom: '#24170E',
+    plankLineColor: 'rgba(34, 211, 238, 0.16)',
+  },
+  {
+    id: 'madiun_alunalun',
+    price: 1200,
+    overlayColor: 'rgba(28, 18, 10, 0.20)',
+    accentColor: '#FBBF24',
+    fallbackTop: '#6E4224',
+    fallbackBottom: '#361E10',
+    plankLineColor: 'rgba(251, 191, 36, 0.14)',
+  },
 ];
 
 export const BOARD_DEFS: Record<BoardId, BoardDef> = {
@@ -725,6 +957,14 @@ export const BOARD_DEFS: Record<BoardId, BoardDef> = {
   cirebon_pelabuhan: BOARD_LIST[8],
   garut_kawah: BOARD_LIST[9],
   tasik_payung: BOARD_LIST[10],
+  semarang_lawang: BOARD_LIST[11],
+  jogja_tugu: BOARD_LIST[12],
+  purwokerto_slamet: BOARD_LIST[13],
+  solo_keraton: BOARD_LIST[14],
+  surabaya_suramadu: BOARD_LIST[15],
+  malang_jodipan: BOARD_LIST[16],
+  banyuwangi_ijen: BOARD_LIST[17],
+  madiun_alunalun: BOARD_LIST[18],
 };
 
 export function isSliceableEntity(id: EntityId): id is SliceableEntityId {

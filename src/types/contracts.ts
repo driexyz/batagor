@@ -1,7 +1,7 @@
 export const LOGICAL_WIDTH = 540;
 export const LOGICAL_HEIGHT = 960;
 
-export type GameMode = 'classic' | 'arcade' | 'saga';
+export type GameMode = 'classic' | 'arcade' | 'saga' | 'shift';
 
 export type GameScreen =
   | 'TITLE'
@@ -20,11 +20,13 @@ export type GameScreen =
 
 export type Locale = 'en' | 'id';
 
-export type RegionId = 'bandung' | 'jabar';
+export type RegionId = 'bandung' | 'jabar' | 'jateng' | 'jatim';
 
 export type SagaProvinceTabId = 'bdg' | 'jbr' | 'jtg' | 'jtm' | 'nsr';
 
 export type SagaDifficulty = 'normal' | 'pedas';
+
+export type SubpackageId = 'jbr' | 'jtg' | 'jtm';
 
 export type AchievementId =
   | 'master_cibadak'
@@ -32,7 +34,13 @@ export type AchievementId =
   | 'anti_tutung'
   | 'juragan_tur_bandung'
   | 'raja_pedas'
-  | 'gunung_everest';
+  | 'gunung_everest'
+  | 'kelana_jateng'
+  | 'kelana_jatim'
+  | 'shift_pemula'
+  | 'shift_master'
+  | 'penantang_sejati'
+  | 'kolektor_meja_saji';
 
 export type TitleBadgeId =
   | 'juragan_tur'
@@ -40,9 +48,15 @@ export type TitleBadgeId =
   | 'sultan_pedas'
   | 'stempel_emas'
   | 'kolektor_resep'
-  | 'kelana_jabar';
+  | 'kelana_jabar'
+  | 'kelana_jateng'
+  | 'kelana_jatim'
+  | 'juragan_malam';
 
-export type LeaderboardId = 'classic_high_score' | 'arcade_high_score';
+export type LeaderboardId =
+  | 'classic_high_score'
+  | 'arcade_high_score'
+  | 'shift_malam_orders';
 
 export type SlapstickAnimalId = 'cicak' | 'kecoa';
 
@@ -72,6 +86,14 @@ export type EntityId =
   | 'udang_pesisir'
   | 'kerupuk_seblak'
   | 'kupat_tahu'
+  | 'lumpia_semarang'
+  | 'bakpia_pathok'
+  | 'tempe_mendoan'
+  | 'sosis_solo'
+  | 'ote_ote'
+  | 'sempol_malang'
+  | 'tahu_walik'
+  | 'brem_madiun'
   | 'cabai_bomb'
   | 'batagor_gosong'
   | 'pare_pahit'
@@ -94,7 +116,15 @@ export type SliceableEntityId =
   | 'nanas_madu'
   | 'udang_pesisir'
   | 'kerupuk_seblak'
-  | 'kupat_tahu';
+  | 'kupat_tahu'
+  | 'lumpia_semarang'
+  | 'bakpia_pathok'
+  | 'tempe_mendoan'
+  | 'sosis_solo'
+  | 'ote_ote'
+  | 'sempol_malang'
+  | 'tahu_walik'
+  | 'brem_madiun';
 
 export type HalvedEntityId = SliceableEntityId | SlicedComedyEntityId;
 
@@ -107,7 +137,9 @@ export type BladeId =
   | 'sumpit_emas'
   | 'gunting_gerobak'
   | 'pisau_nanas'
-  | 'kujang_sunda';
+  | 'kujang_sunda'
+  | 'sumpit_wayang'
+  | 'sodet_suroboyo';
 
 export type BoardId =
   | 'gerobak_klasik'
@@ -120,7 +152,34 @@ export type BoardId =
   | 'subang_kebun'
   | 'cirebon_pelabuhan'
   | 'garut_kawah'
-  | 'tasik_payung';
+  | 'tasik_payung'
+  | 'semarang_lawang'
+  | 'jogja_tugu'
+  | 'purwokerto_slamet'
+  | 'solo_keraton'
+  | 'surabaya_suramadu'
+  | 'malang_jodipan'
+  | 'banyuwangi_ijen'
+  | 'madiun_alunalun';
+
+export type PlateId =
+  | 'piring_ayam_jago'
+  | 'piring_anyaman_bambu'
+  | 'piring_keramik_cirebon'
+  | 'piring_batik_jogja'
+  | 'piring_sultan_emas';
+
+export type BowlId =
+  | 'mangkok_kacang'
+  | 'cobek_batu_sambal'
+  | 'mangkok_cuko_palembang'
+  | 'mangkok_kuah_emas';
+
+export type TopperId =
+  | 'none'
+  | 'kerupuk_putih'
+  | 'tusuk_gedung_sate'
+  | 'mahkota_juragan';
 
 export type AudioId =
   | 'swipe_1'
@@ -249,6 +308,16 @@ export interface SaveData {
   snackMasteryClaimed: Partial<Record<EntityId, number>>;
   unlockedTitleBadges: TitleBadgeId[];
   jbrTastingTicketUsed: boolean;
+  jtgTastingTicketUsed: boolean;
+  jtmTastingTicketUsed: boolean;
+  unlockedPlates: PlateId[];
+  equippedPlate: PlateId;
+  unlockedBowls: BowlId[];
+  equippedBowl: BowlId;
+  unlockedToppers: TopperId[];
+  equippedTopper: TopperId;
+  bestShiftMalamOrders: number;
+  friendChallengesBeaten: number;
 }
 
 export interface RevisitRewardInfo {
@@ -275,7 +344,8 @@ export type RewardedAdPlacement =
   | 'shop_free_coins'
   | 'saga_continue'
   | 'mercy_boost'
-  | 'streak_rescue';
+  | 'streak_rescue'
+  | 'shift_continue';
 
 export type RewardedAdStatus = 'completed' | 'closed_early' | 'unavailable' | 'error';
 
@@ -344,6 +414,8 @@ export interface SharePayload {
   mode: GameMode;
   stageLabel?: string;
   stars?: number;
+  challengeCode?: string;
+  shiftOrders?: number;
 }
 
 export interface ShareResult {
@@ -406,6 +478,11 @@ export interface PlatformAdapter {
   showLeaderboards?(): Promise<boolean>;
   showAchievements?(): Promise<boolean>;
   getGpgsStatus?(): GpgsStatus;
+  loadSubpackage?(
+    name: SubpackageId,
+    onProgress?: (progress: number) => void,
+  ): Promise<boolean>;
+  resolveAssetUrl?(path: string): string;
   reportReady(): void; // calls reportScene({ sceneId: 9999 }) once
 }
 
@@ -414,6 +491,8 @@ export interface AssetManifest {
   halves: Record<HalvedEntityId, { left: string; right: string }>;
   boards: Record<BoardId, string>;
   landmarks: Record<BoardId, string>;
+  plates: Record<PlateId, string>;
+  bowls: Record<BowlId, string>;
   props: {
     plate: string;
     sauceBowl: string;
@@ -426,6 +505,7 @@ export interface AssetManifest {
     revisitReward180: string;
     logo: string;
     uiAtlas: string;
+    toppersAtlas: string;
   };
   audio: Record<AudioId, string>;
 }

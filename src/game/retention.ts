@@ -13,7 +13,10 @@ import {
   COMEDY_ENTITY_IDS,
   CORE_SNACK_IDS,
   JBR_SNACK_IDS,
+  JTG_SNACK_IDS,
+  JTM_SNACK_IDS,
 } from './catalog';
+import { BOWL_DEFS, PLATE_DEFS, TOPPER_DEFS } from './platingShop';
 import { getLocalDateKey } from './dailyMissions';
 
 export const MAX_STREAK_SHIELDS = 3;
@@ -212,14 +215,29 @@ export function buyStreakShield(save: SaveData): 'bought' | 'max' | 'insufficien
   return 'bought';
 }
 
-// === Buku Resep Mang (23-Entity Culinary Compendium & 4-Tier Mastery) ===
+// === Buku Resep Mang (31-Entity Culinary Compendium & 4-Tier Mastery) ===
 
-export type RecipeCategory = 'bandung' | 'jabar' | 'special' | 'comedy';
+export type RecipeCategory = 'bandung' | 'jabar' | 'jateng' | 'jatim' | 'special' | 'comedy';
 
 export interface RecipeBookEntry {
   id: EntityId;
   category: RecipeCategory;
-  originCode: 'BDG' | 'SBG' | 'CRB' | 'GRT' | 'TSK' | 'SPC' | 'LOL';
+  originCode:
+    | 'BDG'
+    | 'SBG'
+    | 'CRB'
+    | 'GRT'
+    | 'TSK'
+    | 'SMG'
+    | 'JOG'
+    | 'PWT'
+    | 'SLO'
+    | 'SBY'
+    | 'MLG'
+    | 'BWI'
+    | 'MDN'
+    | 'SPC'
+    | 'LOL';
 }
 
 export const RECIPE_MASTERY_TIERS = [
@@ -246,6 +264,30 @@ export const RECIPE_BOOK_ENTRIES: readonly RecipeBookEntry[] = [
           : id === 'kerupuk_seblak'
             ? ('GRT' as const)
             : ('TSK' as const),
+  })),
+  ...JTG_SNACK_IDS.map((id) => ({
+    id,
+    category: 'jateng' as const,
+    originCode:
+      id === 'lumpia_semarang'
+        ? ('SMG' as const)
+        : id === 'bakpia_pathok'
+          ? ('JOG' as const)
+          : id === 'tempe_mendoan'
+            ? ('PWT' as const)
+            : ('SLO' as const),
+  })),
+  ...JTM_SNACK_IDS.map((id) => ({
+    id,
+    category: 'jatim' as const,
+    originCode:
+      id === 'ote_ote'
+        ? ('SBY' as const)
+        : id === 'sempol_malang'
+          ? ('MLG' as const)
+          : id === 'tahu_walik'
+            ? ('BWI' as const)
+            : ('MDN' as const),
   })),
   { id: 'jeruk_limau', category: 'special', originCode: 'SPC' },
   { id: 'batagor_emas', category: 'special', originCode: 'SPC' },
@@ -344,7 +386,10 @@ export function unlockTitleBadge(save: SaveData, badge: TitleBadgeId): boolean {
 
 const BADGE_PRIORITY: readonly TitleBadgeId[] = [
   'sultan_pedas',
+  'kelana_jatim',
+  'kelana_jateng',
   'kelana_jabar',
+  'juragan_malam',
   'golden_crown',
   'kolektor_resep',
   'stempel_emas',
@@ -377,6 +422,22 @@ export function canAffordAnyShopItem(save: SaveData): boolean {
   }
   for (const id of Object.keys(BOARD_DEFS) as Array<keyof typeof BOARD_DEFS>) {
     if (!save.unlockedBoards.includes(id) && coins >= BOARD_DEFS[id].price) {
+      return true;
+    }
+  }
+  for (const id of Object.keys(PLATE_DEFS) as Array<keyof typeof PLATE_DEFS>) {
+    if (!save.unlockedPlates.includes(id) && coins >= PLATE_DEFS[id].price) {
+      return true;
+    }
+  }
+  for (const id of Object.keys(BOWL_DEFS) as Array<keyof typeof BOWL_DEFS>) {
+    if (!save.unlockedBowls.includes(id) && coins >= BOWL_DEFS[id].price) {
+      return true;
+    }
+  }
+  for (const id of Object.keys(TOPPER_DEFS) as Array<keyof typeof TOPPER_DEFS>) {
+    const def = TOPPER_DEFS[id];
+    if (!def.freeAtBandungStars && !save.unlockedToppers.includes(id) && coins >= def.price) {
       return true;
     }
   }

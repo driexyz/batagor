@@ -3,12 +3,15 @@ import {
   LOGICAL_WIDTH,
   type BladeId,
   type BoardId,
+  type BowlId,
   type EntityId,
   type HalvedEntityId,
   type LogicalViewportBounds,
+  type PlateId,
   type PlatformCanvas,
   type PlatformImage,
   type SystemMetrics,
+  type TopperId,
 } from '../types/contracts';
 import {
   BLADE_LIST,
@@ -19,6 +22,7 @@ import {
   type BladeDef,
   type RankId,
 } from './catalog';
+import { CROCKFORD_ALPHABET } from './challengeCode';
 import {
   createHitRegistry,
   drawAutoFitOutlinedText,
@@ -60,6 +64,13 @@ import {
 } from './engine';
 import { formatTemplate, getStrings, type TranslationBundle } from './i18n';
 import {
+  BOWL_LIST,
+  PLATE_LIST,
+  TOPPER_ATLAS_RECTS,
+  TOPPER_LIST,
+  isTopperMilestoneUnlocked,
+} from './platingShop';
+import {
   CHECKIN_REWARDS,
   MAX_STREAK_SHIELDS,
   RECIPE_BOOK_ENTRIES,
@@ -88,6 +99,7 @@ import {
   isRegionUnlocked,
 } from './sagaCatalog';
 import { SagaMapRenderer } from './sagaMapRenderer';
+import { SHIFT_MALAM_CONSTANTS } from './shiftMalam';
 import { fontSpec, getFontFamily } from './typography';
 import { drawAtlasIcon } from './uiAtlas';
 import type { QualityTier, TrailPoint, VfxSystem } from './vfx';
@@ -97,6 +109,8 @@ export interface LoadedAssets {
   halves: Partial<Record<HalvedEntityId, { left?: PlatformImage; right?: PlatformImage }>>;
   boards: Partial<Record<BoardId, PlatformImage>>;
   landmarks: Partial<Record<BoardId, PlatformImage>>;
+  plates: Partial<Record<PlateId, PlatformImage>>;
+  bowls: Partial<Record<BowlId, PlatformImage>>;
   props: {
     plate?: PlatformImage;
     sauceBowl?: PlatformImage;
@@ -109,6 +123,7 @@ export interface LoadedAssets {
     revisitReward180?: PlatformImage;
     logo?: PlatformImage;
     uiAtlas?: PlatformImage;
+    toppersAtlas?: PlatformImage;
   };
 }
 
@@ -220,6 +235,11 @@ export class GameRenderer {
       centerY,
       scale,
       t,
+      {
+        plate: engine.save.equippedPlate,
+        bowl: engine.save.equippedBowl,
+        topper: engine.save.equippedTopper,
+      },
     );
   }
 
@@ -369,6 +389,18 @@ export class GameRenderer {
     // Warm Mode Kuah Hangat broth/scallion rim pulse
     if (engine.kuahTimer > 0 && engine.screen === 'PLAYING') {
       this.drawKuahAura(ctx, engine.kuahTimer, t, bleed);
+    }
+
+    // Crisp icy-cyan chill rim tint when Brem Madiun slow-mo is active
+    if (engine.chillTimer > 0 && engine.screen === 'PLAYING') {
+      const chillAlpha = Math.min(1, engine.chillTimer / 0.35) * (0.20 + Math.sin(t * 7) * 0.05);
+      ctx.save();
+      ctx.strokeStyle = `rgba(56, 189, 248, ${chillAlpha.toFixed(3)})`;
+      ctx.lineWidth = 24;
+      ctx.strokeRect(bleed.left + 8, bleed.top + 8, bleed.width - 16, bleed.height - 16);
+      ctx.fillStyle = `rgba(125, 211, 252, ${(chillAlpha * 0.25).toFixed(3)})`;
+      ctx.fillRect(bleed.left, bleed.top, bleed.width, bleed.height);
+      ctx.restore();
     }
 
     // Screen flash overlay (bomb / frenzy / golden)
@@ -1748,6 +1780,39 @@ export class GameRenderer {
         drawStarPath(ctx, 4 * tipAlpha, 0, 4, 8.5 * tipAlpha, 2.8 * tipAlpha);
         ctx.fill();
         ctx.restore();
+      } else if (blade.trailStyle === 'wayang') {
+        // Teal-gold Javanese wayang diamond sparkles along the trailing arc
+        const step = Math.max(1, Math.floor((n - 1) / 3));
+        for (let sIdx = step; sIdx < n; sIdx += step) {
+          const sp = points[sIdx];
+          const sa = Math.max(0, 1 - sp.age / Math.max(0.01, sp.maxAge));
+          if (sa <= 0.1) continue;
+          ctx.globalAlpha = sa * 0.9;
+          ctx.fillStyle = sIdx % 2 === 0 ? '#FCD34D' : '#5EEAD4';
+          drawStarPath(ctx, sp.x, sp.y + Math.sin(t * 11 + sIdx) * 6, 4, 9 * sa, 2.4 * sa);
+          ctx.fill();
+        }
+        ctx.globalAlpha = tipAlpha;
+        ctx.fillStyle = '#FEF08A';
+        drawStarPath(ctx, tip.x, tip.y, 4, 15 * tipAlpha, 3.8 * tipAlpha);
+        ctx.fill();
+      } else if (blade.trailStyle === 'suroboyo') {
+        // Emerald-cyan wide coastal splash droplets + gleaming tip star
+        const step = Math.max(1, Math.floor((n - 1) / 4));
+        for (let sIdx = step; sIdx < n; sIdx += step) {
+          const sp = points[sIdx];
+          const sa = Math.max(0, 1 - sp.age / Math.max(0.01, sp.maxAge));
+          if (sa <= 0.1) continue;
+          ctx.globalAlpha = sa * 0.85;
+          ctx.fillStyle = sIdx % 2 === 0 ? '#6EE7B7' : '#67E8F9';
+          ctx.beginPath();
+          ctx.arc(sp.x + Math.cos(t * 12 + sIdx) * 7, sp.y + Math.sin(t * 12 + sIdx) * 5, 4.2 * sa, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = tipAlpha;
+        ctx.fillStyle = '#ECFEFF';
+        drawStarPath(ctx, tip.x, tip.y, 4, 14 * tipAlpha, 4.4 * tipAlpha);
+        ctx.fill();
       }
     }
 
@@ -2357,20 +2422,21 @@ export class GameRenderer {
     );
     registry.add('pause_game', pauseRect);
 
-    // Elastic-popping Score readout
+    // Elastic-popping Score (or Shift Malam Orders Completed) readout
     const popFrac = Math.max(0, vfx.scorePopTimer / 0.24);
     const scoreScale = 1 + Math.sin(popFrac * Math.PI) * 0.34;
+    const isShift = engine.mode === 'shift';
     ctx.save();
     ctx.translate(76, topY + 20);
     ctx.scale(scoreScale, scoreScale);
     drawOutlinedText(
       ctx,
-      String(engine.score),
+      String(isShift ? engine.shiftOrdersCompleted : engine.score),
       0,
       0,
       fontSpec(900, 42),
-      engine.frenzyTimer > 0 ? '#FFE854' : '#FFF7D6',
-      '#2B1203',
+      isShift ? '#E9D5FF' : engine.frenzyTimer > 0 ? '#FFE854' : '#FFF7D6',
+      isShift ? '#2E1065' : '#2B1203',
       8,
       'left',
     );
@@ -2378,11 +2444,13 @@ export class GameRenderer {
 
     drawOutlinedText(
       ctx,
-      `${s.bestLabel} ${engine.getBestForMode()}`,
+      isShift
+        ? `${s.bestLabel} ${engine.getBestForMode()} · ${engine.shiftTipMultiplier.toFixed(1)}×`
+        : `${s.bestLabel} ${engine.getBestForMode()}`,
       78,
       topY + 48,
       fontSpec(800, 13),
-      '#FFD98A',
+      isShift ? '#DDD6FE' : '#FFD98A',
       '#2B1203',
       3.5,
       'left',
@@ -2393,7 +2461,7 @@ export class GameRenderer {
       drawOutlinedText(ctx, '2×', 173, topY + 49, fontSpec(900, 12), '#FFFDE0', '#4A1E00', 2);
     }
 
-    // Mode status (Lives or 60s Timer), clear of TikTok capsule or right-aligned on Android
+    // Mode status (Lives or Timer), clear of TikTok capsule or right-aligned on Android
     const heartW = 36;
     const livesPillW = CLASSIC_START_LIVES * heartW + 16;
     const statusFitsTop = !hasCapsule || capsuleRight >= 384;
@@ -2448,7 +2516,7 @@ export class GameRenderer {
       const frozen = !sagaUntimed && engine.kuahTimer > 0;
       const urgent = !sagaUntimed && !frozen && sec <= 10;
       const urgentScale = urgent ? 1 + Math.sin(t * 12) * 0.05 : 1;
-      const borderCol = frozen ? '#38BDF8' : urgent ? '#FF4D5A' : '#FFD43B';
+      const borderCol = frozen ? '#38BDF8' : urgent ? '#FF4D5A' : isShift ? '#A78BFA' : '#FFD43B';
 
       ctx.save();
       ctx.translate(pillX + pillW * 0.5, statusY + 22);
@@ -2456,12 +2524,13 @@ export class GameRenderer {
       ctx.translate(-(pillX + pillW * 0.5), -(statusY + 22));
 
       drawRoundedRect(ctx, pillX, statusY, pillW, 44, 22, 'rgba(34, 16, 8, 0.86)', borderCol, 2.5);
-      const totalDur =
-        engine.mode === 'saga' && engine.activeSagaStage && engine.activeSagaStage.timeLimitSec > 0
+      const totalDur = isShift
+        ? SHIFT_MALAM_CONSTANTS.maxTimeSec
+        : engine.mode === 'saga' && engine.activeSagaStage && engine.activeSagaStage.timeLimitSec > 0
           ? engine.activeSagaStage.timeLimitSec
           : ARCADE_DURATION_SEC;
       const frac = sagaUntimed ? 1 : Math.max(0, Math.min(1, engine.timeRemaining / totalDur));
-      ctx.strokeStyle = frozen ? '#FCD34D' : urgent ? '#FF6B6B' : '#4EE39F';
+      ctx.strokeStyle = frozen ? '#FCD34D' : urgent ? '#FF6B6B' : isShift ? '#C084FC' : '#4EE39F';
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.arc(pillX + 24, statusY + 22, 13, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * frac);
@@ -2492,12 +2561,103 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Compact live Saga Objective Pill
+    // Compact live Saga Objective Pill OR Shift Malam Serrated Receipt Card
     let extraTopOffset = 0;
-    if (engine.mode === 'saga' && engine.activeSagaStage && engine.sagaDirector) {
+    const hudPillTopY = Math.max(topY + 62, statusY + 50);
+    if (isShift && engine.shiftOrder) {
+      const order = engine.shiftOrder;
+      const pillW = 476;
+      const pillX = (LOGICAL_WIDTH - pillW) * 0.5;
+      const pillH = 46;
+      extraTopOffset = 54;
+
+      // Serrated bottom receipt paper
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pillX + 12, hudPillTopY);
+      ctx.lineTo(pillX + pillW - 12, hudPillTopY);
+      ctx.arcTo(pillX + pillW, hudPillTopY, pillX + pillW, hudPillTopY + 12, 12);
+      ctx.lineTo(pillX + pillW, hudPillTopY + pillH - 4);
+      const zigStep = 14;
+      for (let zx = pillX + pillW; zx >= pillX; zx -= zigStep) {
+        const midX = Math.max(pillX, zx - zigStep * 0.5);
+        const endX = Math.max(pillX, zx - zigStep);
+        ctx.lineTo(midX, hudPillTopY + pillH + 3);
+        ctx.lineTo(endX, hudPillTopY + pillH - 4);
+      }
+      ctx.lineTo(pillX, hudPillTopY + 12);
+      ctx.arcTo(pillX, hudPillTopY, pillX + 12, hudPillTopY, 12);
+      ctx.closePath();
+      ctx.fillStyle = order.isVip ? '#FEF3C7' : '#FFF7E4';
+      ctx.fill();
+      ctx.strokeStyle = order.isVip ? '#D97706' : '#C27428';
+      ctx.lineWidth = order.isVip ? 2.6 : 2;
+      ctx.stroke();
+      ctx.restore();
+
+      // Left order tag + VIP badge
+      drawOutlinedText(
+        ctx,
+        formatTemplate(s.shiftMalamOrderLabel, { n: order.orderNumber }),
+        pillX + 14,
+        hudPillTopY + (order.isVip ? 15 : 22),
+        fontSpec(900, 12),
+        '#3A1804',
+        '#FFFDF2',
+        0,
+        'left',
+      );
+      if (order.isVip) {
+        drawRoundedRect(ctx, pillX + 14, hudPillTopY + 24, 42, 15, 7, '#B91C1C', '#FEF08A', 1.2);
+        drawOutlinedText(ctx, s.shiftMalamVipTag, pillX + 35, hudPillTopY + 32, fontSpec(900, 8.5), '#FFFBEB', '#450A0A', 1);
+      }
+
+      // Center snack requirements
+      const reqCount = order.requirements.length;
+      const reqSlotW = reqCount >= 3 ? 86 : 112;
+      const reqStartX = pillX + 248 - (reqCount * reqSlotW) * 0.5;
+      for (let i = 0; i < reqCount; i += 1) {
+        const req = order.requirements[i];
+        const rx = reqStartX + i * reqSlotW;
+        const done = req.done >= req.needed;
+        const spImg = assets.sprites[req.entityId];
+        if (isImageReady(spImg)) {
+          ctx.drawImage(spImg as unknown as CanvasImageSource, rx + 4, hudPillTopY + 8, 28, 28);
+        } else {
+          ctx.fillStyle = getEntityDef(req.entityId).fallbackAccent;
+          ctx.beginPath();
+          ctx.arc(rx + 18, hudPillTopY + 22, 11, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        drawOutlinedText(
+          ctx,
+          done ? '✓' : `${req.done}/${req.needed}`,
+          rx + 36,
+          hudPillTopY + 23,
+          fontSpec(900, done ? 16 : 13),
+          done ? '#15803D' : '#3A1804',
+          '#FFFDF2',
+          0,
+          'left',
+        );
+      }
+
+      // Right tip multiplier badge
+      drawRoundedRect(ctx, pillX + pillW - 76, hudPillTopY + 10, 64, 24, 12, '#5B21B6', '#FDE68A', 1.6);
+      drawOutlinedText(
+        ctx,
+        `${engine.shiftTipMultiplier.toFixed(1)}×`,
+        pillX + pillW - 44,
+        hudPillTopY + 22.5,
+        fontSpec(900, 12),
+        '#FFFBEB',
+        '#2E1065',
+        1.5,
+      );
+    } else if (engine.mode === 'saga' && engine.activeSagaStage && engine.sagaDirector) {
       const stage = engine.activeSagaStage;
       const dir = engine.sagaDirector;
-      const pillY = Math.max(topY + 62, statusY + 50);
+      const pillY = hudPillTopY;
       const pillW = 476;
       const pillX = (LOGICAL_WIDTH - pillW) * 0.5;
       const pillH = 38;
@@ -2565,6 +2725,42 @@ export class GameRenderer {
         '#1A0A02',
         2.5,
       );
+    }
+
+    // Friend Challenge live TARGET / WON capsule
+    if (engine.activeChallenge) {
+      const chalMetric = isShift ? engine.shiftOrdersCompleted : engine.score;
+      const chalWon = chalMetric >= engine.activeChallenge.target;
+      const chalY = hudPillTopY + extraTopOffset;
+      const chalW = 166;
+      const chalX = (LOGICAL_WIDTH - chalW) * 0.5;
+      drawRoundedRect(
+        ctx,
+        chalX,
+        chalY,
+        chalW,
+        24,
+        12,
+        chalWon ? '#15803D' : '#78350F',
+        chalWon ? '#86EFAC' : '#FDE68A',
+        1.8,
+      );
+      drawAutoFitOutlinedText(
+        ctx,
+        chalWon
+          ? s.challengeWinPill
+          : formatTemplate(s.challengeTargetPill, { n: engine.activeChallenge.target }),
+        LOGICAL_WIDTH * 0.5,
+        chalY + 12.5,
+        chalW - 18,
+        11,
+        9,
+        900,
+        '#FFFBEB',
+        '#1C0B02',
+        1.6,
+      );
+      extraTopOffset += 30;
     }
 
     // Active Bumbu Frenzy meter bar
@@ -2729,6 +2925,8 @@ export class GameRenderer {
     ctx.translate(-(px + pw * 0.5), -(py + ph * 0.5));
 
     const isSagaContinue = engine.reviveReason === 'saga_continue';
+    const isShiftContinue = engine.reviveReason === 'shift_continue';
+    const isTimeContinue = isSagaContinue || isShiftContinue;
     drawThemedPanel(
       ctx,
       px,
@@ -2736,27 +2934,33 @@ export class GameRenderer {
       pw,
       ph,
       'chili_alert',
-      isSagaContinue ? '#F59E0B' : '#EF4444',
+      isShiftContinue ? '#A78BFA' : isSagaContinue ? '#F59E0B' : '#EF4444',
       assets.icons.uiAtlas,
     );
 
-    const titleText = isSagaContinue ? s.sagaNearMissTitle : s.reviveTitle;
+    const titleText = isShiftContinue
+      ? s.shiftMalamTitle
+      : isSagaContinue
+        ? s.sagaNearMissTitle
+        : s.reviveTitle;
     const pct = engine.sagaDirector
       ? Math.round(engine.sagaDirector.getProgressFraction(engine.score) * 100)
       : 0;
-    const subText = isSagaContinue
-      ? engine.sagaFailReasonPending === 'time'
-        ? formatTemplate(s.sagaNearMissSubTime, { pct })
-        : formatTemplate(s.sagaNearMissSubStrike, { pct })
-      : s.reviveSub;
+    const subText = isShiftContinue
+      ? s.shiftMalamContinueSub
+      : isSagaContinue
+        ? engine.sagaFailReasonPending === 'time'
+          ? formatTemplate(s.sagaNearMissSubTime, { pct })
+          : formatTemplate(s.sagaNearMissSubStrike, { pct })
+        : s.reviveSub;
 
     drawOutlinedText(
       ctx,
       titleText,
       270,
       py + 72,
-      fontSpec(900, 34),
-      isSagaContinue ? '#D97706' : '#FF4D5A',
+      fontSpec(900, isShiftContinue ? 28 : 34),
+      isShiftContinue ? '#6D28D9' : isSagaContinue ? '#D97706' : '#FF4D5A',
       '#3B080A',
       7,
     );
@@ -2770,7 +2974,7 @@ export class GameRenderer {
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = isSagaContinue ? '#3A2108' : '#3B110E';
+    ctx.fillStyle = isShiftContinue ? '#2E1065' : isSagaContinue ? '#3A2108' : '#3B110E';
     ctx.fill();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
     ctx.lineWidth = 10;
@@ -2786,7 +2990,7 @@ export class GameRenderer {
 
     this.drawEntitySprite(
       ctx,
-      isSagaContinue ? 'batagor_emas' : 'cabai_bomb',
+      isTimeContinue ? 'batagor_emas' : 'cabai_bomb',
       cx,
       cy - 4,
       34,
@@ -2813,12 +3017,17 @@ export class GameRenderer {
     ctx.translate(reviveRect.x + reviveRect.w * 0.5, reviveRect.y + reviveRect.h * 0.5);
     ctx.scale(pulseScale, pulseScale);
     ctx.translate(-(reviveRect.x + reviveRect.w * 0.5), -(reviveRect.y + reviveRect.h * 0.5));
-    drawButton(ctx, reviveRect, adBusy ? '...' : isSagaContinue ? s.sagaNearMissBtn : s.reviveWatchAd, {
-      theme: 'emerald',
-      fontSize: isSagaContinue ? 19 : 22,
-      pressed: pressedId === 'revive_ad',
-      disabled: adBusy,
-    });
+    drawButton(
+      ctx,
+      reviveRect,
+      adBusy ? '...' : isShiftContinue ? s.shiftMalamContinueBtn : isSagaContinue ? s.sagaNearMissBtn : s.reviveWatchAd,
+      {
+        theme: 'emerald',
+        fontSize: isTimeContinue ? 19 : 22,
+        pressed: pressedId === 'revive_ad',
+        disabled: adBusy,
+      },
+    );
     ctx.restore();
     registry.add('revive_ad', reviveRect);
 
@@ -3464,6 +3673,7 @@ export class GameRenderer {
     centerY: number,
     plateScale: number,
     animClock: number,
+    mejaSaji?: { plate: PlateId; bowl: BowlId; topper: TopperId },
   ): void {
     const plateW = 356 * plateScale;
     const plateH = 250 * plateScale;
@@ -3474,7 +3684,7 @@ export class GameRenderer {
     const densePile = pieceCount > 60;
     const summitY = Math.min(-32, plating.peakY);
 
-    // 1. Soft grounded concentric drop shadow under Piring Ayam Jago (zero per-frame gradient!)
+    // 1. Soft grounded concentric drop shadow under plate (zero per-frame gradient!)
     ctx.save();
     ctx.fillStyle = '#120802';
     ctx.globalAlpha = 0.24;
@@ -3487,8 +3697,9 @@ export class GameRenderer {
     ctx.fill();
     ctx.restore();
 
-    // 2. Piring Ayam Jago porcelain plate
-    const plateImg = assets.props.plate;
+    // 2. Equipped Meja Saji plate (fallback to Piring Ayam Jago)
+    const plateImg =
+      (mejaSaji?.plate ? assets.plates[mejaSaji.plate] : undefined) ?? assets.props.plate;
     if (isImageReady(plateImg)) {
       ctx.drawImage(
         plateImg as unknown as CanvasImageSource,
@@ -3765,8 +3976,49 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 7. Separate ceramic Mangkok Bumbu Kacang + fresh Jeruk Nipis side presentation!
-    this.drawSideSauceBowlAndLime(ctx, plating, assets, progressSec, centerX, centerY, plateScale, animClock);
+    // 7. Separate ceramic Mangkok Bumbu Kacang (or equipped Meja Saji bowl) + fresh Jeruk Nipis side presentation!
+    this.drawSideSauceBowlAndLime(
+      ctx,
+      plating,
+      assets,
+      progressSec,
+      centerX,
+      centerY,
+      plateScale,
+      animClock,
+      mejaSaji?.bowl,
+    );
+
+    // 7b. Equipped Meja Saji topper perched cleanly on the mountain summit!
+    const topperId = mejaSaji?.topper;
+    if (
+      topperId &&
+      topperId !== 'none' &&
+      isImageReady(assets.icons.toppersAtlas) &&
+      progressSec >= Math.max(0.7, plating.rainEndSec * 0.85)
+    ) {
+      const rect = TOPPER_ATLAS_RECTS[topperId];
+      const topFade = Math.min(1, (progressSec - Math.max(0.7, plating.rainEndSec * 0.85)) / 0.35);
+      const topScale = Math.max(plateScale, 0.48);
+      const tSize = 68 * topScale;
+      const bob = Math.sin(animClock * 3.0) * 2.5 * topScale;
+      const tx = plateX;
+      const ty = plateY + (summitY - 24) * plateScale + bob;
+      ctx.save();
+      ctx.globalAlpha = topFade;
+      ctx.drawImage(
+        assets.icons.toppersAtlas as unknown as CanvasImageSource,
+        rect.sx,
+        rect.sy,
+        rect.sw,
+        rect.sh,
+        tx - tSize * 0.5,
+        ty - tSize * 0.5,
+        tSize,
+        tSize,
+      );
+      ctx.restore();
+    }
 
     // 8. Intact Everyone 3+ slapstick rim guests peeking safely around the outer plate edge!
     if (plating.rimGuests.length > 0) {
@@ -3815,6 +4067,7 @@ export class GameRenderer {
     centerY: number,
     plateScale: number,
     animClock: number,
+    equippedBowl?: BowlId,
   ): void {
     const easeOutBack = (x: number): number => {
       const c1 = 1.70158;
@@ -3850,7 +4103,8 @@ export class GameRenderer {
       ctx.fill();
       ctx.restore();
 
-      const bowlImg = assets.props.sauceBowl;
+      const bowlImg =
+        (equippedBowl ? assets.bowls[equippedBowl] : undefined) ?? assets.props.sauceBowl;
       ctx.save();
       ctx.globalAlpha = Math.min(1, bowlP * 2.2);
       if (isImageReady(bowlImg)) {
@@ -4104,7 +4358,7 @@ export class GameRenderer {
       drawOutlinedText(ctx, cText, 270, topY + 113, fontSpec(900, 12), '#FDF4FF', '#3B0764', 2.5);
     }
 
-    // Real 1-to-1 Batagor Mountain + Piring Ayam Jago + Mangkok Bumbu Kacang + Jeruk Nipis!
+    // Real 1-to-1 Batagor Mountain + equipped Plate + Bowl + Topper + Jeruk Nipis!
     this.drawPlatedBatagor(
       ctx,
       plating,
@@ -4114,6 +4368,11 @@ export class GameRenderer {
       anchorY,
       camScale,
       t,
+      {
+        plate: engine.save.equippedPlate,
+        bowl: engine.save.equippedBowl,
+        topper: engine.save.equippedTopper,
+      },
     );
 
     // Ending beat callout once dipping bowl & lime settle
@@ -4277,6 +4536,11 @@ export class GameRenderer {
         plateAnchorY,
         flexScale,
         t,
+        {
+          plate: engine.save.equippedPlate,
+          bowl: engine.save.equippedBowl,
+          topper: engine.save.equippedTopper,
+        },
       );
 
       if (plating.comedyCount > 0) {
@@ -4469,25 +4733,78 @@ export class GameRenderer {
         plateCenterY,
         fitScale,
         t,
+        {
+          plate: engine.save.equippedPlate,
+          bowl: engine.save.equippedBowl,
+          topper: engine.save.equippedTopper,
+        },
       );
       if (plating.endedByBomb) {
         drawStampBadge(ctx, s.serveBombTag, 392, headTop + 150, 0.16, '#DC2626', 0.88);
       }
 
       // Compact height badge on left for big mountains
+      let leftBadgeY = headTop + 94;
       if (!isEmpty && plating.totalSliced >= 15) {
         const hStr = `${plating.totalSliced}× • ${this.formatMountainHeight(plating.heightCm, s)}`;
-        drawRoundedRect(ctx, 16, headTop + 94, Math.min(184, hStr.length * 8.2 + 22), 28, 14, 'rgba(42, 20, 8, 0.88)', '#F5C14A', 2);
-        drawOutlinedText(ctx, hStr, 16 + Math.min(184, hStr.length * 8.2 + 22) * 0.5, headTop + 109, fontSpec(800, 11), '#FFE87A', '#1E0B02', 2);
+        const hw = Math.min(184, hStr.length * 8.2 + 22);
+        drawRoundedRect(ctx, 16, leftBadgeY, hw, 28, 14, 'rgba(42, 20, 8, 0.88)', '#F5C14A', 2);
+        drawOutlinedText(ctx, hStr, 16 + hw * 0.5, leftBadgeY + 15, fontSpec(800, 11), '#FFE87A', '#1E0B02', 2);
+        leftBadgeY += 32;
       }
 
       // Compact chaos comedy pill directly below height badge
       if (!isEmpty && plating.comedyCount > 0) {
         const cShort = formatTemplate(s.platingComedyShort, { n: plating.comedyCount });
         const cw = Math.min(148, Math.max(96, cShort.length * 8.2 + 22));
-        const cy = plating.totalSliced >= 15 ? headTop + 126 : headTop + 94;
-        drawRoundedRect(ctx, 16, cy, cw, 24, 12, '#701A75', '#F0ABFC', 1.8);
-        drawOutlinedText(ctx, cShort, 16 + cw * 0.5, cy + 13, fontSpec(800, 10), '#FDF4FF', '#3B0764', 2);
+        drawRoundedRect(ctx, 16, leftBadgeY, cw, 24, 12, '#701A75', '#F0ABFC', 1.8);
+        drawOutlinedText(ctx, cShort, 16 + cw * 0.5, leftBadgeY + 13, fontSpec(800, 10), '#FDF4FF', '#3B0764', 2);
+        leftBadgeY += 28;
+      }
+
+      // Friend Challenge Code dashed pill / Victory pill
+      if (engine.lastGeneratedChallengeCode) {
+        const codeTxt = formatTemplate(s.challengeCodeLabel, { code: engine.lastGeneratedChallengeCode });
+        const cw = Math.min(176, Math.max(122, codeTxt.length * 7.8 + 20));
+        ctx.save();
+        drawRoundedRect(ctx, 16, leftBadgeY, cw, 24, 8, '#FFF7E4', '#92400E', 1.8);
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(146, 64, 14, 0.55)';
+        roundedRectPath(ctx, 19, leftBadgeY + 3, cw - 6, 18, 5);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        drawAutoFitOutlinedText(ctx, codeTxt, 16 + cw * 0.5, leftBadgeY + 13, cw - 12, 10, 8, 900, '#78350F', '#FFFDF2', 0);
+        leftBadgeY += 28;
+      }
+      if (engine.activeChallenge) {
+        const cw = 128;
+        drawRoundedRect(
+          ctx,
+          16,
+          leftBadgeY,
+          cw,
+          24,
+          12,
+          engine.challengeWon ? '#15803D' : '#78350F',
+          engine.challengeWon ? '#86EFAC' : '#FDE68A',
+          1.8,
+        );
+        drawAutoFitOutlinedText(
+          ctx,
+          engine.challengeWon
+            ? s.challengeWinPill
+            : formatTemplate(s.challengeTargetPill, { n: engine.activeChallenge.target }),
+          16 + cw * 0.5,
+          leftBadgeY + 13,
+          cw - 14,
+          10,
+          8,
+          900,
+          '#FFFBEB',
+          '#1C0B02',
+          1.4,
+        );
       }
 
       // Compact "PAMER PIRING" / "FLEX VIEW" pill button at top-right of showcase area
@@ -4514,19 +4831,23 @@ export class GameRenderer {
 
     drawThemedPanel(ctx, px, py, pw, ph, 'receipt', '#C27428', assets.icons.uiAtlas);
 
-    // Score + Rank strip
+    // Score (or Shift Malam orders) + Rank strip
+    const isShiftResult = engine.mode === 'shift';
     const rollFrac = Math.min(1, screenAge / 0.45);
     const easedRoll = 1 - Math.pow(1 - rollFrac, 3);
-    const shownScore = Math.round(engine.score * easedRoll);
+    const shownScore = Math.round((isShiftResult ? engine.shiftOrdersCompleted : engine.score) * easedRoll);
 
     drawRoundedRect(ctx, px + 24, py + 20, pw - 48, 118, 18, '#F5E0B5', '#9C6B39', 3);
 
-    drawOutlinedText(
+    drawAutoFitOutlinedText(
       ctx,
-      s.finalScoreLabel,
+      isShiftResult ? s.shiftMalamButton : s.finalScoreLabel,
       px + 136,
       py + 44,
-      `800 13px ${getFontFamily()}`,
+      166,
+      13,
+      10,
+      800,
       '#754721',
       '#FFF4DA',
       0,
@@ -4560,18 +4881,23 @@ export class GameRenderer {
     // Mode pill on right side above rank stamp (or Saga 3-star trophy display!)
     const modeLabel = isDaily
       ? s.dailyChallengeButton
-      : sagaRes
-        ? s.modeSaga
-        : engine.mode === 'arcade'
-          ? s.modeArcade
-          : s.modeClassic;
+      : isShiftResult
+        ? s.shiftMalamTitle
+        : sagaRes
+          ? s.modeSaga
+          : engine.mode === 'arcade'
+            ? s.modeArcade
+            : s.modeClassic;
     drawRoundedRect(ctx, px + pw - 196, py + 32, 148, 26, 13, '#5B3117', '#FFD43B', 2);
-    drawOutlinedText(
+    drawAutoFitOutlinedText(
       ctx,
       modeLabel,
       px + pw - 122,
       py + 46,
-      `800 11px ${getFontFamily()}`,
+      136,
+      11,
+      9,
+      800,
       '#FFF3DA',
       '#260E03',
       2,
@@ -4741,6 +5067,8 @@ export class GameRenderer {
     const hasNextStage = Boolean(
       !isDaily &&
         !engine.isJbrTastingRun &&
+        !engine.isJtgTastingRun &&
+        !engine.isJtmTastingRun &&
         sagaRes &&
         sagaRes.won &&
         sagaRes.stageId < SAGA_REGIONS[engine.save.saga.activeRegion].stages.length,
@@ -4897,28 +5225,37 @@ export class GameRenderer {
     // Shop title
     drawOutlinedText(ctx, s.shopTitle, 270, panelTop + 54, `900 30px ${getFontFamily()}`, '#F6A428', '#3A1804', 6);
 
-    // Tabs: Blades / Boards
+    // Tabs: Blades / Boards / Meja Saji
     const tabY = panelTop + 84;
-    const tabGap = 14;
-    const tabW = (pw - 52 - tabGap) * 0.5;
+    const tabGap = 8;
+    const tabW = (pw - 52 - tabGap * 2) / 3;
     const bladeTabRect = { x: px + 26, y: tabY, w: tabW, h: 48 };
     const boardTabRect = { x: px + 26 + tabW + tabGap, y: tabY, w: tabW, h: 48 };
+    const sajianTabRect = { x: px + 26 + (tabW + tabGap) * 2, y: tabY, w: tabW, h: 48 };
 
     drawButton(ctx, bladeTabRect, s.shopTabBlades, {
       theme: engine.shopTab === 'blades' ? 'gold' : 'cream',
-      fontSize: 17,
-      radius: 16,
+      fontSize: 15,
+      radius: 15,
       pressed: pressedId === 'tab_blades',
     });
     registry.add('tab_blades', bladeTabRect);
 
     drawButton(ctx, boardTabRect, s.shopTabBoards, {
       theme: engine.shopTab === 'boards' ? 'gold' : 'cream',
-      fontSize: 17,
-      radius: 16,
+      fontSize: 15,
+      radius: 15,
       pressed: pressedId === 'tab_boards',
     });
     registry.add('tab_boards', boardTabRect);
+
+    drawButton(ctx, sajianTabRect, s.shopTabSajian, {
+      theme: engine.shopTab === 'sajian' ? 'gold' : 'cream',
+      fontSize: 15,
+      radius: 15,
+      pressed: pressedId === 'tab_sajian',
+    });
+    registry.add('tab_sajian', sajianTabRect);
 
     const contentTop = tabY + 62;
     const freeBtnH = 58;
@@ -5116,7 +5453,7 @@ export class GameRenderer {
       }
 
       drawShopPaginator(pageIdx, pageCount, 'shop_blade_prev', 'shop_blade_next');
-    } else {
+    } else if (engine.shopTab === 'boards') {
       // Paginated 2x2 Bandung Landmark Postcard Grid (7 landmarks across 2 pages!)
       const pageCount = engine.getShopBoardPageCount();
       const pageIdx = Math.max(0, Math.min(pageCount - 1, engine.shopBoardPage));
@@ -5217,6 +5554,302 @@ export class GameRenderer {
       }
 
       drawShopPaginator(pageIdx, pageCount, 'shop_board_prev', 'shop_board_next');
+    } else {
+      // Tab 3: Meja Saji (Plating Atelier) with 144px Live Mini-Plating Preview Stage
+      const stageH = 144;
+      const stageX = px + 26;
+      const stageW = pw - 52;
+      drawRoundedRect(ctx, stageX, contentTop, stageW, stageH, 18, '#28150B', '#6E3E1E', 3);
+
+      // Warm radial spotlight inside preview stage
+      const pCx = stageX + stageW * 0.5 - 24;
+      const pCy = contentTop + stageH * 0.5 + 16;
+      ctx.save();
+      roundedRectPath(ctx, stageX + 2, contentTop + 2, stageW - 4, stageH - 4, 16);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 208, 104, 0.14)';
+      ctx.beginPath();
+      ctx.arc(pCx + 18, pCy - 8, 128, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Equipped Plate
+      const eqPlateImg = assets.plates[engine.save.equippedPlate] ?? assets.props.plate;
+      if (isImageReady(eqPlateImg)) {
+        ctx.drawImage(eqPlateImg as unknown as CanvasImageSource, pCx - 96, pCy - 60, 192, 134);
+      } else {
+        this.drawPorcelainPlateFallback(ctx, pCx, pCy, 192, 134);
+      }
+
+      // 5 sample golden sliced snacks resting nicely on plate
+      const sampleSnacks: Array<{ id: HalvedEntityId; dx: number; dy: number; r: number }> = [
+        { id: 'batagor_tahu', dx: -34, dy: -8, r: -0.22 },
+        { id: 'siomay_goreng', dx: 28, dy: -6, r: 0.18 },
+        { id: 'pangsit_goreng', dx: -10, dy: -16, r: 0.12 },
+        { id: 'telur_batagor', dx: 12, dy: -28, r: -0.15 },
+        { id: 'batagor_emas', dx: -4, dy: -38, r: 0.08 },
+      ];
+      for (const sm of sampleSnacks) {
+        const halfImg = assets.halves[sm.id]?.left ?? assets.sprites[sm.id];
+        if (isImageReady(halfImg)) {
+          ctx.save();
+          ctx.translate(pCx + sm.dx, pCy + sm.dy);
+          ctx.rotate(sm.r);
+          ctx.drawImage(halfImg as unknown as CanvasImageSource, -24, -24, 48, 48);
+          ctx.restore();
+        }
+      }
+
+      // Equipped Side Bowl + Lime Slice
+      const eqBowlImg = assets.bowls[engine.save.equippedBowl] ?? assets.props.sauceBowl;
+      if (isImageReady(eqBowlImg)) {
+        ctx.drawImage(eqBowlImg as unknown as CanvasImageSource, pCx + 82, pCy - 30, 82, 82);
+      }
+      const limeImg = assets.props.limeSlice ?? assets.halves.jeruk_limau?.left;
+      if (isImageReady(limeImg)) {
+        ctx.drawImage(limeImg as unknown as CanvasImageSource, pCx + 52, pCy + 10, 48, 48);
+      }
+
+      // Equipped Topper perched above sample mound
+      if (engine.save.equippedTopper !== 'none' && isImageReady(assets.icons.toppersAtlas)) {
+        const tRect = TOPPER_ATLAS_RECTS[engine.save.equippedTopper];
+        const bob = Math.sin(t * 3.0) * 2;
+        ctx.drawImage(
+          assets.icons.toppersAtlas as unknown as CanvasImageSource,
+          tRect.sx,
+          tRect.sy,
+          tRect.sw,
+          tRect.sh,
+          pCx - 28,
+          pCy - 86 + bob,
+          56,
+          56,
+        );
+      }
+      ctx.restore();
+
+      // Sub-section pills: PIRING | MANGKOK | HIASAN
+      const secY = contentTop + stageH + 8;
+      const secH = 34;
+      const secGap = 8;
+      const secW = (stageW - secGap * 2) / 3;
+      const secDefs: Array<{ key: 'plates' | 'bowls' | 'toppers'; id: string; label: string }> = [
+        { key: 'plates', id: 'sajian_sec_plates', label: s.shopSajianPlates },
+        { key: 'bowls', id: 'sajian_sec_bowls', label: s.shopSajianBowls },
+        { key: 'toppers', id: 'sajian_sec_toppers', label: s.shopSajianToppers },
+      ];
+      for (let i = 0; i < secDefs.length; i += 1) {
+        const sd = secDefs[i];
+        const rect = { x: stageX + i * (secW + secGap), y: secY, w: secW, h: secH };
+        drawButton(ctx, rect, sd.label, {
+          theme: engine.shopSajianSection === sd.key ? 'wood' : 'cream',
+          fontSize: 12,
+          radius: 12,
+          pressed: pressedId === sd.id,
+        });
+        registry.add(sd.id, rect);
+      }
+
+      const gridTop = secY + secH + 10;
+      const gridH = freeBtnY - 12 - gridTop;
+
+      if (engine.shopSajianSection === 'plates') {
+        // 5 Plates: crisp 3 top + 2 centered bottom cards
+        const gap = 8;
+        const cardW = Math.floor((stageW - gap * 2) / 3);
+        const cardH = Math.max(122, Math.floor((gridH - gap) * 0.5));
+        for (let i = 0; i < PLATE_LIST.length; i += 1) {
+          const pl = PLATE_LIST[i];
+          const isTop = i < 3;
+          const row = isTop ? 0 : 1;
+          const col = isTop ? i : i - 3;
+          const rowStartX = isTop ? stageX : stageX + (stageW - (cardW * 2 + gap)) * 0.5;
+          const cx = rowStartX + col * (cardW + gap);
+          const cy = gridTop + row * (cardH + gap);
+          const unlocked = engine.save.unlockedPlates.includes(pl.id);
+          const equipped = engine.save.equippedPlate === pl.id;
+
+          drawRoundedRect(
+            ctx,
+            cx,
+            cy,
+            cardW,
+            cardH,
+            14,
+            equipped ? '#FFF1BA' : '#F3DFB8',
+            equipped ? '#18A85C' : '#8C582B',
+            equipped ? 3.5 : 2.2,
+          );
+          const img = assets.plates[pl.id] ?? assets.props.plate;
+          if (isImageReady(img)) {
+            ctx.drawImage(img as unknown as CanvasImageSource, cx + (cardW - 92) * 0.5, cy + 4, 92, 64);
+          }
+          drawAutoFitOutlinedText(
+            ctx,
+            s.plateNames[pl.id],
+            cx + cardW * 0.5,
+            cy + cardH - 50,
+            cardW - 10,
+            11.5,
+            9,
+            900,
+            '#3A1804',
+            '#FFFDF2',
+            0,
+          );
+          const actRect = { x: cx + 8, y: cy + cardH - 36, w: cardW - 16, h: 30 };
+          const btnLabel = equipped
+            ? `✓ ${s.shopEquipped}`
+            : unlocked
+              ? s.shopEquip
+              : `${pl.price}`;
+          drawButton(ctx, actRect, btnLabel, {
+            theme: equipped ? 'emerald' : unlocked ? 'gold' : engine.save.coins >= pl.price ? 'wood' : 'slate',
+            fontSize: 11,
+            radius: 10,
+            pressed: pressedId === `plate_${pl.id}`,
+            disabled: !unlocked && engine.save.coins < pl.price,
+          });
+          registry.add(`plate_${pl.id}`, actRect);
+        }
+      } else if (engine.shopSajianSection === 'bowls') {
+        // 4 Bowls: clean 2x2 grid
+        const gap = 10;
+        const cardW = (stageW - gap) * 0.5;
+        const cardH = Math.max(122, (gridH - gap) * 0.5);
+        for (let i = 0; i < BOWL_LIST.length; i += 1) {
+          const bw = BOWL_LIST[i];
+          const col = i % 2;
+          const row = Math.floor(i / 2);
+          const cx = stageX + col * (cardW + gap);
+          const cy = gridTop + row * (cardH + gap);
+          const unlocked = engine.save.unlockedBowls.includes(bw.id);
+          const equipped = engine.save.equippedBowl === bw.id;
+
+          drawRoundedRect(
+            ctx,
+            cx,
+            cy,
+            cardW,
+            cardH,
+            16,
+            equipped ? '#FFF1BA' : '#F3DFB8',
+            equipped ? '#18A85C' : '#8C582B',
+            equipped ? 3.5 : 2.2,
+          );
+          const img = assets.bowls[bw.id] ?? assets.props.sauceBowl;
+          if (isImageReady(img)) {
+            ctx.drawImage(img as unknown as CanvasImageSource, cx + (cardW - 68) * 0.5, cy + 4, 68, 68);
+          }
+          drawAutoFitOutlinedText(
+            ctx,
+            s.bowlNames[bw.id],
+            cx + cardW * 0.5,
+            cy + cardH - 50,
+            cardW - 14,
+            13,
+            9.5,
+            900,
+            '#3A1804',
+            '#FFFDF2',
+            0,
+          );
+          const actRect = { x: cx + 12, y: cy + cardH - 38, w: cardW - 24, h: 32 };
+          const btnLabel = equipped
+            ? `✓ ${s.shopEquipped}`
+            : unlocked
+              ? s.shopEquip
+              : `${bw.price} ${s.coinUnit}`;
+          drawButton(ctx, actRect, btnLabel, {
+            theme: equipped ? 'emerald' : unlocked ? 'gold' : engine.save.coins >= bw.price ? 'wood' : 'slate',
+            fontSize: 11.5,
+            radius: 11,
+            pressed: pressedId === `bowl_${bw.id}`,
+            disabled: !unlocked && engine.save.coins < bw.price,
+          });
+          registry.add(`bowl_${bw.id}`, actRect);
+        }
+      } else {
+        // 4 Toppers: clean 2x2 grid (mahkota_juragan free at 210★ Bandung)
+        const gap = 10;
+        const cardW = (stageW - gap) * 0.5;
+        const cardH = Math.max(122, (gridH - gap) * 0.5);
+        for (let i = 0; i < TOPPER_LIST.length; i += 1) {
+          const tp = TOPPER_LIST[i];
+          const col = i % 2;
+          const row = Math.floor(i / 2);
+          const cx = stageX + col * (cardW + gap);
+          const cy = gridTop + row * (cardH + gap);
+          const milestoneOk = tp.freeAtBandungStars
+            ? isTopperMilestoneUnlocked(engine.save, tp.id)
+            : false;
+          const unlocked = engine.save.unlockedToppers.includes(tp.id) || milestoneOk;
+          const equipped = engine.save.equippedTopper === tp.id;
+
+          drawRoundedRect(
+            ctx,
+            cx,
+            cy,
+            cardW,
+            cardH,
+            16,
+            equipped ? '#FFF1BA' : '#F3DFB8',
+            equipped ? '#18A85C' : '#8C582B',
+            equipped ? 3.5 : 2.2,
+          );
+          if (tp.id === 'none') {
+            drawOutlinedText(ctx, '—', cx + cardW * 0.5, cy + 38, fontSpec(900, 34), '#754721', '#FFFDF2', 0);
+          } else if (isImageReady(assets.icons.toppersAtlas)) {
+            const rect = TOPPER_ATLAS_RECTS[tp.id];
+            ctx.drawImage(
+              assets.icons.toppersAtlas as unknown as CanvasImageSource,
+              rect.sx,
+              rect.sy,
+              rect.sw,
+              rect.sh,
+              cx + (cardW - 64) * 0.5,
+              cy + 6,
+              64,
+              64,
+            );
+          }
+          drawAutoFitOutlinedText(
+            ctx,
+            s.topperNames[tp.id],
+            cx + cardW * 0.5,
+            cy + cardH - 50,
+            cardW - 14,
+            13,
+            9.5,
+            900,
+            '#3A1804',
+            '#FFFDF2',
+            0,
+          );
+          const isLockedMilestone = Boolean(tp.freeAtBandungStars && !unlocked);
+          const actRect = { x: cx + 12, y: cy + cardH - 38, w: cardW - 24, h: 32 };
+          const btnLabel = equipped
+            ? `✓ ${s.shopEquipped}`
+            : unlocked
+              ? s.shopEquip
+              : isLockedMilestone
+                ? s.shopMilestone210
+                : `${tp.price} ${s.coinUnit}`;
+          drawButton(ctx, actRect, btnLabel, {
+            theme: equipped
+              ? 'emerald'
+              : unlocked
+                ? 'gold'
+                : !isLockedMilestone && engine.save.coins >= tp.price
+                  ? 'wood'
+                  : 'slate',
+            fontSize: 11.5,
+            radius: 11,
+            pressed: pressedId === `topper_${tp.id}`,
+            disabled: !unlocked && (isLockedMilestone || engine.save.coins < tp.price),
+          });
+          registry.add(`topper_${tp.id}`, actRect);
+        }
+      }
     }
 
     // Bottom FREE +100 KOIN ad CTA
@@ -6015,19 +6648,28 @@ export class GameRenderer {
         }
       }
 
-      // Play Today CTA
-      const playRect = { x: cardX, y: py + 596, w: cardW, h: 60 };
+      // Play Today CTA + KODE Friend Challenge button
+      const kodeW = 130;
+      const playRect = { x: cardX, y: py + 596, w: cardW - kodeW - 10, h: 60 };
       drawButton(
         ctx,
         playRect,
         dc.todayCleared ? s.dailyChallengeReplay : s.dailyChallengePlay,
         {
           theme: 'emerald',
-          fontSize: 21,
+          fontSize: 19,
           pressed: pressedId === 'start_daily_challenge',
         },
       );
       registry.add('start_daily_challenge', playRect);
+
+      const kodeRect = { x: cardX + cardW - kodeW, y: py + 596, w: kodeW, h: 60 };
+      drawButton(ctx, kodeRect, s.challengeOpenBtn, {
+        theme: 'gold',
+        fontSize: 16,
+        pressed: pressedId === 'daily_open_challenge',
+      });
+      registry.add('daily_open_challenge', kodeRect);
     }
 
     // Shared Back footer button
@@ -6040,6 +6682,157 @@ export class GameRenderer {
     registry.add(closeActionId, backRect);
 
     ctx.restore();
+
+    // Friend Challenge In-Canvas Keypad Modal (NO window.prompt()!)
+    if (engine.challengeModalOpen) {
+      registry.regions.length = 0;
+      this.drawModalBackdrop(ctx, bleed, 'rgba(14, 7, 3, 0.82)');
+      const mx = 52;
+      const my = 196;
+      const mw = 436;
+      const mh = 540;
+      drawThemedPanel(ctx, mx, my, mw, mh, 'clipboard', '#E8B84B', uiAtlas);
+
+      const mClose = { x: mx + mw - 54, y: my + 32, w: 36, h: 34 };
+      drawButton(ctx, mClose, '✕', {
+        theme: 'crimson',
+        fontSize: 15,
+        radius: 10,
+        pressed: pressedId === 'chal_close',
+      });
+      registry.add('chal_close', mClose);
+
+      drawAutoFitOutlinedText(
+        ctx,
+        s.challengeTitle,
+        mx + mw * 0.5,
+        my + 49,
+        mw - 120,
+        22,
+        16,
+        900,
+        '#3A1804',
+        '#FFFDF2',
+        0,
+      );
+      drawAutoFitOutlinedText(
+        ctx,
+        s.challengeHint,
+        mx + mw * 0.5,
+        my + 84,
+        mw - 50,
+        12,
+        9.5,
+        700,
+        '#754721',
+        '#FFFDF2',
+        0,
+      );
+
+      // 6-slot code display (XXX - YYY)
+      const slotW = 46;
+      const slotH = 54;
+      const slotGap = 6;
+      const dashGap = 18;
+      const totalSlotsW = slotW * 6 + slotGap * 4 + dashGap;
+      const slotsStartX = mx + (mw - totalSlotsW) * 0.5;
+      const slotsY = my + 108;
+      const raw = engine.challengeInputRaw;
+
+      for (let i = 0; i < 6; i += 1) {
+        const extraDash = i >= 3 ? dashGap - slotGap : 0;
+        const sx = slotsStartX + i * (slotW + slotGap) + extraDash;
+        const ch = raw[i] ?? '';
+        const isCurrent = i === raw.length;
+        drawRoundedRect(
+          ctx,
+          sx,
+          slotsY,
+          slotW,
+          slotH,
+          12,
+          ch ? '#FEF3C7' : '#FFFBF0',
+          isCurrent ? '#D97706' : engine.challengeErrorMsg === 'invalid' ? '#DC2626' : '#9C6B39',
+          isCurrent ? 3 : 2.2,
+        );
+        if (ch) {
+          drawOutlinedText(ctx, ch, sx + slotW * 0.5, slotsY + slotH * 0.5 + 2, fontSpec(900, 26), '#3A1804', '#FFFDF2', 0);
+        }
+      }
+      // Dash between slot 2 and 3
+      drawOutlinedText(
+        ctx,
+        '—',
+        slotsStartX + 3 * slotW + 2 * slotGap + dashGap * 0.5,
+        slotsY + slotH * 0.5 + 1,
+        fontSpec(900, 22),
+        '#754721',
+        '#FFFDF2',
+        0,
+      );
+
+      if (engine.challengeErrorMsg === 'invalid') {
+        drawOutlinedText(
+          ctx,
+          s.challengeInvalidMsg,
+          mx + mw * 0.5,
+          slotsY + slotH + 18,
+          fontSpec(800, 12),
+          '#DC2626',
+          '#FFFDF2',
+          0,
+        );
+      }
+
+      // 4x8 Crockford Base32 Keypad Grid
+      const keyW = 46;
+      const keyH = 44;
+      const keyGap = 5;
+      const gridCols = 8;
+      const gridW = gridCols * keyW + (gridCols - 1) * keyGap;
+      const gridStartX = mx + (mw - gridW) * 0.5;
+      const gridStartY = my + 206;
+
+      for (let i = 0; i < CROCKFORD_ALPHABET.length; i += 1) {
+        const ch = CROCKFORD_ALPHABET[i];
+        const col = i % gridCols;
+        const row = Math.floor(i / gridCols);
+        const kx = gridStartX + col * (keyW + keyGap);
+        const ky = gridStartY + row * (keyH + keyGap);
+        const keyRect = { x: kx, y: ky, w: keyW, h: keyH };
+        drawButton(ctx, keyRect, ch, {
+          theme: 'cream',
+          fontSize: 16,
+          radius: 10,
+          pressed: pressedId === `chal_key_${ch}`,
+          disabled: raw.length >= 6,
+        });
+        registry.add(`chal_key_${ch}`, keyRect);
+      }
+
+      // Bottom action row: DEL + MULAI DUEL
+      const actY = my + mh - 86;
+      const backKeyRect = { x: mx + 24, y: actY, w: 112, h: 52 };
+      drawButton(ctx, backKeyRect, 'DEL', {
+        theme: 'crimson',
+        fontSize: 16,
+        radius: 14,
+        pressed: pressedId === 'chal_back',
+        disabled: raw.length === 0,
+      });
+      registry.add('chal_back', backKeyRect);
+
+      const submitReady = raw.length === 6;
+      const submitRect = { x: mx + 146, y: actY, w: mw - 170, h: 52 };
+      drawButton(ctx, submitRect, s.challengePlayBtn, {
+        theme: submitReady ? 'emerald' : 'slate',
+        fontSize: 17,
+        radius: 14,
+        pressed: pressedId === 'chal_submit',
+        disabled: !submitReady,
+      });
+      registry.add('chal_submit', submitRect);
+    }
   }
 
   private drawTrophyIcon(
@@ -6164,7 +6957,9 @@ export class GameRenderer {
     const isAndroid = metrics.platformName === 'android';
     const combinedStars =
       getTotalSagaStars(engine.save.saga.regions.bandung) +
-      getTotalSagaStars(engine.save.saga.regions.jabar);
+      getTotalSagaStars(engine.save.saga.regions.jabar) +
+      getTotalSagaStars(engine.save.saga.regions.jateng) +
+      getTotalSagaStars(engine.save.saga.regions.jatim);
     const unlockedSet = new Set(engine.save.unlockedAchievements);
     const uiAtlas = assets.icons.uiAtlas;
     const activeTab = engine.ligaActiveTab;
@@ -6270,21 +7065,65 @@ export class GameRenderer {
     }
 
     if (activeTab === 'trophies') {
-      // Personal Records header + 4 compact 52px stat tiles
-      drawOutlinedText(
+      // Top Shift Malam Hero Card
+      const shiftY = py + 150;
+      const shiftH = 62;
+      drawRoundedRect(ctx, cardX, shiftY, cardW, shiftH, 14, '#2B1B4D', '#F59E0B', 2.4);
+      drawAutoFitOutlinedText(
         ctx,
-        s.ligaRecordsHeader,
-        cardX + 4,
-        py + 158,
-        fontSpec(900, 11.5),
-        '#FCD34D',
-        '#1A0802',
+        s.shiftMalamTitle,
+        cardX + 14,
+        shiftY + 19,
+        cardW - 154,
+        14,
+        10.5,
+        900,
+        '#FDE68A',
+        '#140826',
+        1.5,
+        'left',
+      );
+      drawAutoFitOutlinedText(
+        ctx,
+        formatTemplate(s.shiftMalamBestLabel, { n: engine.save.bestShiftMalamOrders ?? 0 }),
+        cardX + 14,
+        shiftY + 35,
+        cardW - 154,
+        10.5,
+        8.5,
+        800,
+        '#DDD6FE',
+        '#140826',
         0,
         'left',
       );
+      drawAutoFitOutlinedText(
+        ctx,
+        s.shiftMalamDesc,
+        cardX + 14,
+        shiftY + 50,
+        cardW - 154,
+        9.5,
+        7.5,
+        700,
+        '#C4B5FD',
+        '#140826',
+        0,
+        'left',
+      );
+      const shiftBtn = { x: cardX + cardW - 134, y: shiftY + 11, w: 122, h: 40 };
+      drawButton(ctx, shiftBtn, s.shiftMalamPlayBtn, {
+        theme: 'gold',
+        fontSize: 11.5,
+        radius: 11,
+        pressed: pressedId === 'liga_start_shift',
+      });
+      registry.add('liga_start_shift', shiftBtn);
+
+      // 4 compact 48px stat tiles
       const statGap = 8;
       const statW = (cardW - statGap * 3) / 4;
-      const statY = py + 170;
+      const statY = py + 220;
       const stats = [
         { label: s.ligaStatClassic, val: String(engine.save.bestClassic), accent: '#92400E' },
         { label: s.ligaStatArcade, val: String(engine.save.bestArcade), accent: '#047857' },
@@ -6294,13 +7133,13 @@ export class GameRenderer {
       for (let i = 0; i < stats.length; i += 1) {
         const st = stats[i];
         const sx = cardX + i * (statW + statGap);
-        drawRoundedRect(ctx, sx, statY, statW, 52, 12, '#FFF7E4', '#E8B84B', 2);
+        drawRoundedRect(ctx, sx, statY, statW, 48, 11, '#FFF7E4', '#E8B84B', 2);
         drawOutlinedText(
           ctx,
           st.val,
           sx + statW * 0.5,
-          statY + 21,
-          fontSpec(900, 19),
+          statY + 19,
+          fontSpec(900, 17.5),
           st.accent,
           '#FFFDF2',
           0,
@@ -6309,43 +7148,42 @@ export class GameRenderer {
           ctx,
           st.label,
           sx + statW * 0.5,
-          statY + 40,
-          fontSpec(800, 9.5),
+          statY + 37,
+          fontSpec(800, 9),
           '#754721',
           '#FFFDF2',
           0,
         );
       }
 
-      let achHeaderY = py + 240;
-      let gridTop = py + 254;
-      let cellH = 132;
-      let rowGap = 10;
+      let achHeaderY = py + 284;
+      let gridTop = py + 298;
+      let cellH = 164;
+      const rowGap = 10;
       if (isAndroid) {
-        const gpgsY = py + 232;
+        const gpgsY = py + 274;
         const gGap = 10;
         const gW = (cardW - gGap) * 0.5;
-        const lbRect = { x: cardX, y: gpgsY, w: gW, h: 38 };
+        const lbRect = { x: cardX, y: gpgsY, w: gW, h: 34 };
         drawButton(ctx, lbRect, s.ligaGpgsLeaderboards, {
           theme: 'emerald',
           fontSize: 10.5,
-          radius: 11,
+          radius: 10,
           pressed: pressedId === 'gpgs_leaderboards',
         });
         registry.add('gpgs_leaderboards', lbRect);
 
-        const achRect = { x: cardX + gW + gGap, y: gpgsY, w: gW, h: 38 };
+        const achRect = { x: cardX + gW + gGap, y: gpgsY, w: gW, h: 34 };
         drawButton(ctx, achRect, s.ligaGpgsAchievements, {
           theme: 'gold',
           fontSize: 10.5,
-          radius: 11,
+          radius: 10,
           pressed: pressedId === 'gpgs_achievements',
         });
         registry.add('gpgs_achievements', achRect);
-        achHeaderY = py + 286;
-        gridTop = py + 298;
-        cellH = 118;
-        rowGap = 8;
+        achHeaderY = py + 320;
+        gridTop = py + 332;
+        cellH = 148;
       }
 
       drawOutlinedText(
@@ -6366,12 +7204,26 @@ export class GameRenderer {
         juragan_tur_bandung: 'crown',
         raja_pedas: 'flame',
         gunung_everest: 'mountain',
+        kelana_jateng: 'sate',
+        kelana_jatim: 'mountain',
+        shift_pemula: 'flame',
+        shift_master: 'crown',
+        penantang_sejati: 'shield',
+        kolektor_meja_saji: 'cart',
       };
+
+      const TROPHIES_PER_PAGE = 4;
+      const totalTrophyPages = Math.max(1, Math.ceil(ACHIEVEMENT_LIST.length / TROPHIES_PER_PAGE));
+      const tPageIdx = Math.max(0, Math.min(totalTrophyPages - 1, engine.ligaTrophyPage));
+      const pageAch = ACHIEVEMENT_LIST.slice(
+        tPageIdx * TROPHIES_PER_PAGE,
+        tPageIdx * TROPHIES_PER_PAGE + TROPHIES_PER_PAGE,
+      );
+
       const colGap = 10;
       const cellW = (cardW - colGap) * 0.5;
-
-      for (let i = 0; i < ACHIEVEMENT_LIST.length; i += 1) {
-        const id = ACHIEVEMENT_LIST[i];
+      for (let i = 0; i < pageAch.length; i += 1) {
+        const id = pageAch[i];
         const unlocked = unlockedSet.has(id);
         const col = i % 2;
         const row = Math.floor(i / 2);
@@ -6389,14 +7241,14 @@ export class GameRenderer {
           unlocked ? '#F59E0B' : '#A8967B',
           2.4,
         );
-        this.drawTrophyIcon(ctx, icons[id], cx + cellW * 0.5, cy + 28, unlocked, uiAtlas);
+        this.drawTrophyIcon(ctx, icons[id], cx + cellW * 0.5, cy + (isAndroid ? 35 : 38), unlocked, uiAtlas);
         drawAutoFitOutlinedText(
           ctx,
           s.achievementTitles[id],
           cx + cellW * 0.5,
-          cy + (isAndroid ? 57 : 62),
+          cy + (isAndroid ? 74 : 82),
           cellW - 14,
-          12,
+          12.5,
           9.5,
           900,
           unlocked ? '#3A1804' : '#6B5B4A',
@@ -6407,9 +7259,9 @@ export class GameRenderer {
           ctx,
           s.achievementDescs[id],
           cx + cellW * 0.5,
-          cy + (isAndroid ? 77 : 84),
-          cellW - 14,
-          10,
+          cy + (isAndroid ? 98 : 106),
+          cellW - 16,
+          10.5,
           8.5,
           700,
           unlocked ? '#78350F' : '#80705E',
@@ -6417,26 +7269,78 @@ export class GameRenderer {
           0,
         );
         if (unlocked) {
-          drawRoundedRect(ctx, cx + cellW * 0.5 - 40, cy + cellH - 25, 80, 18, 9, '#16A34A', '#0B2F1B', 1.4);
+          drawRoundedRect(ctx, cx + cellW * 0.5 - 42, cy + cellH - 30, 84, 20, 10, '#16A34A', '#0B2F1B', 1.4);
           drawOutlinedText(
             ctx,
             '✓ +50',
             cx + cellW * 0.5,
-            cy + cellH - 15.5,
-            fontSpec(900, 9),
+            cy + cellH - 19.5,
+            fontSpec(900, 9.5),
             '#FFFFFF',
             '#0B2F1B',
             1.2,
           );
         } else {
-          this.drawCoinIcon(ctx, cx + cellW * 0.5 - 20, cy + cellH - 16, 7, assets);
-          ctx.font = fontSpec(800, 10);
+          this.drawCoinIcon(ctx, cx + cellW * 0.5 - 20, cy + cellH - 20, 7, assets);
+          ctx.font = fontSpec(800, 10.5);
           ctx.fillStyle = '#78350F';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText('+50', cx + cellW * 0.5 - 9, cy + cellH - 15.5);
+          ctx.fillText('+50', cx + cellW * 0.5 - 9, cy + cellH - 19.5);
         }
       }
+
+      // Trophy paginator (3 pages of 2x2) cleanly above BACK (py + 694)
+      const navY = py + 648;
+      const navH = 34;
+      const btnW = 54;
+      const labelW = 114;
+      const totalNavW = btnW * 2 + labelW + 24;
+      const startX = (LOGICAL_WIDTH - totalNavW) * 0.5;
+      const canPrev = tPageIdx > 0;
+      const canNext = tPageIdx < totalTrophyPages - 1;
+
+      const prevRect = { x: startX, y: navY, w: btnW, h: navH };
+      drawButton(ctx, prevRect, '‹', {
+        theme: canPrev ? 'wood' : 'slate',
+        fontSize: 20,
+        radius: 12,
+        pressed: pressedId === 'liga_trophy_prev',
+        disabled: !canPrev,
+      });
+      if (canPrev) registry.add('liga_trophy_prev', prevRect);
+
+      drawRoundedRect(
+        ctx,
+        startX + btnW + 12,
+        navY + 3,
+        labelW,
+        navH - 6,
+        12,
+        'rgba(255, 247, 228, 0.92)',
+        '#E8B84B',
+        1.5,
+      );
+      drawOutlinedText(
+        ctx,
+        formatTemplate(s.shopPageLabel, { cur: tPageIdx + 1, max: totalTrophyPages }),
+        startX + btnW + 12 + labelW * 0.5,
+        navY + navH * 0.5 + 1,
+        fontSpec(900, 12.5),
+        '#3A1804',
+        '#FFFDF2',
+        0,
+      );
+
+      const nextRect = { x: startX + btnW + labelW + 24, y: navY, w: btnW, h: navH };
+      drawButton(ctx, nextRect, '›', {
+        theme: canNext ? 'wood' : 'slate',
+        fontSize: 20,
+        radius: 12,
+        pressed: pressedId === 'liga_trophy_next',
+        disabled: !canNext,
+      });
+      if (canNext) registry.add('liga_trophy_next', nextRect);
     } else {
       // Tab 2: Buku Resep Mang (3x3 paged culinary compendium)
       const totalPages = getRecipeBookPageCount();

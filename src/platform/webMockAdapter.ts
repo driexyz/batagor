@@ -82,6 +82,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
         return 'Boost Semangat (+10d)';
       case 'streak_rescue':
         return 'Selamatkan Streak';
+      case 'shift_continue':
+        return 'Lanjut Shift (+12d)';
     }
   }
   switch (placement) {
@@ -97,6 +99,8 @@ function formatPlacementLabel(placement: RewardedAdPlacement, locale: Locale): s
       return 'Mercy Boost (+10s)';
     case 'streak_rescue':
       return 'Streak Rescue';
+    case 'shift_continue':
+      return 'Continue Shift (+12s)';
   }
 }
 
@@ -853,6 +857,14 @@ export class WebMockPlatformAdapter implements PlatformAdapter {
     this.qaState.ready = true;
     this.qaState.lastSceneId = READY_SCENE_ID;
     console.info('[WebMock] reportScene', { sceneId: READY_SCENE_ID });
+  }
+
+  loadSubpackage(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
+  resolveAssetUrl(path: string): string {
+    return path;
   }
 
   private showToast(message: string): void {

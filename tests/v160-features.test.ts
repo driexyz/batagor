@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACHIEVEMENT_LIST,
   ACHIEVEMENT_REWARD_COINS,
   evaluateAchievements,
 } from '../src/game/achievements';
@@ -214,8 +213,8 @@ describe('v1.6.0 Liga Juragan Achievements & Voice SFX', () => {
       totalSlicedInRun: 210,
       hazardHitsInRun: 0,
     });
-    expect(first).toHaveLength(ACHIEVEMENT_LIST.length);
-    expect(save.coins).toBe(ACHIEVEMENT_LIST.length * ACHIEVEMENT_REWARD_COINS);
+    expect(first).toHaveLength(6);
+    expect(save.coins).toBe(6 * ACHIEVEMENT_REWARD_COINS);
 
     // Re-evaluating never duplicates rewards
     const second = evaluateAchievements(save, {
@@ -224,7 +223,7 @@ describe('v1.6.0 Liga Juragan Achievements & Voice SFX', () => {
       hazardHitsInRun: 0,
     });
     expect(second).toEqual([]);
-    expect(save.coins).toBe(ACHIEVEMENT_LIST.length * ACHIEVEMENT_REWARD_COINS);
+    expect(save.coins).toBe(6 * ACHIEVEMENT_REWARD_COINS);
 
     // Owning gedung_sate triggers sultan_gedung_sate upon opening Liga Juragan
     const save2 = createDefaultSave('id');
@@ -268,7 +267,7 @@ describe('v1.6.0 Liga Juragan Achievements & Voice SFX', () => {
       '2026-12-25',
     );
     expect(migrated.version).toBe(SAVE_VERSION);
-    expect(migrated.version).toBe(4);
+    expect(migrated.version).toBe(5);
     expect(migrated.voiceEnabled).toBe(true);
     expect(migrated.saga.regions.bandung.highestUnlocked).toBe(12);
     expect(migrated.saga.regions.bandung.stageFailStreaks).toEqual({});

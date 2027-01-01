@@ -1,3 +1,17 @@
 {
-  "deviceOrientation": "portrait"
+  "deviceOrientation": "portrait",
+  "subpackages": [
+    {
+      "name": "jbr",
+      "root": "subpackages/jbr/"
+    },
+    {
+      "name": "jtg",
+      "root": "subpackages/jtg/"
+    },
+    {
+      "name": "jtm",
+      "root": "subpackages/jtm/"
+    }
+  ]
 }

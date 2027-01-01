@@ -2,12 +2,15 @@ import type {
   AchievementId,
   BladeId,
   BoardId,
+  BowlId,
   ComedyEntityId,
   DailyMissionKind,
   EntityId,
   Locale,
+  PlateId,
   SliceableEntityId,
   TitleBadgeId,
+  TopperId,
 } from '../types/contracts';
 import type { SagaArchetype, SagaHazardId } from './sagaCatalog';
 
@@ -76,6 +79,11 @@ export interface TranslationBundle {
   shopBack: string;
   shopTabBlades: string;
   shopTabBoards: string;
+  shopTabSajian: string;
+  shopSajianPlates: string;
+  shopSajianBowls: string;
+  shopSajianToppers: string;
+  shopMilestone210: string;
   shopSwipeTestHint: string;
   shopFreeCoins: string;
   shopEquipped: string;
@@ -83,6 +91,9 @@ export interface TranslationBundle {
   shopBuy: string;
   shopNotEnough: string;
   shopUnlockedToast: string;
+  plateNames: Record<PlateId, string>;
+  bowlNames: Record<BowlId, string>;
+  topperNames: Record<TopperId, string>;
   comboMantap: string;
   comboMantapSub: string;
   comboRaoseun: string;
@@ -280,6 +291,15 @@ export interface TranslationBundle {
   jbrTastingPlayBtn: string;
   jbrLockedToast: string;
   jbrPedasLockedToast: string;
+  modeSagaJtg: string;
+  modeSagaJtm: string;
+  jtgLockedBanner: string;
+  jtmLockedBanner: string;
+  jtgTastingBanner: string;
+  jtmTastingBanner: string;
+  jtgLockedToast: string;
+  jtmLockedToast: string;
+  regionalPedasLockedToast: string;
   shopTrialBadge: string;
   nearMissionPill: string;
   day2HookPill: string;
@@ -288,6 +308,32 @@ export interface TranslationBundle {
   seblakCrunchCallout: string;
   nanasMagnetCallout: string;
   kupatSplitCallout: string;
+  // v1.9.0 Shift Malam, Friend Challenge Code & Travel-Stamp Loader
+  shiftMalamButton: string;
+  shiftMalamShort: string;
+  shiftMalamTitle: string;
+  shiftMalamDesc: string;
+  shiftMalamPlayBtn: string;
+  shiftMalamBestLabel: string;
+  shiftMalamOrderLabel: string;
+  shiftMalamVipTag: string;
+  shiftMalamOrderDoneCallout: string;
+  shiftMalamContinueSub: string;
+  shiftMalamContinueBtn: string;
+  challengeOpenBtn: string;
+  challengeTitle: string;
+  challengeHint: string;
+  challengePlayBtn: string;
+  challengeInvalidMsg: string;
+  challengeTargetPill: string;
+  challengeWinPill: string;
+  challengeWonToast: string;
+  challengeCodeLabel: string;
+  bremChillCallout: string;
+  tahuWalikCritCallout: string;
+  travelLoaderTitle: string;
+  travelLoaderSub: string;
+  travelLoaderFail: string;
 }
 
 const EN_BUNDLE: TranslationBundle = {
@@ -355,6 +401,11 @@ const EN_BUNDLE: TranslationBundle = {
   shopBack: 'BACK',
   shopTabBlades: 'BLADES',
   shopTabBoards: 'BOARDS',
+  shopTabSajian: 'PLATING',
+  shopSajianPlates: 'PLATES',
+  shopSajianBowls: 'BOWLS',
+  shopSajianToppers: 'TOPPERS',
+  shopMilestone210: '210★ FREE',
   shopSwipeTestHint: 'SWIPE HERE TO TEST BLADE',
   shopFreeCoins: 'FREE +100 KOIN (AD)',
   shopEquipped: 'EQUIPPED',
@@ -362,6 +413,25 @@ const EN_BUNDLE: TranslationBundle = {
   shopBuy: 'BUY',
   shopNotEnough: 'Need more Koin Kacang!',
   shopUnlockedToast: 'Unlocked {item}!',
+  plateNames: {
+    piring_ayam_jago: 'Rooster Plate',
+    piring_anyaman_bambu: 'Bamboo Woven',
+    piring_keramik_cirebon: 'Mega Mendung',
+    piring_batik_jogja: 'Jogja Parang',
+    piring_sultan_emas: 'Sultan Gold',
+  },
+  bowlNames: {
+    mangkok_kacang: 'Peanut Sauce',
+    cobek_batu_sambal: 'Stone Sambal',
+    mangkok_cuko_palembang: 'Cuko Bowl',
+    mangkok_kuah_emas: 'Royal Gold',
+  },
+  topperNames: {
+    none: 'None',
+    kerupuk_putih: 'White Cracker',
+    tusuk_gedung_sate: 'Sate Skewer',
+    mahkota_juragan: 'Boss Crown',
+  },
   comboMantap: 'MANTAP!',
   comboMantapSub: '3× COMBO',
   comboRaoseun: 'RAOS PISAN!',
@@ -416,6 +486,8 @@ const EN_BUNDLE: TranslationBundle = {
     gunting_gerobak: 'Vendor Shears',
     pisau_nanas: 'Subang Pineapple',
     kujang_sunda: 'Kujang Sunda',
+    sumpit_wayang: 'Wayang Chopsticks',
+    sodet_suroboyo: 'Suroboyo Spatula',
   },
   bladeTaglines: {
     pisau_dapur: 'Crisp Silver Edge',
@@ -425,6 +497,8 @@ const EN_BUNDLE: TranslationBundle = {
     gunting_gerobak: 'Twin Steel & Crispy Sparks',
     pisau_nanas: 'Sunny Citrus Glow',
     kujang_sunda: 'Crescent Heritage Edge',
+    sumpit_wayang: 'Teal & Gold Parang Trail',
+    sodet_suroboyo: 'Emerald Hero Sparks',
   },
   boardNames: {
     gerobak_klasik: 'Gerobak',
@@ -438,6 +512,14 @@ const EN_BUNDLE: TranslationBundle = {
     cirebon_pelabuhan: 'Cirebon Port',
     garut_kawah: 'Garut Crater',
     tasik_payung: 'Tasik Parasol',
+    semarang_lawang: 'Lawang Sewu',
+    jogja_tugu: 'Tugu Jogja',
+    purwokerto_slamet: 'Baturraden',
+    solo_keraton: 'Keraton Solo',
+    surabaya_suramadu: 'Suramadu',
+    malang_jodipan: 'Jodipan',
+    banyuwangi_ijen: 'Kawah Ijen',
+    madiun_alunalun: 'Alun Madiun',
   },
   boardTaglines: {
     gerobak_klasik: 'Warm Wood Cart',
@@ -451,6 +533,14 @@ const EN_BUNDLE: TranslationBundle = {
     cirebon_pelabuhan: 'Mega Mendung Harbor',
     garut_kawah: 'Volcanic Hot Springs',
     tasik_payung: 'Painted Umbrella Plaza',
+    semarang_lawang: 'Art-Deco Parang Teak',
+    jogja_tugu: 'Sogan Kawung Walnut',
+    purwokerto_slamet: 'Woven Bamboo Cedar',
+    solo_keraton: 'Royal Gunungan Mahogany',
+    surabaya_suramadu: 'Maritime Sea-Wave Oak',
+    malang_jodipan: 'Colorful Mosaic Teak',
+    banyuwangi_ijen: 'Volcanic Crystal Oak',
+    madiun_alunalun: 'Golden Bamboo Chestnut',
   },
   snackNames: {
     batagor_tahu: 'Batagor Tahu',
@@ -470,6 +560,14 @@ const EN_BUNDLE: TranslationBundle = {
     udang_pesisir: 'Coastal Shrimp',
     kerupuk_seblak: 'Seblak Cracker',
     kupat_tahu: 'Kupat Tahu',
+    lumpia_semarang: 'Semarang Lumpia',
+    bakpia_pathok: 'Bakpia Pathok',
+    tempe_mendoan: 'Tempe Mendoan',
+    sosis_solo: 'Sosis Solo',
+    ote_ote: 'Ote-Ote',
+    sempol_malang: 'Malang Sempol',
+    tahu_walik: 'Tahu Walik',
+    brem_madiun: 'Brem Madiun',
   },
   hazardNames: {
     cabai_bomb: 'Cabai Bomb',
@@ -488,6 +586,14 @@ const EN_BUNDLE: TranslationBundle = {
     cirebon_pelabuhan: 'KERATON & CIREBON PORT',
     garut_kawah: 'KAWAH PAPANDAYAN GARUT',
     tasik_payung: 'PAYUNG GEULIS TASIK',
+    semarang_lawang: 'LAWANG SEWU SEMARANG',
+    jogja_tugu: 'TUGU YOGYAKARTA',
+    purwokerto_slamet: 'BATURRADEN PURWOKERTO',
+    solo_keraton: 'KERATON SURAKARTA',
+    surabaya_suramadu: 'SURAMADU SURABAYA',
+    malang_jodipan: 'JODIPAN VILLAGE MALANG',
+    banyuwangi_ijen: 'KAWAH IJEN BANYUWANGI',
+    madiun_alunalun: 'ALUN-ALUN MADIUN',
   },
   landmarkFacts: {
     gerobak_klasik: 'Crispy Bandung Batagor heritage since 1968',
@@ -501,6 +607,14 @@ const EN_BUNDLE: TranslationBundle = {
     cirebon_pelabuhan: 'Coastal city of Mega Mendung clouds & crispy shrimp',
     garut_kawah: 'Birthplace of viral Rafael seblak & misty craters',
     tasik_payung: 'Artisan bamboo parasols & hearty peanut kupat tahu',
+    semarang_lawang: 'Grand 1904 Dutch-Indies arches & crispy bamboo lumpia',
+    jogja_tugu: 'Iconic obelisk of Yogyakarta & warm mung-bean bakpia',
+    purwokerto_slamet: 'Misty Mt. Slamet falls & tender tempe mendoan',
+    solo_keraton: 'Royal Mataram palace courtyard & savory sosis solo',
+    surabaya_suramadu: 'Sweeping strait bridge & crispy shrimp ote-ote',
+    malang_jodipan: 'Rainbow riverside hillside & spicy sempol skewers',
+    banyuwangi_ijen: 'Turquoise dawn crater lake & inside-out tahu walik',
+    madiun_alunalun: 'Lantern-lit town square & cool melting brem cakes',
   },
   serveHeadline: 'BON APPÉTIT!',
   serveSubtitle: 'Wilujeng Tuang!',
@@ -576,7 +690,7 @@ const EN_BUNDLE: TranslationBundle = {
   sagaPassportTitle: 'CULINARY PASSPORT',
   sagaComingSoonStamp: 'COMING SOON!',
   sagaComingSoonToast: '{region} · Coming soon in Nusantara Tour!',
-  sagaComingSoonHint: 'Keep slicing through Bandung while we prep this cart!',
+  sagaComingSoonHint: 'Keep slicing through Java while we prep this cart!',
   sagaComingSoonBackBtn: 'BACK TO BANDUNG',
   sagaComingSoonMenuLabel: 'UPCOMING SIGNATURE SNACKS',
   dailyTitle: 'DAILY MISSIONS',
@@ -591,7 +705,7 @@ const EN_BUNDLE: TranslationBundle = {
     slice_any: 'Slice {n} snacks',
     slice_snack: 'Slice {n} {item}',
     combos: 'Land {n} combos (3+)',
-    play_saga: 'Play {n} Bandung Tour stages',
+    play_saga: 'Play {n} Tour stages',
     plate_mountain: 'Stack {n} pieces in 1 run',
     slice_golden: 'Hit Batagor Emas {n}×',
     clean_run: 'Clean run (12+ slices, 0 hazard)',
@@ -625,9 +739,9 @@ const EN_BUNDLE: TranslationBundle = {
   mercyBoostSub: 'Extra time & chance to clear!',
   ligaButton: 'JURAGAN LEAGUE',
   ligaTitle: 'JURAGAN LEAGUE',
-  ligaSub: 'High Scores & Bandung Trophies',
+  ligaSub: 'High Scores, Night Shift & Trophies',
   ligaRecordsHeader: 'PERSONAL RECORDS',
-  ligaAchievementsHeader: 'TROPHIES ({done}/6)',
+  ligaAchievementsHeader: 'TROPHIES ({done}/12)',
   ligaGpgsLeaderboards: 'PLAY LEADERBOARDS',
   ligaGpgsAchievements: 'PLAY ACHIEVEMENTS',
   ligaGpgsLocalToast: 'Local records active · Connect Play Games in Console',
@@ -643,6 +757,12 @@ const EN_BUNDLE: TranslationBundle = {
     juragan_tur_bandung: 'Bandung Tour Boss',
     raja_pedas: 'Spicy Mode King',
     gunung_everest: 'Batagor Everest',
+    kelana_jateng: 'Central Java Hero',
+    kelana_jatim: 'East Java Hero',
+    shift_pemula: 'Night Shift Crew',
+    shift_master: 'Night Shift Boss',
+    penantang_sejati: 'True Challenger',
+    kolektor_meja_saji: 'Plating Collector',
   },
   achievementDescs: {
     master_cibadak: 'Clear Stage 5 Boss',
@@ -651,6 +771,12 @@ const EN_BUNDLE: TranslationBundle = {
     juragan_tur_bandung: 'Clear Stage 35 Lembang',
     raja_pedas: 'Clear Stage 70 Spicy',
     gunung_everest: 'Stack 200+ in 1 run',
+    kelana_jateng: 'Clear Jateng Stage 20',
+    kelana_jatim: 'Clear Jatim Stage 20',
+    shift_pemula: 'Finish 5 Night Shift orders',
+    shift_master: 'Finish 15 Night Shift orders',
+    penantang_sejati: 'Beat 1 Friend Challenge Code',
+    kolektor_meja_saji: 'Own 3 Plating items',
   },
   dailyTabCheckIn: 'CHECK-IN',
   checkInTitle: 'WARUNG CHECK-IN',
@@ -694,6 +820,14 @@ const EN_BUNDLE: TranslationBundle = {
     udang_pesisir: 'Crispy coastal shrimp from Cirebon worth +2 pts!',
     kerupuk_seblak: 'Spicy kencur seblak cracker extending combo timing!',
     kupat_tahu: 'Tasikmalaya rice cake & tofu spawning a bonus slice!',
+    lumpia_semarang: 'Crispy Semarang bamboo-shoot roll worth +2 pts!',
+    bakpia_pathok: 'Flaky Yogyakarta mung-bean pastry granting +2 coins!',
+    tempe_mendoan: 'Soft Purwokerto tempeh floating on a wider gentle arc.',
+    sosis_solo: 'Savory Solo crepe roll extending combo window +0.18s.',
+    ote_ote: 'Surabaya shrimp fritter spawning a twin bonus bite!',
+    sempol_malang: 'Nimble Malang chicken skewer worth +2 pts!',
+    tahu_walik: 'Banyuwangi crispy tofu scoring +3 Apex Crit at peak!',
+    brem_madiun: 'Cooling Madiun fermented cake slowing time briefly.',
     jeruk_limau: 'Zesty lime triggering 2× Bumbu Frenzy mode.',
     batagor_emas: 'Rare golden batagor piñata raining bonus coins.',
     batagor_kuah: 'Fluffy steamed Bandung fish siomay: restores +1 life or pauses time.',
@@ -714,6 +848,15 @@ const EN_BUNDLE: TranslationBundle = {
   jbrTastingPlayBtn: 'TASTE 1-1 ▶',
   jbrLockedToast: 'Clear Bandung Stage 35 first to unlock West Java!',
   jbrPedasLockedToast: 'Clear West Java Stage 20 to unlock Spicy Mode!',
+  modeSagaJtg: 'CENTRAL JAVA',
+  modeSagaJtm: 'EAST JAVA',
+  jtgLockedBanner: 'Clear West Java Stage 20 to unlock all 20 stages!',
+  jtmLockedBanner: 'Clear Central Java Stage 20 to unlock all 20 stages!',
+  jtgTastingBanner: 'Free Semarang 1-1 tasting ticket ready!',
+  jtmTastingBanner: 'Free Surabaya 1-1 tasting ticket ready!',
+  jtgLockedToast: 'Clear West Java Stage 20 first to unlock Central Java!',
+  jtmLockedToast: 'Clear Central Java Stage 20 first to unlock East Java!',
+  regionalPedasLockedToast: 'Clear Stage 20 to unlock Spicy Mode!',
   shopTrialBadge: '24H TRIAL',
   nearMissionPill: '{label} ({cur}/{target})',
   day2HookPill: 'Check in tomorrow for +100 Koin!',
@@ -725,10 +868,38 @@ const EN_BUNDLE: TranslationBundle = {
     stempel_emas: 'GOLD STAMP',
     kolektor_resep: 'RECIPE COLLECTOR',
     kelana_jabar: 'WEST JAVA HERO',
+    kelana_jateng: 'CENTRAL JAVA HERO',
+    kelana_jatim: 'EAST JAVA HERO',
+    juragan_malam: 'NIGHT SHIFT BOSS',
   },
   seblakCrunchCallout: 'CRUNCH! +COMBO',
   nanasMagnetCallout: 'SWEET PULL!',
   kupatSplitCallout: 'EXTRA TOFU!',
+  shiftMalamButton: 'NIGHT SHIFT',
+  shiftMalamShort: 'SHIFT',
+  shiftMalamTitle: 'NIGHT SHIFT QUEUE',
+  shiftMalamDesc: 'Endless orders · +8s each · Tip up to 3×',
+  shiftMalamPlayBtn: 'OPEN SHIFT ▶',
+  shiftMalamBestLabel: 'BEST: {n} ORDERS',
+  shiftMalamOrderLabel: 'ORDER #{n}',
+  shiftMalamVipTag: 'VIP!',
+  shiftMalamOrderDoneCallout: 'SERVED! +{s}s',
+  shiftMalamContinueSub: 'Night shift rush! Add +12s?',
+  shiftMalamContinueBtn: '+12s (AD)',
+  challengeOpenBtn: 'CODE',
+  challengeTitle: 'FRIEND CHALLENGE',
+  challengeHint: 'Enter 6-char code (e.g. ABC-DEF)',
+  challengePlayBtn: 'START DUEL',
+  challengeInvalidMsg: 'Invalid code checksum',
+  challengeTargetPill: 'TARGET {n}',
+  challengeWinPill: '✓ WON!',
+  challengeWonToast: 'Challenge beaten! +1 Trophy progress!',
+  challengeCodeLabel: 'CODE: {code}',
+  bremChillCallout: 'COOL! 0.78×',
+  tahuWalikCritCallout: 'APEX CRIT +3!',
+  travelLoaderTitle: 'PACKING CART...',
+  travelLoaderSub: 'Loading {region} snacks & landmarks',
+  travelLoaderFail: 'Download failed · Check connection',
 };
 
 const ID_BUNDLE: TranslationBundle = {
@@ -796,6 +967,11 @@ const ID_BUNDLE: TranslationBundle = {
   shopBack: 'KEMBALI',
   shopTabBlades: 'PISAU',
   shopTabBoards: 'TALENAN',
+  shopTabSajian: 'SAJIAN',
+  shopSajianPlates: 'PIRING',
+  shopSajianBowls: 'MANGKOK',
+  shopSajianToppers: 'HIASAN',
+  shopMilestone210: '210★ GRATIS',
   shopSwipeTestHint: 'USAP DI SINI UNTUK COBA',
   shopFreeCoins: 'GRATIS +100 KOIN (IKLAN)',
   shopEquipped: 'DIPAKAI',
@@ -803,6 +979,25 @@ const ID_BUNDLE: TranslationBundle = {
   shopBuy: 'BELI',
   shopNotEnough: 'Koin Kacang kurang!',
   shopUnlockedToast: '{item} terbuka!',
+  plateNames: {
+    piring_ayam_jago: 'Ayam Jago',
+    piring_anyaman_bambu: 'Anyam Bambu',
+    piring_keramik_cirebon: 'Mega Mendung',
+    piring_batik_jogja: 'Batik Jogja',
+    piring_sultan_emas: 'Sultan Emas',
+  },
+  bowlNames: {
+    mangkok_kacang: 'Bumbu Kacang',
+    cobek_batu_sambal: 'Cobek Sambal',
+    mangkok_cuko_palembang: 'Cuko Palembang',
+    mangkok_kuah_emas: 'Kuah Emas',
+  },
+  topperNames: {
+    none: 'Polos',
+    kerupuk_putih: 'Kerupuk Putih',
+    tusuk_gedung_sate: 'Tusuk Sate',
+    mahkota_juragan: 'Mahkota 210★',
+  },
   comboMantap: 'MANTAP!',
   comboMantapSub: 'KOMBO 3×',
   comboRaoseun: 'RAOS PISAN!',
@@ -857,6 +1052,8 @@ const ID_BUNDLE: TranslationBundle = {
     gunting_gerobak: 'Gunting Gerobak',
     pisau_nanas: 'Pisau Nanas',
     kujang_sunda: 'Kujang Sunda',
+    sumpit_wayang: 'Sumpit Wayang',
+    sodet_suroboyo: 'Sodet Suroboyo',
   },
   bladeTaglines: {
     pisau_dapur: 'Kilau Baja Tajam',
@@ -866,6 +1063,8 @@ const ID_BUNDLE: TranslationBundle = {
     gunting_gerobak: 'Bilah Ganda & Percikan Kerak',
     pisau_nanas: 'Kilau Segar Subang',
     kujang_sunda: 'Lengkung Pusaka Sunda',
+    sumpit_wayang: 'Jejak Parang Toska-Emas',
+    sodet_suroboyo: 'Percikan Arek Suroboyo',
   },
   boardNames: {
     gerobak_klasik: 'Gerobak',
@@ -879,6 +1078,14 @@ const ID_BUNDLE: TranslationBundle = {
     cirebon_pelabuhan: 'Pelabuhan Crb',
     garut_kawah: 'Kawah Garut',
     tasik_payung: 'Payung Tasik',
+    semarang_lawang: 'Lawang Sewu',
+    jogja_tugu: 'Tugu Jogja',
+    purwokerto_slamet: 'Baturraden',
+    solo_keraton: 'Keraton Solo',
+    surabaya_suramadu: 'Suramadu',
+    malang_jodipan: 'Jodipan',
+    banyuwangi_ijen: 'Kawah Ijen',
+    madiun_alunalun: 'Alun Madiun',
   },
   boardTaglines: {
     gerobak_klasik: 'Talenan Kayu Hangat',
@@ -892,6 +1099,14 @@ const ID_BUNDLE: TranslationBundle = {
     cirebon_pelabuhan: 'Dermaga Mega Mendung',
     garut_kawah: 'Kawah & Pemandian Hangat',
     tasik_payung: 'Plaza Payung Geulis',
+    semarang_lawang: 'Jati Kolonial & Parang',
+    jogja_tugu: 'Walnut Sogan Kawung',
+    purwokerto_slamet: 'Cedar Anyaman Bambu',
+    solo_keraton: 'Mahoni Gunungan Keraton',
+    surabaya_suramadu: 'Oak Ombak Maritim',
+    malang_jodipan: 'Jati Mozaik Warna',
+    banyuwangi_ijen: 'Oak Kristal Vulkanik',
+    madiun_alunalun: 'Chestnut Bambu Emas',
   },
   snackNames: {
     batagor_tahu: 'Batagor Tahu',
@@ -911,6 +1126,14 @@ const ID_BUNDLE: TranslationBundle = {
     udang_pesisir: 'Udang Pesisir',
     kerupuk_seblak: 'Kerupuk Seblak',
     kupat_tahu: 'Kupat Tahu',
+    lumpia_semarang: 'Lumpia Semarang',
+    bakpia_pathok: 'Bakpia Pathok',
+    tempe_mendoan: 'Tempe Mendoan',
+    sosis_solo: 'Sosis Solo',
+    ote_ote: 'Ote-Ote',
+    sempol_malang: 'Sempol Malang',
+    tahu_walik: 'Tahu Walik',
+    brem_madiun: 'Brem Madiun',
   },
   hazardNames: {
     cabai_bomb: 'Bom Cabai',
@@ -929,6 +1152,14 @@ const ID_BUNDLE: TranslationBundle = {
     cirebon_pelabuhan: 'KERATON & DERMAGA CIREBON',
     garut_kawah: 'KAWAH PAPANDAYAN GARUT',
     tasik_payung: 'PAYUNG GEULIS TASIK',
+    semarang_lawang: 'LAWANG SEWU SEMARANG',
+    jogja_tugu: 'TUGU YOGYAKARTA',
+    purwokerto_slamet: 'BATURRADEN PURWOKERTO',
+    solo_keraton: 'KERATON SURAKARTA',
+    surabaya_suramadu: 'SURAMADU SURABAYA',
+    malang_jodipan: 'KAMPUNG JODIPAN MALANG',
+    banyuwangi_ijen: 'KAWAH IJEN BANYUWANGI',
+    madiun_alunalun: 'ALUN-ALUN MADIUN',
   },
   landmarkFacts: {
     gerobak_klasik: 'Jajanan legendaris Batagor Bandung sejak 1968',
@@ -942,6 +1173,14 @@ const ID_BUNDLE: TranslationBundle = {
     cirebon_pelabuhan: 'Kota udang pesisir & batik awan Mega Mendung',
     garut_kawah: 'Asal seblak Rafael viral & kawah Papandayan',
     tasik_payung: 'Kerajinan payung geulis & kupat tahu bumbu kacang',
+    semarang_lawang: 'Arsitektur 1904 seribu pintu & lumpia rebung renyah',
+    jogja_tugu: 'Monumen ikonik Jogja & bakpia kacang hijau hangat',
+    purwokerto_slamet: 'Air terjun lereng Slamet & tempe mendoan lembut',
+    solo_keraton: 'Gerbang Keraton Mataram & sosis solo gurih',
+    surabaya_suramadu: 'Jembatan selat megah & ote-ote udang renyah',
+    malang_jodipan: 'Kampung warna tepi sungai & sempol ayam lincah',
+    banyuwangi_ijen: 'Danau kawah toska fajar & tahu walik krispi',
+    madiun_alunalun: 'Menara jam lampion & brem madiun sejuk lumer',
   },
   serveHeadline: 'SELAMAT MAKAN!',
   serveSubtitle: 'Wilujeng tuang, Mang!',
@@ -1017,7 +1256,7 @@ const ID_BUNDLE: TranslationBundle = {
   sagaPassportTitle: 'PASPOR KULINER',
   sagaComingSoonStamp: 'SEGERA HADIR!',
   sagaComingSoonToast: '{region} · Segera hadir di Tur Kuliner Nusantara!',
-  sagaComingSoonHint: 'Selesaikan Tur Bandung dulu selagi gerobak berikutnya disiapkan!',
+  sagaComingSoonHint: 'Selesaikan Tur Pulau Jawa selagi gerobak berikutnya disiapkan!',
   sagaComingSoonBackBtn: 'KEMBALI KE BANDUNG',
   sagaComingSoonMenuLabel: 'JAJANAN KHAS BERIKUTNYA',
   dailyTitle: 'MISI HARIAN',
@@ -1032,7 +1271,7 @@ const ID_BUNDLE: TranslationBundle = {
     slice_any: 'Iris {n} jajanan',
     slice_snack: 'Iris {n} {item}',
     combos: 'Cetak {n} kombo (3+)',
-    play_saga: 'Main {n} stage Tur Bandung',
+    play_saga: 'Main {n} stage Tur',
     plate_mountain: 'Tumpuk {n} potong dalam 1 run',
     slice_golden: 'Iris Batagor Emas {n}×',
     clean_run: 'Run bersih (12+ iris, 0 hazard)',
@@ -1066,9 +1305,9 @@ const ID_BUNDLE: TranslationBundle = {
   mercyBoostSub: 'Bonus waktu & kesempatan biar lulus!',
   ligaButton: 'LIGA JURAGAN',
   ligaTitle: 'LIGA JURAGAN',
-  ligaSub: 'Rekor Skor & Piala Kuliner Bandung',
+  ligaSub: 'Rekor Skor, Shift Malam & Piala',
   ligaRecordsHeader: 'REKOR PRIBADI',
-  ligaAchievementsHeader: 'PIALA ({done}/6)',
+  ligaAchievementsHeader: 'PIALA ({done}/12)',
   ligaGpgsLeaderboards: 'LEADERBOARD PLAY',
   ligaGpgsAchievements: 'ACHIEVEMENT PLAY',
   ligaGpgsLocalToast: 'Rekor lokal aktif · Hubungkan Play Games di Console',
@@ -1084,6 +1323,12 @@ const ID_BUNDLE: TranslationBundle = {
     juragan_tur_bandung: 'Juragan Tur Bandung',
     raja_pedas: 'Raja Mode Pedas',
     gunung_everest: 'Gunung Batagor',
+    kelana_jateng: 'Kelana Jateng',
+    kelana_jatim: 'Kelana Jatim',
+    shift_pemula: 'Kru Shift Malam',
+    shift_master: 'Bos Shift Malam',
+    penantang_sejati: 'Penantang Sejati',
+    kolektor_meja_saji: 'Kolektor Meja Saji',
   },
   achievementDescs: {
     master_cibadak: 'Kalahkan Boss Stage 5',
@@ -1092,6 +1337,12 @@ const ID_BUNDLE: TranslationBundle = {
     juragan_tur_bandung: 'Tamatkan Stage 35 Lembang',
     raja_pedas: 'Tamatkan Stage 70 Pedas',
     gunung_everest: 'Tumpuk 200+ dalam 1 run',
+    kelana_jateng: 'Tamatkan Jateng Stage 20',
+    kelana_jatim: 'Tamatkan Jatim Stage 20',
+    shift_pemula: 'Tuntaskan 5 order Shift Malam',
+    shift_master: 'Tuntaskan 15 order Shift Malam',
+    penantang_sejati: 'Menang 1 Kode Tantangan',
+    kolektor_meja_saji: 'Punya 3 item Sajian',
   },
   dailyTabCheckIn: 'ABSEN',
   checkInTitle: 'ABSEN WARUNG',
@@ -1135,6 +1386,14 @@ const ID_BUNDLE: TranslationBundle = {
     udang_pesisir: 'Udang goreng pesisir Cirebon bernilai +2 poin!',
     kerupuk_seblak: 'Kerupuk seblak kencur memperpanjang waktu kombo!',
     kupat_tahu: 'Kupat tahu Tasikmalaya memunculkan potongan tahu bonus!',
+    lumpia_semarang: 'Lumpia rebung renyah Semarang bernilai +2 poin!',
+    bakpia_pathok: 'Bakpia kacang hijau Jogja berhadiah +2 koin!',
+    tempe_mendoan: 'Tempe mendoan Purwokerto dengan busur melayang lebar.',
+    sosis_solo: 'Sosis Solo lembut memperpanjang jendela kombo +0,18d.',
+    ote_ote: 'Ote-ote udang Suroboyo memunculkan bonus kembar!',
+    sempol_malang: 'Sempol ayam Malang lincah bernilai +2 poin!',
+    tahu_walik: 'Tahu walik krispi Banyuwangi bonus Apex Crit +3 di puncak!',
+    brem_madiun: 'Brem Madiun sejuk memperlambat tempo sejenak.',
     jeruk_limau: 'Perasan jeruk nipis pemicu Bumbu Frenzy 2×.',
     batagor_emas: 'Batagor emas langka berhujan bonus koin kacang.',
     batagor_kuah: 'Siomay ikan kukus hangat pulen: pulihkan +1 nyawa atau jeda waktu.',
@@ -1155,6 +1414,15 @@ const ID_BUNDLE: TranslationBundle = {
   jbrTastingPlayBtn: 'CICIP 1-1 ▶',
   jbrLockedToast: 'Tamatkan Bandung Stage 35 dulu untuk buka Jawa Barat!',
   jbrPedasLockedToast: 'Tamatkan Jawa Barat Stage 20 untuk buka Mode Pedas!',
+  modeSagaJtg: 'JATENG & DIY',
+  modeSagaJtm: 'JAWA TIMUR',
+  jtgLockedBanner: 'Tamatkan Jawa Barat Stage 20 untuk buka 20 stage!',
+  jtmLockedBanner: 'Tamatkan Jateng Stage 20 untuk buka 20 stage!',
+  jtgTastingBanner: 'Tiket Cicip Semarang 1-1 gratis tersedia!',
+  jtmTastingBanner: 'Tiket Cicip Surabaya 1-1 gratis tersedia!',
+  jtgLockedToast: 'Tamatkan Jawa Barat Stage 20 dulu untuk buka Jateng!',
+  jtmLockedToast: 'Tamatkan Jateng Stage 20 dulu untuk buka Jawa Timur!',
+  regionalPedasLockedToast: 'Tamatkan Stage 20 untuk buka Mode Pedas!',
   shopTrialBadge: 'UJI COBA 24J',
   nearMissionPill: '{label} ({cur}/{target})',
   day2HookPill: 'Absen besok untuk +100 Koin!',
@@ -1166,10 +1434,38 @@ const ID_BUNDLE: TranslationBundle = {
     stempel_emas: 'STEMPEL EMAS',
     kolektor_resep: 'KOLEKTOR RESEP',
     kelana_jabar: 'KELANA JABAR',
+    kelana_jateng: 'KELANA JATENG',
+    kelana_jatim: 'KELANA JATIM',
+    juragan_malam: 'BOS SHIFT MALAM',
   },
   seblakCrunchCallout: 'KRIUK! +KOMBO',
   nanasMagnetCallout: 'TARIK KOMBO!',
   kupatSplitCallout: 'TAHU BONUS!',
+  shiftMalamButton: 'SHIFT MALAM',
+  shiftMalamShort: 'SHIFT',
+  shiftMalamTitle: 'ANTREAN MALAM',
+  shiftMalamDesc: 'Order tanpa henti · +8d/order · Tip s.d 3×',
+  shiftMalamPlayBtn: 'BUKA SHIFT ▶',
+  shiftMalamBestLabel: 'REKOR: {n} ORDER',
+  shiftMalamOrderLabel: 'ORDER #{n}',
+  shiftMalamVipTag: 'VIP!',
+  shiftMalamOrderDoneCallout: 'BERES! +{s}d',
+  shiftMalamContinueSub: 'Antrean ramai! Tambah +12d?',
+  shiftMalamContinueBtn: '+12d (IKLAN)',
+  challengeOpenBtn: 'KODE',
+  challengeTitle: 'TANTANG TEMAN',
+  challengeHint: 'Masukkan 6 huruf kode (cth: ABC-DEF)',
+  challengePlayBtn: 'MULAI DUEL',
+  challengeInvalidMsg: 'Checksum kode tidak valid',
+  challengeTargetPill: 'TARGET {n}',
+  challengeWinPill: '✓ MENANG!',
+  challengeWonToast: 'Tantangan menang! Progres piala +1!',
+  challengeCodeLabel: 'KODE: {code}',
+  bremChillCallout: 'SEJUK! 0.78×',
+  tahuWalikCritCallout: 'APEX CRIT +3!',
+  travelLoaderTitle: 'MEMUAT GEROBAK...',
+  travelLoaderSub: 'Menyiapkan jajanan & landmark {region}',
+  travelLoaderFail: 'Gagal mengunduh · Cek koneksi',
 };
 
 export const TRANSLATIONS: Record<Locale, TranslationBundle> = {

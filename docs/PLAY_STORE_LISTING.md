@@ -1,9 +1,9 @@
-# Batagor Slayer — Google Play Store Listing & Metadata (`v1.8.0`)
+# Batagor Slayer — Google Play Store Listing & Metadata (`v1.9.0`)
 
 **Package ID:** `com.darderdor.batagorslayer`  
 **App / Launcher Name:** `Batagor Slayer`  
 **Developer Name:** `DarDerDor Games`  
-**Current Version:** `v1.8.0` (`versionCode 12`)  
+**Current Version:** `v1.9.0` (`versionCode 13`)  
 **Target SDK:** Android 16 (**API 36**) • **Min SDK:** Android 7.0 (**API 24**)  
 **Stack:** Capacitor 8 + Vite + Canvas 2D + Google AdMob 8 + Google Play Games Services v2
 
@@ -17,29 +17,29 @@
   ```
   Batagor Slayer: Potong Jajan
   ```
-- **Deskripsi Singkat (`69 / 80` karakter):**
+- **Deskripsi Singkat (`72 / 80` karakter):**
   ```
-  Potong batagor & jajanan Jabar! 110 stage, buku resep, hindari cabai!
+  Potong 25 jajanan Jawa! 190 stage, Shift Malam, Meja Saji & duel kode!
   ```
 - **Deskripsi Lengkap:**
   ```
-  Iris, kombo, dan kuasai serunya jajanan kaki lima khas Bandung & Jawa Barat di Batagor Slayer!
+  Iris, kombo, dan kuasai serunya jajanan kaki lima se-Pulau Jawa di Batagor Slayer!
 
-  Lempar dan potong 14 jajanan ikonik—Batagor Tahu, Siomay Goreng, Pangsit Goreng, Telur Batagor, Kentang, Cireng, Gehu Jeletot, Odading, Bala-Bala, Cimol Meletus, Nanas Madu Subang, Udang Pesisir Cirebon, Kerupuk Seblak Garut, hingga Kupat Tahu Tasikmalaya—di atas 11 talenan gerobak kayu. Ciptakan kombo bumbu kacang dahsyat (MANTAP!, RAOS PISAN!, WAREUG PISAN!, GASKEUN!) lengkap dengan suara khas Sunda Mang Batagor, lalu sajikan tumpukan Gunung Batagor 1:1 di atas Piring Ayam Jago!
+  Lempar dan potong 22 jajanan ikonik—dari Batagor Tahu, Siomay Kukus hangat, Cireng, Gehu Jeletot, Nanas Madu Subang, Udang Pesisir Cirebon, hingga Lumpia Semarang, Bakpia Pathok, Tempe Mendoan, Sosis Solo, Ote-Ote Surabaya, Sempol Malang, Tahu Walik, dan Brem Madiun—di atas 19 talenan landmark! Ciptakan kombo bumbu kacang dahsyat (MANTAP!, RAOS PISAN!, WAREUG PISAN!, GASKEUN!) lengkap dengan suara khas Sunda Mang Batagor, lalu sajikan tumpukan Gunung Batagor 1:1 di atas piring kustom Meja Saji!
 
   FITUR UTAMA
-  • Tur Bandung & Jawa Barat (110 Stage & 330 Bintang!): Jelajahi 7 landmark Bandung + 4 kota Jawa Barat (Subang, Cirebon, Garut, Tasikmalaya) dalam mode Normal & MODE PEDAS Hard Remix, lengkap dengan Tiket Cicip Subang 1-1!
+  • Tur Jawa (190 Stage & 570 Bintang!): Jelajahi Bandung, Jawa Barat, Jawa Tengah & Jawa Timur (Normal & MODE PEDAS Hard Remix), lengkap dengan Tiket Cicip gratis!
+  • Shift Malam (Antrean Pelanggan): Mode skill tanpa henti! Selesaikan order tepat waktu (+8d / VIP +10d), kumpulkan multiplier Tip 1.0×–3.0×, dan kejar rekor order tertinggi!
+  • Meja Saji (Plating Atelier): Kustomisasi 5 piring, 4 mangkok bumbu & 4 hiasan puncak (termasuk Mahkota Juragan gratis di 210★ Bandung) dengan pratinjau langsung di Toko Warung!
+  • Tantang Teman (Kode 6 Karakter): Adu skor & rekor Shift Malam lewat kode unik (XXX-YYY) ber-checksum langsung dari keypad in-game!
   • Absen Warung & Kupon Cuti: Stempel 7 hari kumulatif (anti hangus!) dengan uji coba pisau 24 jam, lencana Stempel Emas, dan Kupon Cuti penyelamat streak.
-  • Buku Resep Mang (23 Entri · 4 Tier): Koleksi semua jajanan, item spesial & komedi, baca lore kuliner, dan klaim bonus koin tiap tier!
+  • Buku Resep Mang (31 Entri · 4 Tier): Koleksi seluruh jajanan, item spesial & komedi, baca lore kuliner, dan klaim bonus koin tiap tier!
   • 8 Tipe Objektif & Boss 3 Fase: Kejar pesanan pelanggan, pesta kombo, tumpukan piring, anti-tutung, gerobak bersih, hingga rombongan Boss tiap bab.
-  • Mode Klasik, Serbu Waktu & Tantangan Harian: Main santai 3 nyawa, aksi 60 detik nonstop, atau stage acak harian berhadiah peti streak 3/7 hari!
-  • Item Spesial, Hazard & Komedi Kocak: Aktifkan Bumbu Frenzy (Skor 2×) lewat Jeruk Limau, hangatkan ronde dengan Siomay Kukus hangat, hajar Batagor Emas, tapi awas Bom Cabai Rawit, Batagor Gosong, Pare Pahit, serta 6 item komedi receh!
-  • Toko Warung Lengkap & Share Card v2: Buka 7 jejak pisau keren (termasuk Gunting Gerobak, Pisau Nanas & Kujang Sunda) dan 11 tema talenan, lalu pamerkan piringmu lewat Share Card v2 (+25 Koin/hari)!
-  • Liga Juragan & Google Play Games: Kejar rekor pribadi, 6 trofi eksklusif (+50 Koin tiap trofi), Leaderboard, dan Achievements Google Play!
+  • Liga Juragan & Google Play Games: Kejar rekor pribadi, 12 piala eksklusif (+50 Koin tiap piala), Leaderboard, dan Achievements Google Play!
   • Voice SFX Sunda Asli & Dwibahasa: Dilengkapi 7 suara khas Sunda (bisa diatur on/off) dan tombol ganti Bahasa Indonesia / Inggris instan.
   • Ringan & Bisa Offline: Aksi 60 FPS potret satu tangan, iklan berhadiah 100% opsional, tanpa timer nyawa/energi!
 
-  Siap jadi Master Batagor Bandung & Jawa Barat? Gaskeun!
+  Siap jadi Master Batagor se-Pulau Jawa? Gaskeun!
   ```
 
 ### English (`en-US`)
@@ -50,24 +50,23 @@
   ```
 - **Short Description (`71 / 80` chars):**
   ```
-  Slice Bandung & West Java snacks! 110 stages, recipe book & spicy mode!
+  Slice Java street snacks! 190 stages, Night Shift, plating & duels!
   ```
 - **Full Description:**
   ```
-  Slice, combo, and master the crispy flavors of Bandung & West Java street food in Batagor Slayer!
+  Slice, combo, and master the crispy flavors of Java street food in Batagor Slayer!
 
-  Slash 14 authentic regional snacks—Batagor Tahu, Siomay Goreng, Pangsit Goreng, Telur, Kentang, Cireng, Gehu Jeletot, Odading, Bala-Bala, popping Cimol Meletus, Subang Honey Pineapple, Cirebon Coastal Shrimp, Garut Seblak Cracker, and Tasikmalaya Kupat Tahu—across 11 illustrated cutting boards. Build juicy peanut-sauce combos (MANTAP!, RAOS PISAN!, WAREUG PISAN!, GASKEUN!) with authentic Sundanese vendor voice lines, then stack every single sliced piece 1:1 into a towering Gunung Batagor on a classic rooster plate!
+  Slash 22 authentic regional snacks—from Batagor Tahu, Warm Steamed Siomay, Cireng, Subang Honey Pineapple, and Cirebon Coastal Shrimp to Lumpia Semarang, Bakpia Pathok, Tempe Mendoan, Sosis Solo, Ote-Ote Surabaya, Sempol Malang, Tahu Walik, and Brem Madiun—across 19 landmark cutting boards. Build juicy combos (MANTAP!, RAOS PISAN!, WAREUG PISAN!, GASKEUN!) with Sundanese vendor voice lines, then stack every sliced piece 1:1 on your custom Plating Atelier table!
 
   KEY FEATURES
-  • Bandung & West Java Tours (110 Stages & 330 Stars!): Explore 7 iconic Bandung landmarks plus 4 West Java cities (Subang, Cirebon, Garut, Tasikmalaya) across Normal & Spicy Mode Hard Remix, including a free Subang 1-1 tasting ticket!
-  • 7-Day Warung Check-In & Streak Coupons: Cumulative non-resetting stamps with a 24h blade trial, Golden Stamp badge, and Streak Coupons to protect daily streaks.
-  • Mang's Recipe Book (23 Entries · 4 Tiers): Collect every snack, special & comedy item, read bite-sized lore, and claim mastery coins across 4 tiers!
-  • 8 Objective Types & 3-Phase Bosses: Customer orders, combo feasts, plate mountains, clean-plate runs, golden harvests, and chapter bosses.
-  • Classic, Arcade Rush & Daily Challenge: Play 3-life Classic mode, 60-second Arcade Rush, or the shared daily seeded stage with 3/7-day streak chests!
-  • Specials, Hazards & Slapstick Comedy: Trigger 2× Bumbu Frenzy with Jeruk Limau, slow time & heal with Warm Steamed Siomay, smash Batagor Emas, and dodge Cabai Bombs, Burnt Batagor, Bitter Gourd (Pare), plus 6 goofy slapstick props!
-  • Warung Shop & Share Card v2: Unlock 7 stylized blade trails (including Vendor Shears, Pineapple Knife & Kujang Sunda) and 11 landmark cutting boards, plus a daily +25 Coin Share Card v2 bonus!
-  • Juragan League & Google Play Games: Track personal records, unlock 6 trophies (+50 Coins each), and compete via optional Play Games Leaderboards & Achievements!
-  • Sundanese Voice SFX & Bilingual UI: 7 expressive voice lines (toggleable on/off) with instant Indonesian / English switching.
+  • Java Street-Food Tours (190 Stages & 570 Stars!): Explore Bandung, West Java, Central Java & East Java across Normal & Spicy Mode Hard Remix, including free regional tasting tickets!
+  • Night Shift (Customer Queue): Endless skill mode! Fulfill orders (+8s / VIP +10s), ramp Tips 1.0×–3.0×, and climb your personal best!
+  • Plating Atelier (Meja Saji): Customize 5 plates, 4 sauce bowls & 4 toppers (including the free Crown at 210★ Bandung) with a live shop preview!
+  • Friend Challenge Codes: Share & enter 6-char Crockford Base32 duel codes (XXX-YYY) via an in-canvas keypad!
+  • 7-Day Warung Check-In & Streak Coupons: Cumulative non-resetting stamps with a 24h blade trial and streak shields.
+  • Mang's Recipe Book (31 Entries · 4 Tiers): Collect every snack, special & comedy item, read lore, and claim coins!
+  • Juragan League & Google Play Games: Track records, unlock 12 trophies (+50 Coins each), and compete via optional Leaderboards & Achievements!
+  • Sundanese Voice SFX & Bilingual UI: 7 expressive voice lines with instant Indonesian / English switching.
   • Smooth Offline Play: Crisp 60 FPS one-handed portrait slicing, 100% optional rewarded ads, and unlimited free retries!
 
   Ready to become the ultimate Batagor Slayer? Gaskeun!
@@ -77,24 +76,22 @@
 
 ## 2. Release Notes / Catatan Rilis (`What's New` — `≤ 500` chars)
 
-### Bahasa Indonesia (`id` — ~359 chars)
+### Bahasa Indonesia (`id` — ~420 chars)
 ```
-Pembaruan Besar Batagor Slayer v1.8.0!
-• Tur Jawa Barat (40 stage / 120★): Subang, Cirebon, Garut & Tasikmalaya + Tiket Cicip
-• 4 jajanan khas JBR baru + redesign Siomay Kukus hangat!
-• Absen Warung 7 hari (uji coba pisau 24j) & Kupon Cuti penyelamat streak
-• Buku Resep Mang (23 entri, 4 tier), Share Card v2 & 2 pisau baru
-• Kombo WAREUG PISAN! (5-6×) & D1 Smart Entry
+Pembaruan Besar Batagor Slayer v1.9.0!
+• Tur Jawa Tengah & Jawa Timur (80 stage / 240★): 8 jajanan ikonik baru (Lumpia, Bakpia, Mendoan, Sosis Solo, Ote-Ote, Sempol, Tahu Walik Apex Crit & Brem Madiun) + 8 landmark!
+• Shift Malam (Antrean Pelanggan): Mode endless +8d/order & Tip s.d 3×
+• Meja Saji: 5 piring, 4 mangkok & 4 hiasan puncak (Mahkota 210★!)
+• Tantang Teman kode 6 karakter, 12 piala & 31 entri Buku Resep!
 ```
 
-### English (`en-US` — ~363 chars)
+### English (`en-US` — ~408 chars)
 ```
-Batagor Slayer v1.8.0 Big Retention Update!
-• West Java Tour (40 stages / 120★): Subang, Cirebon, Garut & Tasikmalaya + Free Tasting Ticket
-• 4 new regional snacks + Warm Steamed Siomay redesign!
-• 7-Day Warung Check-In (24h blade trial) & Streak Coupon shields
-• Mang's Recipe Book (23 entries, 4 tiers), Share Card v2 & 2 new blades
-• WAREUG PISAN! combo (5-6×) & D1 Smart Entry
+Batagor Slayer v1.9.0 Mega Expansion!
+• Central & East Java Tours (80 stages / 240★): 8 iconic snacks (Lumpia, Bakpia, Mendoan, Sosis Solo, Ote-Ote, Sempol, Tahu Walik Apex Crit & Brem Madiun) + 8 landmarks!
+• Night Shift (Customer Queue): Endless mode +8s/order & up to 3× Tips
+• Plating Atelier: 5 plates, 4 bowls & 4 toppers (free 210★ Crown!)
+• 6-char Friend Challenge Codes, 12 trophies & 31 Recipe Book entries!
 ```
 
 ---

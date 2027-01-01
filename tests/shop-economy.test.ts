@@ -286,13 +286,13 @@ describe('Warung Shop blades, boards, and free ad coins', () => {
 
   it('paginates Blades and Boards cleanly and jumps to the page containing the equipped item', () => {
     const engine = new GameEngine(createDefaultSave('id'));
-    expect(engine.getShopBladePageCount()).toBe(2);
-    expect(engine.getShopBoardPageCount()).toBe(3);
+    expect(engine.getShopBladePageCount()).toBe(3);
+    expect(engine.getShopBoardPageCount()).toBe(5);
 
     expect(engine.setShopBladePage(-1)).toBe(0);
-    expect(engine.setShopBladePage(9)).toBe(1);
+    expect(engine.setShopBladePage(9)).toBe(2);
     expect(engine.setShopBoardPage(-3)).toBe(0);
-    expect(engine.setShopBoardPage(5)).toBe(2);
+    expect(engine.setShopBoardPage(9)).toBe(4);
 
     engine.grantFreeShopCoins(2000);
     engine.buyOrEquipBlade('gunting_gerobak');

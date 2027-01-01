@@ -67,7 +67,7 @@ window.addEventListener('beforeunload', () => {
   adapter.dispose();
 });
 
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV || window.location.search.includes('qa=1')) {
   (window as unknown as Record<string, unknown>).__batagorPreview = {
     v140Live: () => app.previewV140LiveForDev(),
     comedyLive: () => app.previewComedyLiveForDev(),
@@ -79,6 +79,19 @@ if (import.meta.env.DEV) {
     sagaStage: (stageId = 8) => app.startSagaStageForDev(stageId),
     sagaVictory: (stageId = 5, stars: 1 | 2 | 3 = 3) =>
       app.previewSagaVictoryForDev(stageId, stars),
+    shopSajian: (section: 'plates' | 'bowls' | 'toppers' = 'plates') =>
+      app.previewShopSajianForDev(section),
+    shiftLive: () => app.previewShiftMalamLiveForDev(),
+    challengeModal: () => app.previewChallengeModalForDev(),
+    jtgMap: () => app.previewJtgMapForDev(),
+    jtmMap: () => app.previewJtmMapForDev(),
+    ligaJuragan: (trophyPage = 0) => app.previewLigaJuraganForDev(trophyPage),
+    customPlating: (
+      plate: 'piring_ayam_jago' | 'piring_anyaman_bambu' | 'piring_keramik_cirebon' | 'piring_batik_jogja' | 'piring_sultan_emas',
+      bowl: 'mangkok_kacang' | 'cobek_batu_sambal' | 'mangkok_cuko_palembang' | 'mangkok_kuah_emas',
+      topper: 'none' | 'kerupuk_putih' | 'tusuk_gedung_sate' | 'mahkota_juragan',
+      count = 48,
+    ) => app.previewCustomPlatingForDev(plate, bowl, topper, count),
   };
 
   const params = new URLSearchParams(window.location.search);

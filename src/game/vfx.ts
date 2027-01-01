@@ -323,7 +323,9 @@ export class VfxSystem {
         const count =
           blade.trailStyle === 'dragon' ||
           blade.trailStyle === 'flame' ||
-          blade.trailStyle === 'scissor'
+          blade.trailStyle === 'scissor' ||
+          blade.trailStyle === 'wayang' ||
+          blade.trailStyle === 'suroboyo'
             ? 2
             : 1;
         for (let i = 0; i < count; i += 1) {
@@ -333,18 +335,23 @@ export class VfxSystem {
             vx: -dx * 1.4 + (this.rng() - 0.5) * 110,
             vy: -dy * 1.4 + (this.rng() - 0.5) * 110,
             size:
-              blade.trailStyle === 'dragon'
+              blade.trailStyle === 'dragon' || blade.trailStyle === 'suroboyo'
                 ? 5.5 + this.rng() * 3.5
-                : blade.trailStyle === 'scissor'
+                : blade.trailStyle === 'scissor' || blade.trailStyle === 'wayang'
                   ? 4.2 + this.rng() * 2.8
                   : 4 + this.rng() * 3,
             color: i === 0 ? blade.sparkColor : blade.glowColor,
             maxLife: 0.22 + this.rng() * 0.14,
-            gravityScale: blade.trailStyle === 'flame' ? -0.35 : blade.trailStyle === 'scissor' ? 0.32 : 0.15,
+            gravityScale:
+              blade.trailStyle === 'flame'
+                ? -0.35
+                : blade.trailStyle === 'scissor'
+                  ? 0.32
+                  : 0.15,
             shape:
-              blade.trailStyle === 'dragon'
+              blade.trailStyle === 'dragon' || blade.trailStyle === 'suroboyo'
                 ? 'star'
-                : blade.trailStyle === 'bamboo'
+                : blade.trailStyle === 'bamboo' || blade.trailStyle === 'wayang'
                   ? 'diamond'
                   : blade.trailStyle === 'scissor'
                     ? i === 0

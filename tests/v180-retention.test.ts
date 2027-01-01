@@ -150,12 +150,12 @@ describe('v1.8.0 Kupon Cuti Streak Shields & Streak Rescue', () => {
 
 describe('v1.8.0 Buku Resep Mang (23 entries, 4 tiers, Kolektor Resep)', () => {
   it('contains all 23 unique entries across 3 pages and unlocks kolektor_resep at 10 Tier-2+ claims', () => {
-    expect(RECIPE_BOOK_ENTRIES).toHaveLength(23);
+    expect(RECIPE_BOOK_ENTRIES).toHaveLength(31);
     expect(RECIPE_BOOK_PAGE_SIZE).toBe(9);
-    expect(getRecipeBookPageCount()).toBe(3);
+    expect(getRecipeBookPageCount()).toBe(4);
 
     const uniqueIds = new Set(RECIPE_BOOK_ENTRIES.map((e) => e.id));
-    expect(uniqueIds.size).toBe(23);
+    expect(uniqueIds.size).toBe(31);
 
     expect(getRecipeTier(0)).toBe(0);
     expect(getRecipeTier(15)).toBe(1);
@@ -403,7 +403,7 @@ describe('v1.8.0 Retention micro-hooks, WAREUG PISAN!, share bonus & v3->v4 migr
       '2026-12-29',
     );
     expect(migrated.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(4);
+    expect(SAVE_VERSION).toBe(5);
     expect(migrated.coins).toBe(555);
     expect(migrated.equippedBlade).toBe('golok_sunda');
     expect(migrated.checkIn.daysClaimed).toBe(0);

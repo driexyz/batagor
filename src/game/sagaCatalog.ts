@@ -1135,6 +1135,391 @@ export const JABAR_NORMAL_STAGES: readonly SagaStageDef[] = [
   },
 ];
 
+// === REGION 3: TUR JAWA TENGAH & DIY (JTG — 4 Chapters, 20 Normal + 20 Pedas = 120★) ===
+
+export const JATENG_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  { starsRequired: 15, coins: 220 },
+  { starsRequired: 35, coins: 380 },
+  { starsRequired: 60, coins: 650 },
+];
+
+export const JATENG_PEDAS_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  { starsRequired: 90, coins: 500 },
+  { starsRequired: 120, coins: 950 },
+];
+
+export const JATENG_ALL_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  ...JATENG_STAR_VAULTS,
+  ...JATENG_PEDAS_STAR_VAULTS,
+];
+
+const JTG1_SNACKS: readonly SliceableEntityId[] = [
+  'batagor_tahu',
+  'siomay_goreng',
+  'cireng',
+  'lumpia_semarang',
+];
+const JTG2_SNACKS: readonly SliceableEntityId[] = [...JTG1_SNACKS, 'bakpia_pathok', 'odading'];
+const JTG3_SNACKS: readonly SliceableEntityId[] = [...JTG2_SNACKS, 'tempe_mendoan', 'bala_bala'];
+const JTG4_SNACKS: readonly SliceableEntityId[] = [...JTG3_SNACKS, 'sosis_solo', 'gehu_jeletot'];
+
+export const JATENG_CHAPTERS: readonly SagaChapterDef[] = [
+  {
+    regionId: 'jateng',
+    index: 0,
+    boardId: 'semarang_lawang',
+    nameId: 'Lawang Sewu Semarang',
+    nameEn: 'Semarang Lawang Sewu',
+    subtitleId: 'Lumpia Rebung & Art Deco',
+    subtitleEn: 'Crispy Lumpia & Heritage',
+    stageIds: [1, 2, 3, 4, 5],
+    bossChestCoins: 175,
+    themeBgTop: '#E2ECEA',
+    themeBgBottom: '#F1E1C9',
+    accentColor: '#2F6470',
+    roadTint: '#4F929F',
+    finialKind: 'arch',
+  },
+  {
+    regionId: 'jateng',
+    index: 1,
+    boardId: 'jogja_tugu',
+    nameId: 'Tugu Yogyakarta',
+    nameEn: 'Yogyakarta Tugu',
+    subtitleId: 'Bakpia Pathok Kacang Hijau',
+    subtitleEn: 'Sweet Bakpia & Batik',
+    stageIds: [6, 7, 8, 9, 10],
+    bossChestCoins: 225,
+    themeBgTop: '#EFE4D1',
+    themeBgBottom: '#E0D5C2',
+    accentColor: '#8C5222',
+    roadTint: '#4F929F',
+    finialKind: 'lamp',
+  },
+  {
+    regionId: 'jateng',
+    index: 2,
+    boardId: 'purwokerto_slamet',
+    nameId: 'Baturraden Purwokerto',
+    nameEn: 'Purwokerto Highlands',
+    subtitleId: 'Tempe Mendoan Melayang',
+    subtitleEn: 'Floaty Tempe Mendoan',
+    stageIds: [11, 12, 13, 14, 15],
+    bossChestCoins: 275,
+    themeBgTop: '#DCE9DF',
+    themeBgBottom: '#E7E4CE',
+    accentColor: '#4D7C0F',
+    roadTint: '#4F929F',
+    finialKind: 'pine',
+  },
+  {
+    regionId: 'jateng',
+    index: 3,
+    boardId: 'solo_keraton',
+    nameId: 'Keraton Surakarta',
+    nameEn: 'Solo Royal Palace',
+    subtitleId: 'Sosis Solo & Kombo Panjang',
+    subtitleEn: 'Sosis Solo & Long Combos',
+    stageIds: [16, 17, 18, 19, 20],
+    bossChestCoins: 380,
+    themeBgTop: '#DAE6E6',
+    themeBgBottom: '#F0DEC0',
+    accentColor: '#115E59',
+    roadTint: '#4F929F',
+    finialKind: 'sate',
+  },
+];
+
+function buildRegionalStages(opts: {
+  regionId: RegionId;
+  boards: readonly [BoardId, BoardId, BoardId, BoardId];
+  snacks: readonly [SliceableEntityId, SliceableEntityId, SliceableEntityId, SliceableEntityId];
+  pools: readonly [
+    readonly SliceableEntityId[],
+    readonly SliceableEntityId[],
+    readonly SliceableEntityId[],
+    readonly SliceableEntityId[],
+  ];
+  titles: ReadonlyArray<{ id: string; en: string }>;
+  baseCoins: number;
+  baseSpeed: number;
+  bossChests: readonly [number, number, number, number];
+}): SagaStageDef[] {
+  const out: SagaStageDef[] = [];
+  for (let ch = 0; ch < 4; ch += 1) {
+    const sig = opts.snacks[ch];
+    const prevSig = ch > 0 ? opts.snacks[ch - 1] : 'batagor_tahu';
+    const boardId = opts.boards[ch];
+    const pool = opts.pools[ch];
+    const speed = Number((opts.baseSpeed + ch * 0.04).toFixed(2));
+    const coins = opts.baseCoins + ch * 12;
+    const baseId = ch * 5;
+    const cNum = ch + 1;
+    const hazardChance = Math.min(0.24, 0.12 + ch * 0.03);
+    const comedyChance = ch === 0 ? 0.06 : 0.12 + ch * 0.02;
+
+    out.push(
+      {
+        id: baseId + 1, difficulty: 'normal', regionId: opts.regionId, chapterIndex: ch, nodeIndex: 0,
+        code: `${cNum}-1`, boardId, archetype: 'order_target', isBoss: false,
+        titleId: opts.titles[baseId].id, titleEn: opts.titles[baseId].en,
+        timeLimitSec: 46,
+        orderTargets: [{ entityId: sig, count: 8 + ch }, { entityId: prevSig, count: 6 }],
+        starThresholds: [6, 14, 22], starMetric: 'time_left',
+        allowedSnacks: pool, allowedSpecials: CH4_SPECIALS, allowedHazards: CH2_HAZARDS, allowedComedy: ch === 0 ? CH3_COMEDY : CH5_COMEDY,
+        hazardChance, maxHazardsPerWave: ch >= 2 ? 2 : 1, comedyChance, specialChance: 0.2,
+        minSnacks: 3, maxSnacks: 4, speedMultiplier: speed, sideCannonChance: ch >= 1 ? 0.16 : 0,
+        firstClearCoins: coins, replayCoins: 22,
+      },
+      {
+        id: baseId + 2, difficulty: 'normal', regionId: opts.regionId, chapterIndex: ch, nodeIndex: 1,
+        code: `${cNum}-2`, boardId, archetype: ch % 2 === 0 ? 'combo_feast' : 'plate_mountain', isBoss: false,
+        titleId: opts.titles[baseId + 1].id, titleEn: opts.titles[baseId + 1].en,
+        timeLimitSec: 45,
+        comboTarget: ch % 2 === 0 ? 6 + ch : undefined,
+        plateTarget: ch % 2 === 1 ? 38 + ch * 4 : undefined,
+        starThresholds: [5, 12, 20], starMetric: 'time_left',
+        allowedSnacks: pool, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: ch === 0 ? CH3_COMEDY : CH5_COMEDY,
+        hazardChance, maxHazardsPerWave: ch >= 2 ? 2 : 1, comedyChance, specialChance: 0.2,
+        tightClusterChance: 0.48, minSnacks: 3, maxSnacks: 5, speedMultiplier: speed + 0.01,
+        firstClearCoins: coins + 6, replayCoins: 24,
+      },
+      {
+        id: baseId + 3, difficulty: 'normal', regionId: opts.regionId, chapterIndex: ch, nodeIndex: 2,
+        code: `${cNum}-3`, boardId, archetype: ch === 0 || ch === 2 ? 'golden_harvest' : 'clean_plate', isBoss: false,
+        titleId: opts.titles[baseId + 2].id, titleEn: opts.titles[baseId + 2].en,
+        timeLimitSec: ch === 0 || ch === 2 ? 36 : 44,
+        scoreTarget: 50 + ch * 8,
+        maxComedyAllowed: ch === 0 || ch === 2 ? undefined : 1,
+        starThresholds: [50 + ch * 8, 72 + ch * 10, 98 + ch * 12], starMetric: 'score',
+        allowedSnacks: pool, allowedSpecials: CH4_SPECIALS,
+        allowedHazards: ch === 0 || ch === 2 ? [] : CH2_HAZARDS,
+        allowedComedy: ch === 0 || ch === 2 ? [] : CH5_COMEDY,
+        hazardChance: ch === 0 || ch === 2 ? 0 : 0.16,
+        maxHazardsPerWave: ch === 0 || ch === 2 ? 0 : 1,
+        comedyChance: ch === 0 || ch === 2 ? 0 : 0.28,
+        specialChance: ch === 0 || ch === 2 ? 0.3 : 0.18,
+        goldenChance: ch === 0 || ch === 2 ? 0.25 : undefined,
+        minSnacks: 3, maxSnacks: 5, speedMultiplier: speed + 0.02,
+        firstClearCoins: coins + 10, replayCoins: 25,
+      },
+      {
+        id: baseId + 4, difficulty: 'normal', regionId: opts.regionId, chapterIndex: ch, nodeIndex: 3,
+        code: `${cNum}-4`, boardId, archetype: ch % 2 === 0 ? 'zero_hazard' : 'score_rush', isBoss: false,
+        titleId: opts.titles[baseId + 3].id, titleEn: opts.titles[baseId + 3].en,
+        timeLimitSec: ch % 2 === 0 ? 0 : 44,
+        snackTarget: ch % 2 === 0 ? 24 + ch * 4 : undefined,
+        maxHazardsAllowed: ch % 2 === 0 ? 0 : undefined,
+        scoreTarget: ch % 2 === 1 ? 60 + ch * 8 : undefined,
+        starThresholds: ch % 2 === 0 ? [30 + ch * 4, 44 + ch * 6, 62 + ch * 8] : [60 + ch * 8, 86 + ch * 10, 114 + ch * 12],
+        starMetric: 'score',
+        allowedSnacks: pool, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+        hazardChance: Math.min(0.26, hazardChance + 0.04), maxHazardsPerWave: 2, comedyChance: 0.12, specialChance: 0.18,
+        minSnacks: 3, maxSnacks: 4, speedMultiplier: speed + 0.02, sideCannonChance: ch >= 2 ? 0.22 : 0,
+        firstClearCoins: coins + 12, replayCoins: 26,
+      },
+      {
+        id: baseId + 5, difficulty: 'normal', regionId: opts.regionId, chapterIndex: ch, nodeIndex: 4,
+        code: `${cNum}-5`, boardId, archetype: 'tour_boss', isBoss: true,
+        titleId: opts.titles[baseId + 4].id, titleEn: opts.titles[baseId + 4].en,
+        timeLimitSec: 58 + ch * 2,
+        bossPhases: [
+          { kind: 'order', targetOrder: [{ entityId: sig, count: 9 + ch }, { entityId: prevSig, count: 7 }] },
+          { kind: 'frenzy', durationSec: 12 },
+          { kind: 'score', scoreTarget: 36 + ch * 6 },
+        ],
+        starThresholds: [5, 13, 21], starMetric: 'time_left',
+        allowedSnacks: pool, allowedSpecials: CH4_SPECIALS, allowedHazards: CH4_HAZARDS, allowedComedy: CH5_COMEDY,
+        hazardChance, maxHazardsPerWave: 2, comedyChance: 0.14, specialChance: 0.22,
+        minSnacks: 3, maxSnacks: 5, speedMultiplier: speed + 0.03, sideCannonChance: 0.24,
+        firstClearCoins: coins + 36, replayCoins: 32, bossChestCoins: opts.bossChests[ch],
+      },
+    );
+  }
+  return out;
+}
+
+export const JATENG_NORMAL_STAGES: readonly SagaStageDef[] = buildRegionalStages({
+  regionId: 'jateng',
+  boards: ['semarang_lawang', 'jogja_tugu', 'purwokerto_slamet', 'solo_keraton'],
+  snacks: ['lumpia_semarang', 'bakpia_pathok', 'tempe_mendoan', 'sosis_solo'],
+  pools: [JTG1_SNACKS, JTG2_SNACKS, JTG3_SNACKS, JTG4_SNACKS],
+  baseCoins: 90,
+  baseSpeed: 1.0,
+  bossChests: [175, 225, 275, 380],
+  titles: [
+    { id: 'Lumpia Lawang Sewu', en: 'Lawang Sewu Lumpia' },
+    { id: 'Kombo Seribu Pintu', en: 'Thousand-Door Combo' },
+    { id: 'Senja Emas Semarang', en: 'Golden Semarang Dusk' },
+    { id: 'Rebung Anti Tutung', en: 'Crisp Bamboo Cut' },
+    { id: 'Bos Simpang Lima', en: 'Simpang Lima Boss' },
+    { id: 'Koin Bakpia Pathok', en: 'Golden Bakpia Coins' },
+    { id: 'Tumpukan Malioboro', en: 'Malioboro Platter' },
+    { id: 'Tugu Rapi Bersih', en: 'Spotless Tugu Cut' },
+    { id: 'Omzet Malam Jogja', en: 'Jogja Night Rush' },
+    { id: 'Bos Tugu Yogyakarta', en: 'Yogyakarta Tugu Boss' },
+    { id: 'Mendoan Melayang', en: 'Floaty Mendoan Arc' },
+    { id: 'Kombo Kabut Slamet', en: 'Mount Slamet Combo' },
+    { id: 'Panen Baturraden', en: 'Baturraden Gold Rain' },
+    { id: 'Curug Bebas Gosong', en: 'Clean Waterfall Run' },
+    { id: 'Bos Lereng Slamet', en: 'Mount Slamet Boss' },
+    { id: 'Pesanan Sosis Solo', en: 'Sosis Solo Order' },
+    { id: 'Porsi Keraton Solo', en: 'Royal Palace Stack' },
+    { id: 'Pendopo Rapi Bersih', en: 'Tidy Pavilion Plate' },
+    { id: 'Grebeg Solo Cepat', en: 'Solo Festival Rush' },
+    { id: 'Juara Tur Jateng', en: 'Central Java Champion' },
+  ],
+});
+
+export const JATENG_PEDAS_STAGES: readonly SagaStageDef[] = JATENG_NORMAL_STAGES.map((base) => ({
+  ...buildPedasRemixStage(base),
+  id: base.id + 20,
+  allowedSnacks: JTG4_SNACKS,
+}));
+
+export const JATENG_STAGES: readonly SagaStageDef[] = [
+  ...JATENG_NORMAL_STAGES,
+  ...JATENG_PEDAS_STAGES,
+];
+
+// === REGION 4: TUR JAWA TIMUR (JTM — 4 Chapters, 20 Normal + 20 Pedas = 120★) ===
+
+export const JATIM_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  { starsRequired: 15, coins: 250 },
+  { starsRequired: 35, coins: 420 },
+  { starsRequired: 60, coins: 700 },
+];
+
+export const JATIM_PEDAS_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  { starsRequired: 90, coins: 550 },
+  { starsRequired: 120, coins: 1050 },
+];
+
+export const JATIM_ALL_STAR_VAULTS: readonly SagaStarVaultDef[] = [
+  ...JATIM_STAR_VAULTS,
+  ...JATIM_PEDAS_STAR_VAULTS,
+];
+
+const JTM1_SNACKS: readonly SliceableEntityId[] = [
+  'batagor_tahu',
+  'siomay_goreng',
+  'ote_ote',
+  'udang_pesisir',
+];
+const JTM2_SNACKS: readonly SliceableEntityId[] = [...JTM1_SNACKS, 'sempol_malang', 'cimol_meletus'];
+const JTM3_SNACKS: readonly SliceableEntityId[] = [...JTM2_SNACKS, 'tahu_walik', 'kerupuk_seblak'];
+const JTM4_SNACKS: readonly SliceableEntityId[] = [...JTM3_SNACKS, 'brem_madiun', 'lumpia_semarang'];
+
+export const JATIM_CHAPTERS: readonly SagaChapterDef[] = [
+  {
+    regionId: 'jatim',
+    index: 0,
+    boardId: 'surabaya_suramadu',
+    nameId: 'Jembatan Suramadu',
+    nameEn: 'Suramadu Bridge',
+    subtitleId: 'Ote-Ote Kembar Suroboyo',
+    subtitleEn: 'Twin Crispy Ote-Ote',
+    stageIds: [1, 2, 3, 4, 5],
+    bossChestCoins: 200,
+    themeBgTop: '#DAE8E1',
+    themeBgBottom: '#F2DCC6',
+    accentColor: '#466C3C',
+    roadTint: '#6C9B60',
+    finialKind: 'cable',
+  },
+  {
+    regionId: 'jatim',
+    index: 1,
+    boardId: 'malang_jodipan',
+    nameId: 'Jodipan Malang',
+    nameEn: 'Jodipan Village Malang',
+    subtitleId: 'Sempol Ayam Lincah',
+    subtitleEn: 'Nimble Malang Sempol',
+    stageIds: [6, 7, 8, 9, 10],
+    bossChestCoins: 250,
+    themeBgTop: '#DCEBF0',
+    themeBgBottom: '#F3E3CA',
+    accentColor: '#E11D48',
+    roadTint: '#6C9B60',
+    finialKind: 'lantern',
+  },
+  {
+    regionId: 'jatim',
+    index: 2,
+    boardId: 'banyuwangi_ijen',
+    nameId: 'Kawah Ijen',
+    nameEn: 'Ijen Crater',
+    subtitleId: 'Tahu Walik Puncak Crit',
+    subtitleEn: 'Apex-Crit Tahu Walik',
+    stageIds: [11, 12, 13, 14, 15],
+    bossChestCoins: 300,
+    themeBgTop: '#D4E9EC',
+    themeBgBottom: '#EAE2CF',
+    accentColor: '#0E7490',
+    roadTint: '#6C9B60',
+    finialKind: 'pine',
+  },
+  {
+    regionId: 'jatim',
+    index: 3,
+    boardId: 'madiun_alunalun',
+    nameId: 'Alun-Alun Madiun',
+    nameEn: 'Madiun Town Square',
+    subtitleId: 'Brem Madiun Sejuk & Puncak',
+    subtitleEn: 'Chill Brem & Grand Finale',
+    stageIds: [16, 17, 18, 19, 20],
+    bossChestCoins: 420,
+    themeBgTop: '#EFE3CB',
+    themeBgBottom: '#E0D6C9',
+    accentColor: '#B45309',
+    roadTint: '#6C9B60',
+    finialKind: 'cart',
+  },
+];
+
+export const JATIM_NORMAL_STAGES: readonly SagaStageDef[] = buildRegionalStages({
+  regionId: 'jatim',
+  boards: ['surabaya_suramadu', 'malang_jodipan', 'banyuwangi_ijen', 'madiun_alunalun'],
+  snacks: ['ote_ote', 'sempol_malang', 'tahu_walik', 'brem_madiun'],
+  pools: [JTM1_SNACKS, JTM2_SNACKS, JTM3_SNACKS, JTM4_SNACKS],
+  baseCoins: 105,
+  baseSpeed: 1.04,
+  bossChests: [200, 250, 300, 420],
+  titles: [
+    { id: 'Ote-Ote Kembar', en: 'Twin Ote-Ote Spawn' },
+    { id: 'Kombo Selat Madura', en: 'Madura Strait Combo' },
+    { id: 'Senja Emas Suramadu', en: 'Golden Suramadu' },
+    { id: 'Pesisir Anti Tutung', en: 'No-Burn Harbor Cut' },
+    { id: 'Bos Suroboyo Wani', en: 'Surabaya Wani Boss' },
+    { id: 'Sempol Lincah Malang', en: 'Nimble Sempol Launch' },
+    { id: 'Tumpukan Warna-Warni', en: 'Colorful Village Stack' },
+    { id: 'Jembatan Rapi Bersih', en: 'Spotless Jodipan Run' },
+    { id: 'Omzet Dingin Malang', en: 'Malang Breeze Rush' },
+    { id: 'Bos Kampung Jodipan', en: 'Jodipan Boss' },
+    { id: 'Tahu Walik Puncak', en: 'Apex Tahu Walik' },
+    { id: 'Kombo Api Biru', en: 'Blue-Flame Combo' },
+    { id: 'Panen Kawah Emas', en: 'Golden Crater Harvest' },
+    { id: 'Kaldera Bebas Gosong', en: 'Clean Caldera Cut' },
+    { id: 'Bos Puncak Ijen', en: 'Ijen Summit Boss' },
+    { id: 'Brem Madiun Sejuk', en: 'Chilled Brem Slice' },
+    { id: 'Gunung Lampion Madiun', en: 'Lantern Plaza Stack' },
+    { id: 'Alun-Alun Rapi', en: 'Spotless Square Cut' },
+    { id: 'Omzet Malam Madiun', en: 'Madiun Night Rush' },
+    { id: 'Juara Tur Jawa Timur', en: 'East Java Champion' },
+  ],
+});
+
+export const JATIM_PEDAS_STAGES: readonly SagaStageDef[] = JATIM_NORMAL_STAGES.map((base) => ({
+  ...buildPedasRemixStage(base),
+  id: base.id + 20,
+  allowedSnacks: JTM4_SNACKS,
+}));
+
+export const JATIM_STAGES: readonly SagaStageDef[] = [
+  ...JATIM_NORMAL_STAGES,
+  ...JATIM_PEDAS_STAGES,
+];
+
 export const JABAR_PEDAS_STAGES: readonly SagaStageDef[] = JABAR_NORMAL_STAGES.map((base) => {
   const remixed = buildPedasRemixStage(base);
   return {
@@ -1176,10 +1561,44 @@ export const SAGA_REGIONS: Record<RegionId, SagaRegionDef> = {
     starVaults: JABAR_ALL_STAR_VAULTS,
     maxStars: JABAR_STAGES.length * 3, // 120★
   },
+  jateng: {
+    id: 'jateng',
+    nameId: 'Tur Jateng & DIY',
+    nameEn: 'Central Java & DIY Tour',
+    chapters: JATENG_CHAPTERS,
+    stages: JATENG_STAGES,
+    starVaults: JATENG_ALL_STAR_VAULTS,
+    maxStars: JATENG_STAGES.length * 3, // 120★
+  },
+  jatim: {
+    id: 'jatim',
+    nameId: 'Tur Jawa Timur',
+    nameEn: 'East Java Tour',
+    chapters: JATIM_CHAPTERS,
+    stages: JATIM_STAGES,
+    starVaults: JATIM_ALL_STAR_VAULTS,
+    maxStars: JATIM_STAGES.length * 3, // 120★
+  },
 };
 
+export function getRegionForTabId(tabId: SagaProvinceTabId): RegionId | null {
+  if (tabId === 'bdg') return 'bandung';
+  if (tabId === 'jbr') return 'jabar';
+  if (tabId === 'jtg') return 'jateng';
+  if (tabId === 'jtm') return 'jatim';
+  return null;
+}
+
+export function getTabIdForRegion(regionId: RegionId): SagaProvinceTabId {
+  if (regionId === 'jabar') return 'jbr';
+  if (regionId === 'jateng') return 'jtg';
+  if (regionId === 'jatim') return 'jtm';
+  return 'bdg';
+}
+
 export function getNormalStageCount(regionId: RegionId = 'bandung'): number {
-  return regionId === 'jabar' ? JABAR_NORMAL_STAGES.length : BANDUNG_NORMAL_STAGES.length;
+  if (regionId === 'bandung') return BANDUNG_NORMAL_STAGES.length;
+  return 20;
 }
 
 export function isPedasUnlocked(
@@ -1195,8 +1614,16 @@ export function isRegionUnlocked(
   regionId: RegionId,
 ): boolean {
   if (regionId === 'bandung') return true;
-  const bdg = save.saga.regions.bandung;
-  return bdg.highestUnlocked >= 36 || (bdg.stars['35'] ?? 0) >= 1;
+  if (regionId === 'jabar') {
+    const bdg = save.saga.regions.bandung;
+    return bdg.highestUnlocked >= 36 || (bdg.stars['35'] ?? 0) >= 1;
+  }
+  if (regionId === 'jateng') {
+    const jbr = save.saga.regions.jabar;
+    return jbr.highestUnlocked >= 21 || (jbr.stars['20'] ?? 0) >= 1;
+  }
+  const jtg = save.saga.regions.jateng;
+  return jtg.highestUnlocked >= 21 || (jtg.stars['20'] ?? 0) >= 1;
 }
 
 export function hasJbrTastingTicket(
@@ -1209,6 +1636,42 @@ export function hasJbrTastingTicket(
   if (save.jbrTastingTicketUsed) return false;
   const bdg = save.saga.regions.bandung;
   return (bdg.stars['15'] ?? 0) >= 1 || bdg.highestUnlocked >= 16;
+}
+
+export function hasJtgTastingTicket(
+  save: {
+    jtgTastingTicketUsed: boolean;
+    saga: { regions: Record<RegionId, SagaRegionProgress> };
+  },
+): boolean {
+  if (isRegionUnlocked(save, 'jateng')) return false;
+  if (save.jtgTastingTicketUsed) return false;
+  const bdg = save.saga.regions.bandung;
+  const jbr = save.saga.regions.jabar;
+  return (
+    (bdg.stars['20'] ?? 0) >= 1 ||
+    bdg.highestUnlocked >= 21 ||
+    (jbr.stars['10'] ?? 0) >= 1 ||
+    jbr.highestUnlocked >= 11
+  );
+}
+
+export function hasJtmTastingTicket(
+  save: {
+    jtmTastingTicketUsed: boolean;
+    saga: { regions: Record<RegionId, SagaRegionProgress> };
+  },
+): boolean {
+  if (isRegionUnlocked(save, 'jatim')) return false;
+  if (save.jtmTastingTicketUsed) return false;
+  const jbr = save.saga.regions.jabar;
+  const jtg = save.saga.regions.jateng;
+  return (
+    (jbr.stars['20'] ?? 0) >= 1 ||
+    jbr.highestUnlocked >= 21 ||
+    (jtg.stars['10'] ?? 0) >= 1 ||
+    jtg.highestUnlocked >= 11
+  );
 }
 
 export function getSagaStage(
@@ -1329,41 +1792,49 @@ export const SAGA_PROVINCE_TABS: readonly SagaProvinceTabDef[] = [
   {
     id: 'jtg',
     code: 'JTG',
-    available: false,
+    available: true,
     color: '#4F929F',
     lipColor: '#2F6470',
     textColor: '#FFF8EE',
     nameId: 'Jateng & DIY',
     nameEn: 'Central Java & DIY',
-    subtitleId: 'Tur Mataram & Pesisir Utara',
-    subtitleEn: 'Mataram & Semarang Tour',
+    subtitleId: '4 Landmark · 20 Stage',
+    subtitleEn: '4 Landmarks · 20 Stages',
     teasersId: [
-      'Semarang · Lumpia & Perkedel',
-      'Yogyakarta · Tengkleng Jogja',
+      'Semarang · Lumpia Semarang',
+      'Yogyakarta · Bakpia Pathok',
+      'Purwokerto · Tempe Mendoan',
+      'Solo · Sosis Solo',
     ],
     teasersEn: [
-      'Semarang · Lumpia & Perkedel',
-      'Yogyakarta · Spiced Tengkleng',
+      'Semarang · Crispy Lumpia',
+      'Yogyakarta · Bakpia Pathok',
+      'Purwokerto · Tempe Mendoan',
+      'Solo · Sosis Solo',
     ],
   },
   {
     id: 'jtm',
     code: 'JTM',
-    available: false,
+    available: true,
     color: '#6C9B60',
     lipColor: '#466C3C',
     textColor: '#FFF8EE',
     nameId: 'Jawa Timur',
     nameEn: 'East Java',
-    subtitleId: 'Tur Brantas & Suroboyo',
-    subtitleEn: 'Madiun & Surabaya Tour',
+    subtitleId: '4 Landmark · 20 Stage',
+    subtitleEn: '4 Landmarks · 20 Stages',
     teasersId: [
-      'Madiun · Pecel Madiun',
       'Surabaya · Ote-Ote Suroboyo',
+      'Malang · Sempol Malang',
+      'Banyuwangi · Tahu Walik',
+      'Madiun · Brem Madiun',
     ],
     teasersEn: [
-      'Madiun · Peanut Pecel',
-      'Surabaya · Crispy Ote-Ote',
+      'Surabaya · Twin Ote-Ote',
+      'Malang · Malang Sempol',
+      'Banyuwangi · Crispy Tahu Walik',
+      'Madiun · Chilled Brem Madiun',
     ],
   },
   {
@@ -1378,14 +1849,16 @@ export const SAGA_PROVINCE_TABS: readonly SagaProvinceTabDef[] = [
     subtitleId: 'Tur Lintas Pulau Indonesia',
     subtitleEn: 'Cross-Island Culinary Tour',
     teasersId: [
-      'Palembang · Pempek & Cuko',
+      'Palembang · Pempek Kapal Selam',
       'Makassar · Jalangkote Renyah',
       'Manado · Panada Pedas',
+      'Bali · Pie Susu Legendaris',
     ],
     teasersEn: [
-      'Palembang · Pempek & Cuko',
+      'Palembang · Pempek',
       'Makassar · Crispy Jalangkote',
       'Manado · Spicy Panada',
+      'Bali · Crispy Milk Pie',
     ],
   },
 ];
@@ -1455,17 +1928,33 @@ export function getSagaMapLayout(
       ? difficulty === 'pedas'
         ? JABAR_PEDAS_STAGES
         : JABAR_NORMAL_STAGES
-      : difficulty === 'pedas'
-        ? BANDUNG_PEDAS_STAGES
-        : BANDUNG_NORMAL_STAGES;
+      : regionId === 'jateng'
+        ? difficulty === 'pedas'
+          ? JATENG_PEDAS_STAGES
+          : JATENG_NORMAL_STAGES
+        : regionId === 'jatim'
+          ? difficulty === 'pedas'
+            ? JATIM_PEDAS_STAGES
+            : JATIM_NORMAL_STAGES
+          : difficulty === 'pedas'
+            ? BANDUNG_PEDAS_STAGES
+            : BANDUNG_NORMAL_STAGES;
   const vaultList =
     regionId === 'jabar'
       ? difficulty === 'pedas'
         ? JABAR_PEDAS_STAR_VAULTS
         : JABAR_STAR_VAULTS
-      : difficulty === 'pedas'
-        ? SAGA_PEDAS_STAR_VAULTS
-        : SAGA_STAR_VAULTS;
+      : regionId === 'jateng'
+        ? difficulty === 'pedas'
+          ? JATENG_PEDAS_STAR_VAULTS
+          : JATENG_STAR_VAULTS
+        : regionId === 'jatim'
+          ? difficulty === 'pedas'
+            ? JATIM_PEDAS_STAR_VAULTS
+            : JATIM_STAR_VAULTS
+          : difficulty === 'pedas'
+            ? SAGA_PEDAS_STAR_VAULTS
+            : SAGA_STAR_VAULTS;
   const nodeCount = stageList.length;
   const chapterGaps = Math.max(0, region.chapters.length - 1);
   const totalHeight =
@@ -1536,7 +2025,7 @@ export function getSagaMapLayout(
 
   // Star Vault chests perched on dotted side spurs strictly inside notebook paper (x=46..466)
   const vaultAnchorIndices =
-    regionId === 'jabar'
+    regionId !== 'bandung'
       ? difficulty === 'pedas'
         ? [9, 19]
         : [4, 11, 19]

@@ -4,6 +4,7 @@ import {
   type AchievementId,
   type BladeId,
   type BoardId,
+  type BowlId,
   type ComedyEntityId,
   type EntityId,
   type GameMode,
@@ -11,6 +12,7 @@ import {
   type HalvedEntityId,
   type LeaderboardId,
   type Locale,
+  type PlateId,
   type RegionId,
   type RevisitRewardResult,
   type SagaDifficulty,
@@ -18,7 +20,9 @@ import {
   type SaveData,
   type SlapstickAnimalId,
   type SliceableEntityId,
+  type SubpackageId,
   type TitleBadgeId,
+  type TopperId,
 } from '../types/contracts';
 import { ACHIEVEMENT_DEFS, evaluateAchievements } from './achievements';
 import {
@@ -36,6 +40,13 @@ import {
   isSliceableEntity,
   type RankId,
 } from './catalog';
+import {
+  decodeChallengeCode,
+  encodeChallengeCode,
+  formatChallengeCode,
+  normalizeChallengeInput,
+  type ChallengePayload,
+} from './challengeCode';
 import {
   claimStreakChest,
   createSeededRng,
@@ -63,6 +74,12 @@ import {
   type WaveSpawnItem,
 } from './physics';
 import {
+  BOWL_DEFS,
+  PLATE_DEFS,
+  TOPPER_DEFS,
+  isTopperMilestoneUnlocked,
+} from './platingShop';
+import {
   DAILY_SHARE_BONUS_COINS,
   buyStreakShield,
   claimDailyCheckIn,
@@ -78,18 +95,31 @@ import {
   SAGA_REGIONS,
   getNextUnfinishedStageId,
   getNormalStageCount,
+  getRegionForTabId,
   getSagaMapLayout,
   getSagaStage,
+  getTabIdForRegion,
   getTotalSagaStars,
   hasJbrTastingTicket,
+  hasJtgTastingTicket,
+  hasJtmTastingTicket,
   isPedasUnlocked,
   isRegionUnlocked,
   type SagaStageDef,
 } from './sagaCatalog';
 import { SagaDirector } from './sagaDirector';
+import {
+  SHIFT_MALAM_CONSTANTS,
+  applySliceToShiftOrder,
+  buildShiftSnackPool,
+  createShiftOrder,
+  getShiftTipMultiplier,
+  type ShiftOrder,
+} from './shiftMalam';
 
 export type ComboTier = 'mantap' | 'raoseun' | 'wareug_pisan' | 'gaskeun';
-export type ShopTab = 'blades' | 'boards';
+export type ShopTab = 'blades' | 'boards' | 'sajian';
+export type ShopSajianSection = 'plates' | 'bowls' | 'toppers';
 export type PortionTier = 'empty' | 'hemat' | 'spesial' | 'juragan' | 'gunung';
 
 export interface PlatedPiece {
@@ -162,6 +192,8 @@ export interface ActiveEntity {
   isSideCannon: boolean;
   isMini?: boolean;
   isKupatBonus?: boolean;
+  isOteBonus?: boolean;
+  gravityScale?: number;
   bouncesLeft?: number;
 }
 
@@ -221,6 +253,10 @@ export type GameEvent =
   | { type: 'seblak_crunch'; x: number; y: number; bonusWindowSec: number }
   | { type: 'nanas_magnet'; x: number; y: number; pulled: number }
   | { type: 'kupat_split'; x: number; y: number }
+  | { type: 'brem_chill'; x: number; y: number; duration: number }
+  | { type: 'tahu_walik_crit'; x: number; y: number; bonusPoints: number }
+  | { type: 'shift_order_done'; orderNumber: number; isVip: boolean; addedSec: number; coins: number }
+  | { type: 'challenge_beaten'; code: string; target: number }
   | { type: 'shield_save'; shieldsLeft: number }
   | { type: 'pare_hit'; x: number; y: number; penalty: number; timePenalty: number }
   | {
@@ -279,7 +315,7 @@ export interface SagaRunResult {
 
 export interface ShopActionResult {
   action: 'unlocked' | 'equipped' | 'insufficient';
-  id: BladeId | BoardId;
+  id: BladeId | BoardId | PlateId | BowlId | TopperId;
 }
 
 export const CLASSIC_START_LIVES = 3;
@@ -343,6 +379,7 @@ export class GameEngine {
   public screen: GameScreen = 'TITLE';
   public mode: GameMode = 'classic';
   public shopTab: ShopTab = 'blades';
+  public shopSajianSection: ShopSajianSection = 'plates';
   public shopBladePage = 0;
   public shopBoardPage = 0;
   public shopDotDismissedThisSession = false;
@@ -353,10 +390,28 @@ export class GameEngine {
   public elapsedSec = 0;
   public frenzyTimer = 0;
   public kuahTimer = 0;
+  public chillTimer = 0;
   public reviveTimer = 0;
   public reviveUsed = false;
-  public reviveReason: 'cabai' | 'saga_continue' = 'cabai';
+  public reviveReason: 'cabai' | 'saga_continue' | 'shift_continue' = 'cabai';
   public invulnTimer = 0;
+
+  // v1.9.0 Shift Malam (Antrean Pelanggan)
+  public shiftOrder: ShiftOrder | null = null;
+  public shiftOrdersCompleted = 0;
+  public shiftTipMultiplier = 1.0;
+
+  // v1.9.0 Friend Challenge Code (0 KB)
+  public activeChallenge: ChallengePayload | null = null;
+  public challengeWon = false;
+  public lastGeneratedChallengeCode = '';
+  public challengeModalOpen = false;
+  public challengeInputRaw = '';
+  public challengeErrorMsg = '';
+
+  // v1.9.0 TikTok Subpackage Travel-Stamp Loader
+  public subpackageLoading: SubpackageId | null = null;
+  public subpackageLoadProgress = 0;
 
   public comboCount = 0;
   public comboWindowTimer = 0;
@@ -398,8 +453,11 @@ export class GameEngine {
   public isFirstTutorialRun = false;
   public showDay2HookOnGameOver = false;
   public isJbrTastingRun = false;
+  public isJtgTastingRun = false;
+  public isJtmTastingRun = false;
   public dailyShieldAutoUsedOnBoot = false;
   public ligaActiveTab: 'trophies' | 'recipes' = 'trophies';
+  public ligaTrophyPage = 0;
   public recipeBookPage = 0;
   public selectedRecipeId: EntityId | null = null;
   public lastDailyChallengeResult: {
@@ -576,7 +634,73 @@ export class GameEngine {
   }
 
   public getBestForMode(mode: GameMode = this.mode): number {
-    return mode === 'arcade' ? this.save.bestArcade : this.save.bestClassic;
+    if (mode === 'arcade') return this.save.bestArcade;
+    if (mode === 'shift') return this.save.bestShiftMalamOrders ?? 0;
+    return this.save.bestClassic;
+  }
+
+  public getShiftSnackPool(): SliceableEntityId[] {
+    return buildShiftSnackPool({
+      includeJbr: isRegionUnlocked(this.save, 'jabar'),
+      includeJtg: isRegionUnlocked(this.save, 'jateng'),
+      includeJtm: isRegionUnlocked(this.save, 'jatim'),
+    });
+  }
+
+  public startShiftMalam(options?: StartRunOptions): void {
+    this.activeChallenge = null;
+    this.challengeWon = false;
+    this.startRun('shift', options);
+  }
+
+  public startChallengeRun(payload: ChallengePayload, options?: StartRunOptions): void {
+    this.challengeModalOpen = false;
+    this.challengeErrorMsg = '';
+    this.startRun(payload.mode, options);
+    this.rng = createSeededRng(`chal-${payload.mode}-${payload.seed}`);
+    this.activeChallenge = payload;
+    this.challengeWon = false;
+    if (payload.mode === 'shift') {
+      this.shiftOrder = createShiftOrder(1, this.getShiftSnackPool(), this.rng);
+    }
+  }
+
+  public openChallengeModal(): void {
+    this.challengeModalOpen = true;
+    this.challengeInputRaw = '';
+    this.challengeErrorMsg = '';
+  }
+
+  public closeChallengeModal(): void {
+    this.challengeModalOpen = false;
+    this.challengeErrorMsg = '';
+  }
+
+  public appendChallengeChar(ch: string): void {
+    if (this.challengeInputRaw.length >= 6) return;
+    this.challengeInputRaw = normalizeChallengeInput(this.challengeInputRaw + ch);
+    this.challengeErrorMsg = '';
+  }
+
+  public backspaceChallengeChar(): void {
+    if (this.challengeInputRaw.length > 0) {
+      this.challengeInputRaw = this.challengeInputRaw.slice(0, -1);
+    }
+    this.challengeErrorMsg = '';
+  }
+
+  public getFormattedChallengeInput(): string {
+    return formatChallengeCode(this.challengeInputRaw);
+  }
+
+  public submitChallengeCode(): ChallengePayload | null {
+    const decoded = decodeChallengeCode(this.challengeInputRaw);
+    if (!decoded) {
+      this.challengeErrorMsg = 'invalid';
+      return null;
+    }
+    this.startChallengeRun(decoded);
+    return decoded;
   }
 
   public startRun(mode: GameMode, options?: StartRunOptions): void {
@@ -604,23 +728,39 @@ export class GameEngine {
     this.isFirstTutorialRun = false;
     this.showDay2HookOnGameOver = false;
     this.isJbrTastingRun = false;
+    this.isJtgTastingRun = false;
+    this.isJtmTastingRun = false;
     this.lastDailyChallengeResult = null;
+    this.activeChallenge = null;
+    this.challengeWon = false;
+    this.lastGeneratedChallengeCode = '';
+    this.challengeModalOpen = false;
     this.mode = mode;
     this.activeSagaStage = null;
     this.sagaDirector = null;
     this.sagaResult = null;
-    this.reviveReason = 'cabai';
+    this.reviveReason = mode === 'shift' ? 'shift_continue' : 'cabai';
     this.score = 0;
     this.lives = CLASSIC_START_LIVES;
-    this.timeRemaining = ARCADE_DURATION_SEC;
+    this.timeRemaining =
+      mode === 'shift'
+        ? SHIFT_MALAM_CONSTANTS.startTimeSec
+        : ARCADE_DURATION_SEC;
     this.elapsedSec = 0;
     this.frenzyTimer = 0;
     this.kuahTimer = 0;
+    this.chillTimer = 0;
     this.reviveTimer = 0;
     this.reviveUsed = false;
     this.invulnTimer = 0;
     this.comboCount = 0;
     this.comboWindowTimer = 0;
+    this.shiftOrdersCompleted = 0;
+    this.shiftTipMultiplier = SHIFT_MALAM_CONSTANTS.baseTipMultiplier;
+    this.shiftOrder =
+      mode === 'shift'
+        ? createShiftOrder(1, this.getShiftSnackPool(), this.rng)
+        : null;
     this.runBonusCoins = 0;
     this.runCoinsEarned = 0;
     this.runSlicedCount = 0;
@@ -634,7 +774,7 @@ export class GameEngine {
     this.doubleCoinsClaimed = false;
     this.isNewBest = false;
     this.lastRank = 'pemula';
-    this.gameOverReason = mode === 'arcade' ? 'time' : 'lives';
+    this.gameOverReason = mode === 'arcade' || mode === 'shift' ? 'time' : 'lives';
     this.runFinalized = false;
     this.platingTimer = 0;
     this.platingDuration = PLATING_OUTRO_FULL_SEC;
@@ -678,11 +818,23 @@ export class GameEngine {
     const stage = getSagaStage(stageId, regionId);
     this.rng = this.defaultRng;
     this.isDailyChallengeRun = false;
+    this.activeChallenge = null;
+    this.challengeWon = false;
     this.isJbrTastingRun =
       regionId === 'jabar' &&
       !isRegionUnlocked(this.save, 'jabar') &&
       stage.id === 1 &&
       hasJbrTastingTicket(this.save);
+    this.isJtgTastingRun =
+      regionId === 'jateng' &&
+      !isRegionUnlocked(this.save, 'jateng') &&
+      stage.id === 1 &&
+      hasJtgTastingTicket(this.save);
+    this.isJtmTastingRun =
+      regionId === 'jatim' &&
+      !isRegionUnlocked(this.save, 'jatim') &&
+      stage.id === 1 &&
+      hasJtmTastingTicket(this.save);
     this.lastDailyChallengeResult = null;
     this.launchSagaStageDef(stage, Boolean(options?.mercyBoost), options);
   }
@@ -705,6 +857,10 @@ export class GameEngine {
     this.rng = createSeededRng(`daily-run-${dateKey}`);
     this.isDailyChallengeRun = true;
     this.isJbrTastingRun = false;
+    this.isJtgTastingRun = false;
+    this.isJtmTastingRun = false;
+    this.activeChallenge = null;
+    this.challengeWon = false;
     this.lastDailyChallengeResult = null;
     this.launchSagaStageDef(stage, false, options);
   }
@@ -742,6 +898,8 @@ export class GameEngine {
     this.elapsedSec = 0;
     this.frenzyTimer = 0;
     this.kuahTimer = 0;
+    this.chillTimer = 0;
+    this.shiftOrder = null;
     this.reviveTimer = 0;
     this.reviveUsed = false;
     this.invulnTimer = 0;
@@ -831,7 +989,7 @@ export class GameEngine {
       this.save.saga.activeRegion = regionId;
     }
     const activeRegion = this.save.saga.activeRegion;
-    this.sagaActiveTab = activeRegion === 'jabar' ? 'jbr' : 'bdg';
+    this.sagaActiveTab = getTabIdForRegion(activeRegion);
     const progress = this.getSagaProgress();
     const normalCount = getNormalStageCount(activeRegion);
     if (focusStageId !== undefined) {
@@ -851,8 +1009,8 @@ export class GameEngine {
     this.sagaScrollVelocity = 0;
     this.sagaScrollTargetY = null;
     this.closeSagaSheet();
-    if (tabId === 'bdg' || tabId === 'jbr') {
-      const nextRegion: RegionId = tabId === 'jbr' ? 'jabar' : 'bandung';
+    const nextRegion = getRegionForTabId(tabId);
+    if (nextRegion) {
       this.save.saga.activeRegion = nextRegion;
       const progress = this.getSagaProgress();
       if (this.sagaDifficulty === 'pedas' && !isPedasUnlocked(progress, nextRegion)) {
@@ -869,7 +1027,11 @@ export class GameEngine {
     const progress = this.getSagaProgress();
     const regionUnlocked = isRegionUnlocked(this.save, regionId);
     const tastingAllowed =
-      regionId === 'jabar' && !regionUnlocked && stageId === 1 && hasJbrTastingTicket(this.save);
+      !regionUnlocked &&
+      stageId === 1 &&
+      ((regionId === 'jabar' && hasJbrTastingTicket(this.save)) ||
+        (regionId === 'jateng' && hasJtgTastingTicket(this.save)) ||
+        (regionId === 'jatim' && hasJtmTastingTicket(this.save)));
     if (!tastingAllowed && (!regionUnlocked || stageId > progress.highestUnlocked)) {
       this.sagaLockedShakeStageId = stageId;
       this.sagaLockedShakeTimer = 0.42;
@@ -1238,17 +1400,32 @@ export class GameEngine {
     }
   }
 
+  public setLigaTrophyPage(page: number): number {
+    this.ligaTrophyPage = Math.max(0, Math.min(2, Math.floor(page)));
+    return this.ligaTrophyPage;
+  }
+
+  public setShopSajianSection(section: ShopSajianSection): void {
+    this.shopSajianSection = section;
+  }
+
   public goHome(): void {
     this.entities = [];
     this.pendingSpawns = [];
     this.frenzyTimer = 0;
     this.kuahTimer = 0;
+    this.chillTimer = 0;
     this.kuahCooldown = KUAH_MIN_ELAPSED_SEC;
     this.reviveTimer = 0;
     this.comboCount = 0;
     this.comboWindowTimer = 0;
     this.runComedyCount = 0;
     this.runRimAnimals = [];
+    this.shiftOrder = null;
+    this.shiftOrdersCompleted = 0;
+    this.activeChallenge = null;
+    this.challengeWon = false;
+    this.challengeModalOpen = false;
     this.activeSagaStage = null;
     this.sagaDirector = null;
     this.sagaSelectedStageId = null;
@@ -1257,6 +1434,8 @@ export class GameEngine {
     this.isFirstTutorialRun = false;
     this.showDay2HookOnGameOver = false;
     this.isJbrTastingRun = false;
+    this.isJtgTastingRun = false;
+    this.isJtmTastingRun = false;
     this.sagaSheetAnim = 0;
     this.plating = null;
     this.plateShowcaseMode = false;
@@ -1353,6 +1532,15 @@ export class GameEngine {
       pulsePhase: entity.pulsePhase ?? 0,
       isSideCannon: entity.isSideCannon ?? false,
       isMini: entity.isMini ?? false,
+      isKupatBonus: entity.isKupatBonus ?? false,
+      isOteBonus: entity.isOteBonus ?? false,
+      gravityScale:
+        entity.gravityScale ??
+        (entity.entityId === 'tempe_mendoan'
+          ? 0.78
+          : entity.entityId === 'sempol_malang'
+            ? 1.12
+            : 1.0),
       bouncesLeft: entity.bouncesLeft ?? (entity.entityId === 'cireng' ? 1 : 0),
     };
     this.entities.push(created);
@@ -1381,6 +1569,7 @@ export class GameEngine {
       pulsePhase: this.rng() * Math.PI * 2,
       isSideCannon: Boolean(item.isSideCannon),
       isMini: false,
+      gravityScale: item.gravityScale ?? 1.0,
       bouncesLeft: item.entityId === 'cireng' ? 1 : 0,
     });
   }
@@ -1485,6 +1674,8 @@ export class GameEngine {
         this.reviveTimer = 0;
         if (this.reviveReason === 'saga_continue') {
           this.finalizeSagaRun(false, this.sagaFailReasonPending);
+        } else if (this.reviveReason === 'shift_continue') {
+          this.finalizeGameOver('time');
         } else {
           this.finalizeGameOver('bomb');
         }
@@ -1497,6 +1688,10 @@ export class GameEngine {
 
     if (this.invulnTimer > 0) {
       this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    }
+
+    if (this.chillTimer > 0) {
+      this.chillTimer = Math.max(0, this.chillTimer - dt);
     }
 
     if (this.comboWindowTimer > 0) {
@@ -1517,7 +1712,10 @@ export class GameEngine {
       this.frenzyTimer = Math.max(0, this.frenzyTimer - dt);
       this.frenzyBurstCooldown -= dt;
       if (this.frenzyBurstCooldown <= 0 && this.frenzyTimer > 0.6) {
-        const burst = generateFrenzySideBurst(this.rng, sagaStage?.allowedSnacks);
+        const burst = generateFrenzySideBurst(
+          this.rng,
+          this.mode === 'shift' ? this.getShiftSnackPool() : sagaStage?.allowedSnacks,
+        );
         for (let i = 0; i < burst.length; i += 1) {
           this.pendingSpawns.push({ ...burst[i], timer: burst[i].delay });
         }
@@ -1543,11 +1741,25 @@ export class GameEngine {
       }
     }
 
-    // Countdown timer (Arcade & timed Saga stages pause during Mode Kuah Hangat!)
+    // Countdown timer (Arcade, Shift Malam & timed Saga stages pause during Mode Kuah Hangat!)
     if (this.mode === 'arcade' && this.kuahTimer <= 0) {
       this.timeRemaining -= dt;
       if (this.timeRemaining <= 0) {
         this.timeRemaining = 0;
+        this.finalizeGameOver('time');
+        return;
+      }
+    } else if (this.mode === 'shift' && this.kuahTimer <= 0) {
+      this.timeRemaining -= dt;
+      if (this.timeRemaining <= 0) {
+        this.timeRemaining = 0;
+        if (!this.reviveUsed && this.shiftOrdersCompleted >= 1) {
+          this.reviveReason = 'shift_continue';
+          this.reviveTimer = REVIVE_WINDOW_SEC;
+          this.clearHazards();
+          this.screen = 'REVIVE_PROMPT';
+          return;
+        }
         this.finalizeGameOver('time');
         return;
       }
@@ -1600,7 +1812,27 @@ export class GameEngine {
     if (this.waveCooldown <= 0) {
       const isFrenzy = this.frenzyTimer > 0 || sagaBossFrenzy;
       const suppressHazards = isFrenzy || this.kuahTimer > 0;
-      const profile = sagaDir ? sagaDir.getActiveWaveProfile(isFrenzy) : undefined;
+      let profile = sagaDir ? sagaDir.getActiveWaveProfile(isFrenzy) : undefined;
+      if (this.mode === 'shift' && this.shiftOrder) {
+        const weights: Partial<Record<SliceableEntityId, number>> = {};
+        for (const r of this.shiftOrder.requirements) {
+          if (r.done < r.needed) weights[r.entityId] = 0.34;
+        }
+        profile = {
+          allowedSnacks: this.getShiftSnackPool(),
+          targetWeights: weights,
+          allowedSpecials: ['jeruk_limau', 'batagor_emas', 'batagor_kuah'],
+          specialChance: 0.16,
+          allowedHazards: ['cabai_bomb', 'batagor_gosong', 'pare_pahit'],
+          hazardChance: Math.min(0.26, 0.10 + this.shiftOrdersCompleted * 0.015),
+          maxHazards: this.shiftOrdersCompleted >= 5 ? 2 : 1,
+          allowedComedy: this.shiftOrdersCompleted >= 2 ? COMEDY_ENTITY_IDS : [],
+          comedyChance: this.shiftOrdersCompleted >= 2 ? 0.12 : 0,
+          minSnacks: 3,
+          maxSnacks: 4,
+          speedMultiplier: Math.min(1.22, 1.0 + this.shiftOrdersCompleted * 0.015),
+        };
+      }
       const wave = generateWave(
         this.mode,
         this.elapsedSec,
@@ -1622,10 +1854,10 @@ export class GameEngine {
       if (wave.length > 0) {
         this.events.push({ type: 'spawn_whoosh', count: wave.length });
       }
-      const difficulty = Math.min(1, this.elapsedSec / (this.mode === 'arcade' ? 50 : 75));
+      const difficulty = Math.min(1, this.elapsedSec / (this.mode === 'arcade' || this.mode === 'shift' ? 50 : 75));
       if (isFrenzy) {
         this.waveCooldown = 1.05 + this.rng() * 0.3;
-      } else if (this.mode === 'arcade') {
+      } else if (this.mode === 'arcade' || this.mode === 'shift') {
         this.waveCooldown = Math.max(0.85, 1.55 - difficulty * 0.55) + this.rng() * 0.25;
       } else if (this.mode === 'saga') {
         const spd = sagaStage?.speedMultiplier ?? 1;
@@ -1635,12 +1867,14 @@ export class GameEngine {
       }
     }
 
-    // Warm slow-motion while Mode Kuah Hangat is active + safe Saga speed multiplier on entityDt
+    // Warm slow-motion while Mode Kuah Hangat or Brem Madiun chill is active + safe Saga speed multiplier on entityDt
     const baseSpeedMult = sagaStage?.speedMultiplier ?? 1.0;
+    const chillMult = this.chillTimer > 0 ? 0.78 : 1.0;
     const entityDt =
       dt *
       baseSpeedMult *
-      (this.kuahTimer > 0 ? (this.mode === 'arcade' ? 0.72 : 0.68) : 1.0);
+      chillMult *
+      (this.kuahTimer > 0 ? (this.mode === 'arcade' || this.mode === 'shift' ? 0.72 : 0.68) : 1.0);
 
     // Advance entities
     let gameEnded = false;
@@ -1671,6 +1905,7 @@ export class GameEngine {
         }
       }
 
+      const gScale = e.gravityScale ?? 1.0;
       if (e.entityId === 'pesawat_kertas') {
         e.x += e.vx * entityDt;
         e.y += e.vy * entityDt;
@@ -1693,7 +1928,7 @@ export class GameEngine {
       } else {
         e.x += e.vx * entityDt;
         e.y += e.vy * entityDt;
-        e.vy += GRAVITY * entityDt;
+        e.vy += GRAVITY * gScale * entityDt;
         e.rotation += e.spin * entityDt;
       }
 
@@ -1736,6 +1971,7 @@ export class GameEngine {
           !e.missed &&
           !e.isMini &&
           !e.isKupatBonus &&
+          !e.isOteBonus &&
           e.enteredPlay &&
           fellOut &&
           isCoreSnack(e.entityId)
@@ -1771,6 +2007,7 @@ export class GameEngine {
     let pendingKuahHit: { x: number; y: number } | null = null;
     const pendingMiniCimols: Array<{ x: number; y: number }> = [];
     const pendingKupatBonuses: Array<{ x: number; y: number }> = [];
+    const pendingOteBonuses: Array<{ x: number; y: number }> = [];
     const pendingNanasPulls: Array<{ x: number; y: number }> = [];
 
     for (let i = this.entities.length - 1; i >= 0; i -= 1) {
@@ -1821,7 +2058,9 @@ export class GameEngine {
         this.runHazardHits += 1;
         this.sagaDirector?.onHazardHit();
         const timePenalty =
-          this.mode === 'arcade' || (this.mode === 'saga' && (this.activeSagaStage?.timeLimitSec ?? 0) > 0)
+          this.mode === 'arcade' ||
+          this.mode === 'shift' ||
+          (this.mode === 'saga' && (this.activeSagaStage?.timeLimitSec ?? 0) > 0)
             ? PARE_ARCADE_TIME_PENALTY_SEC
             : 0;
         if (timePenalty > 0) {
@@ -1877,7 +2116,9 @@ export class GameEngine {
       const isFrenzy = this.frenzyTimer > 0;
       const mult = isFrenzy ? 2 : 1;
       const isKupatBonus = e.entityId === 'kupat_tahu' && Boolean(e.isKupatBonus);
-      const pts = (isKupatBonus ? 2 : def.points) * mult;
+      const isTahuWalikApex = e.entityId === 'tahu_walik' && Math.abs(e.vy) <= 140;
+      const basePts = isKupatBonus ? 2 : isTahuWalikApex ? 3 : def.points;
+      const pts = basePts * mult;
       const coins = isKupatBonus ? 1 : def.coins;
 
       this.score += pts;
@@ -1886,6 +2127,31 @@ export class GameEngine {
       this.runEntityCounts[e.entityId] = (this.runEntityCounts[e.entityId] ?? 0) + 1;
       this.save.snackCounts[e.entityId] = (this.save.snackCounts[e.entityId] ?? 0) + 1;
       this.sagaDirector?.onSnackSliced(e.entityId);
+      if (this.mode === 'shift' && this.shiftOrder) {
+        const orderRes = applySliceToShiftOrder(this.shiftOrder, e.entityId);
+        if (orderRes.completed) {
+          const doneOrder = this.shiftOrder;
+          this.shiftOrdersCompleted += 1;
+          this.shiftTipMultiplier = getShiftTipMultiplier(this.shiftOrdersCompleted);
+          this.timeRemaining = Math.min(
+            SHIFT_MALAM_CONSTANTS.maxTimeSec,
+            this.timeRemaining + doneOrder.timeBonusSec,
+          );
+          this.runBonusCoins += doneOrder.rewardCoins;
+          this.events.push({
+            type: 'shift_order_done',
+            orderNumber: doneOrder.orderNumber,
+            isVip: doneOrder.isVip,
+            addedSec: doneOrder.timeBonusSec,
+            coins: doneOrder.rewardCoins,
+          });
+          this.shiftOrder = createShiftOrder(
+            this.shiftOrdersCompleted + 1,
+            this.getShiftSnackPool(),
+            this.rng,
+          );
+        }
+      }
       if (this.runSlicedItems.length < MAX_RUN_SLICED_BUFFER) {
         this.runSlicedItems.push(e.entityId);
       }
@@ -1920,13 +2186,30 @@ export class GameEngine {
       // Single-slice snack, Jeruk Limau, or Batagor Kuah
       e.sliced = true;
       this.registerComboHit(e.x, e.y);
-      if (e.entityId === 'kerupuk_seblak') {
+      if (e.entityId === 'kerupuk_seblak' || e.entityId === 'sosis_solo') {
         this.comboWindowTimer = Math.min(0.55, this.comboWindowTimer + 0.18);
         this.events.push({
           type: 'seblak_crunch',
           x: e.x,
           y: e.y,
           bonusWindowSec: 0.18,
+        });
+      }
+      if (isTahuWalikApex) {
+        this.events.push({
+          type: 'tahu_walik_crit',
+          x: e.x,
+          y: e.y,
+          bonusPoints: 2 * mult,
+        });
+      }
+      if (e.entityId === 'brem_madiun') {
+        this.chillTimer = 1.2;
+        this.events.push({
+          type: 'brem_chill',
+          x: e.x,
+          y: e.y,
+          duration: 1.2,
         });
       }
       this.events.push({
@@ -1949,6 +2232,8 @@ export class GameEngine {
         pendingMiniCimols.push({ x: e.x, y: e.y });
       } else if (e.entityId === 'kupat_tahu' && !e.isKupatBonus) {
         pendingKupatBonuses.push({ x: e.x, y: e.y });
+      } else if (e.entityId === 'ote_ote' && !e.isOteBonus) {
+        pendingOteBonuses.push({ x: e.x, y: e.y });
       } else if (e.entityId === 'nanas_madu') {
         pendingNanasPulls.push({ x: e.x, y: e.y });
       }
@@ -2000,7 +2285,7 @@ export class GameEngine {
       });
     }
 
-    // Remove non-golden sliced entities before spawning mini-cimol / kupat splits
+    // Remove non-golden sliced entities before spawning mini-cimol / kupat / ote splits
     for (let i = this.entities.length - 1; i >= 0; i -= 1) {
       if (this.entities[i].sliced) {
         this.entities.splice(i, 1);
@@ -2068,6 +2353,37 @@ export class GameEngine {
         type: 'kupat_split',
         x: origin.x,
         y: origin.y,
+      });
+    }
+
+    // Spawn 1 non-recursive twin bonus Ote-Ote piece AFTER swipe check
+    for (let o = 0; o < pendingOteBonuses.length; o += 1) {
+      const origin = pendingOteBonuses[o];
+      const dir = this.rng() < 0.5 ? -1 : 1;
+      const ox = Math.max(PLAY_MIN_X, Math.min(PLAY_MAX_X, origin.x + dir * 22));
+      const oy = Math.max(150, Math.min(LOGICAL_HEIGHT - 160, origin.y - 10));
+      this.entities.push({
+        uid: this.nextUid++,
+        entityId: 'ote_ote',
+        x: ox,
+        y: oy,
+        vx: dir * (95 + this.rng() * 45),
+        vy: -490 - this.rng() * 60,
+        radius: 34,
+        rotation: this.rng() * Math.PI * 2,
+        spin: dir * (3.2 + this.rng() * 2),
+        sliced: false,
+        missed: false,
+        enteredPlay: true,
+        hitCooldown: 0,
+        hoverTimer: 0,
+        hasHovered: false,
+        goldenHits: 0,
+        pulsePhase: this.rng() * Math.PI * 2,
+        isSideCannon: false,
+        isMini: true,
+        isOteBonus: true,
+        bouncesLeft: 0,
       });
     }
 
@@ -2238,6 +2554,14 @@ export class GameEngine {
       return true;
     }
 
+    if (this.reviveReason === 'shift_continue') {
+      this.timeRemaining = SHIFT_MALAM_CONSTANTS.rescueBonusSec;
+      this.screen = 'PLAYING';
+      this.waveCooldown = Math.max(this.waveCooldown, 0.55);
+      this.events.push({ type: 'revive_success' });
+      return true;
+    }
+
     this.lives = Math.max(1, this.lives);
     this.screen = 'PLAYING';
     this.waveCooldown = Math.max(this.waveCooldown, 0.75);
@@ -2249,6 +2573,8 @@ export class GameEngine {
     if (this.screen === 'REVIVE_PROMPT') {
       if (this.reviveReason === 'saga_continue') {
         this.finalizeSagaRun(false, this.sagaFailReasonPending);
+      } else if (this.reviveReason === 'shift_continue') {
+        this.finalizeGameOver('time');
       } else {
         this.lives = 0;
         this.finalizeGameOver('bomb');
@@ -2293,6 +2619,7 @@ export class GameEngine {
     this.comboWindowTimer = 0;
     this.frenzyTimer = 0;
     this.kuahTimer = 0;
+    this.chillTimer = 0;
 
     const reason: 'lives' | 'bomb' | 'time' =
       failReason === 'hazard' ? 'bomb' : 'time';
@@ -2329,9 +2656,14 @@ export class GameEngine {
         coinsAwarded: dc.coinsAwarded,
       };
     } else if (won) {
-      if (this.isJbrTastingRun) {
-        this.save.jbrTastingTicketUsed = true;
+      const isTasting = this.isJbrTastingRun || this.isJtgTastingRun || this.isJtmTastingRun;
+      if (isTasting) {
+        if (this.isJbrTastingRun) this.save.jbrTastingTicketUsed = true;
+        if (this.isJtgTastingRun) this.save.jtgTastingTicketUsed = true;
+        if (this.isJtmTastingRun) this.save.jtmTastingTicketUsed = true;
         this.isJbrTastingRun = false;
+        this.isJtgTastingRun = false;
+        this.isJtmTastingRun = false;
         if (stars > prevStars) {
           progress.stars[key] = stars;
         }
@@ -2365,6 +2697,14 @@ export class GameEngine {
           if (unlockTitleBadge(this.save, 'kelana_jabar')) {
             this.events.push({ type: 'title_badge_unlocked', badgeId: 'kelana_jabar' });
           }
+        } else if (stage.regionId === 'jateng' && stage.id === 20) {
+          if (unlockTitleBadge(this.save, 'kelana_jateng')) {
+            this.events.push({ type: 'title_badge_unlocked', badgeId: 'kelana_jateng' });
+          }
+        } else if (stage.regionId === 'jatim' && stage.id === 20) {
+          if (unlockTitleBadge(this.save, 'kelana_jatim')) {
+            this.events.push({ type: 'title_badge_unlocked', badgeId: 'kelana_jatim' });
+          }
         }
       }
       if (this.isFirstTutorialRun) {
@@ -2372,9 +2712,13 @@ export class GameEngine {
         this.isFirstTutorialRun = false;
       }
     } else {
-      if (this.isJbrTastingRun) {
-        this.save.jbrTastingTicketUsed = true;
+      if (this.isJbrTastingRun || this.isJtgTastingRun || this.isJtmTastingRun) {
+        if (this.isJbrTastingRun) this.save.jbrTastingTicketUsed = true;
+        if (this.isJtgTastingRun) this.save.jtgTastingTicketUsed = true;
+        if (this.isJtmTastingRun) this.save.jtmTastingTicketUsed = true;
         this.isJbrTastingRun = false;
+        this.isJtgTastingRun = false;
+        this.isJtmTastingRun = false;
       } else {
         progress.stageFailStreaks[key] = Math.min(
           99,
@@ -2393,6 +2737,14 @@ export class GameEngine {
     this.save.totalSliced += this.runSlicedCount;
     this.lastRank = getRankForScore(this.score, 'arcade');
     this.isNewBest = won && stars > prevStars;
+
+    // Auto-unlock free Mahkota Juragan topper if Bandung hit 210 stars
+    if (
+      isTopperMilestoneUnlocked(this.save, 'mahkota_juragan') &&
+      !this.save.unlockedToppers.includes('mahkota_juragan')
+    ) {
+      this.save.unlockedToppers.push('mahkota_juragan');
+    }
 
     this.sagaResult = {
       stageId: stage.id,
@@ -2434,6 +2786,7 @@ export class GameEngine {
       totalSlicedInRun: this.runSlicedCount,
       hazardHitsInRun: this.runHazardHits,
       completedRun,
+      shiftOrdersInRun: this.mode === 'shift' ? this.shiftOrdersCompleted : undefined,
     });
     for (let i = 0; i < unlocked.length; i += 1) {
       const achievementId = unlocked[i];
@@ -2460,33 +2813,78 @@ export class GameEngine {
     this.comboWindowTimer = 0;
     this.frenzyTimer = 0;
     this.kuahTimer = 0;
+    this.chillTimer = 0;
 
-    const prevBest = this.getBestForMode(this.mode);
-    if (this.score > prevBest) {
-      this.isNewBest = true;
-      if (this.mode === 'arcade') {
-        this.save.bestArcade = this.score;
+    if (this.mode === 'shift') {
+      const orders = this.shiftOrdersCompleted;
+      const prevBest = this.save.bestShiftMalamOrders ?? 0;
+      if (orders > prevBest) {
+        this.isNewBest = true;
+        this.save.bestShiftMalamOrders = orders;
         this.events.push({
           type: 'leaderboard_score',
-          leaderboardId: 'arcade_high_score',
-          score: this.score,
+          leaderboardId: 'shift_malam_orders',
+          score: orders,
         });
       } else {
-        this.save.bestClassic = this.score;
-        this.events.push({
-          type: 'leaderboard_score',
-          leaderboardId: 'classic_high_score',
-          score: this.score,
+        this.isNewBest = false;
+      }
+      if (orders >= 10 && unlockTitleBadge(this.save, 'juragan_malam')) {
+        this.events.push({ type: 'title_badge_unlocked', badgeId: 'juragan_malam' });
+      }
+      this.lastGeneratedChallengeCode = encodeChallengeCode({
+        mode: 'shift',
+        target: Math.max(1, orders),
+        seed: (orders * 17 + this.score) & 0xff,
+      });
+    } else {
+      const prevBest = this.getBestForMode(this.mode);
+      if (this.score > prevBest) {
+        this.isNewBest = true;
+        if (this.mode === 'arcade') {
+          this.save.bestArcade = this.score;
+          this.events.push({
+            type: 'leaderboard_score',
+            leaderboardId: 'arcade_high_score',
+            score: this.score,
+          });
+        } else {
+          this.save.bestClassic = this.score;
+          this.events.push({
+            type: 'leaderboard_score',
+            leaderboardId: 'classic_high_score',
+            score: this.score,
+          });
+        }
+      } else {
+        this.isNewBest = false;
+      }
+      if (this.mode === 'classic' || this.mode === 'arcade') {
+        this.lastGeneratedChallengeCode = encodeChallengeCode({
+          mode: this.mode,
+          target: Math.max(1, this.score),
+          seed: (this.runSlicedCount * 13 + this.score) & 0xff,
         });
       }
-    } else {
-      this.isNewBest = false;
+    }
+
+    if (this.activeChallenge) {
+      const metric = this.mode === 'shift' ? this.shiftOrdersCompleted : this.score;
+      if (metric >= this.activeChallenge.target) {
+        this.challengeWon = true;
+        this.save.friendChallengesBeaten = (this.save.friendChallengesBeaten ?? 0) + 1;
+        this.events.push({
+          type: 'challenge_beaten',
+          code: encodeChallengeCode(this.activeChallenge),
+          target: this.activeChallenge.target,
+        });
+      }
     }
 
     this.runCoinsEarned = Math.floor(this.score / 4) + this.runBonusCoins;
     this.save.coins += this.runCoinsEarned;
     this.save.totalSliced += this.runSlicedCount;
-    this.lastRank = getRankForScore(this.score, this.mode);
+    this.lastRank = getRankForScore(this.score, this.mode === 'shift' ? 'arcade' : this.mode);
 
     this.recordDailyMissionsForRun(false);
     this.emitNewAchievements(true);
@@ -2494,7 +2892,7 @@ export class GameEngine {
     // Persist immediately so coins & high scores are never lost if closed mid-outro
     this.events.push({ type: 'save_dirty' });
 
-    // Clear active gameplay entities and stage the Piring Ayam Jago plating outro
+    // Clear active gameplay entities and stage the plating outro
     this.entities = [];
     this.pendingSpawns = [];
     this.plateShowcaseMode = false;
@@ -3069,6 +3467,70 @@ export class GameEngine {
     this.save.coins -= def.price;
     this.save.unlockedBoards.push(id);
     this.save.equippedBoard = id;
+    this.events.push({ type: 'save_dirty' });
+    return { action: 'unlocked', id };
+  }
+
+  public buyOrEquipPlate(id: PlateId): ShopActionResult {
+    const def = PLATE_DEFS[id];
+    if (this.save.unlockedPlates.includes(id)) {
+      this.save.equippedPlate = id;
+      this.events.push({ type: 'save_dirty' });
+      return { action: 'equipped', id };
+    }
+    if (this.save.coins < def.price) {
+      return { action: 'insufficient', id };
+    }
+    this.save.coins -= def.price;
+    this.save.unlockedPlates.push(id);
+    this.save.equippedPlate = id;
+    this.emitNewAchievements(false);
+    this.events.push({ type: 'save_dirty' });
+    return { action: 'unlocked', id };
+  }
+
+  public buyOrEquipBowl(id: BowlId): ShopActionResult {
+    const def = BOWL_DEFS[id];
+    if (this.save.unlockedBowls.includes(id)) {
+      this.save.equippedBowl = id;
+      this.events.push({ type: 'save_dirty' });
+      return { action: 'equipped', id };
+    }
+    if (this.save.coins < def.price) {
+      return { action: 'insufficient', id };
+    }
+    this.save.coins -= def.price;
+    this.save.unlockedBowls.push(id);
+    this.save.equippedBowl = id;
+    this.emitNewAchievements(false);
+    this.events.push({ type: 'save_dirty' });
+    return { action: 'unlocked', id };
+  }
+
+  public buyOrEquipTopper(id: TopperId): ShopActionResult {
+    const def = TOPPER_DEFS[id];
+    if (this.save.unlockedToppers.includes(id)) {
+      this.save.equippedTopper = id;
+      this.events.push({ type: 'save_dirty' });
+      return { action: 'equipped', id };
+    }
+    if (def.freeAtBandungStars) {
+      if (isTopperMilestoneUnlocked(this.save, id)) {
+        this.save.unlockedToppers.push(id);
+        this.save.equippedTopper = id;
+        this.emitNewAchievements(false);
+        this.events.push({ type: 'save_dirty' });
+        return { action: 'unlocked', id };
+      }
+      return { action: 'insufficient', id };
+    }
+    if (this.save.coins < def.price) {
+      return { action: 'insufficient', id };
+    }
+    this.save.coins -= def.price;
+    this.save.unlockedToppers.push(id);
+    this.save.equippedTopper = id;
+    this.emitNewAchievements(false);
     this.events.push({ type: 'save_dirty' });
     return { action: 'unlocked', id };
   }

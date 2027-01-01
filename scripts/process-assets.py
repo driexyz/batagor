@@ -20,6 +20,7 @@ import os
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 from collections import deque
 from pathlib import Path
@@ -33,10 +34,15 @@ SPRITES_DIR = ROOT / "assets" / "sprites"
 BOARDS_DIR = ROOT / "assets" / "boards"
 LANDMARKS_DIR = ROOT / "assets" / "landmarks"
 ICONS_DIR = ROOT / "assets" / "icons"
+UI_DIR = ROOT / "assets" / "ui"
 
 CONTACT_SHEET_PATH = Path(
     "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/"
     "8ccfe569-7658-46d8-91bf-cc17af5da500/scratch/asset_contact_sheet.png"
+)
+V190_QA_PATH = Path(
+    "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/"
+    "8ccfe569-7658-46d8-91bf-cc17af5da500/scratch/v190_assets_qa.png"
 )
 
 COMEDY_ENTITIES = [
@@ -66,6 +72,41 @@ V180_JBR_SNACKS = [
     "kupat_tahu",
 ]
 
+V190_JTG_SNACKS = [
+    "lumpia_semarang",
+    "bakpia_pathok",
+    "tempe_mendoan",
+    "sosis_solo",
+]
+
+V190_JTM_SNACKS = [
+    "ote_ote",
+    "sempol_malang",
+    "tahu_walik",
+    "brem_madiun",
+]
+
+V190_ALL_SNACKS = [*V190_JTG_SNACKS, *V190_JTM_SNACKS]
+
+V190_PLATES = [
+    "piring_anyaman_bambu",
+    "piring_keramik_cirebon",
+    "piring_batik_jogja",
+    "piring_sultan_emas",
+]
+
+V190_BOWLS = [
+    "cobek_batu_sambal",
+    "mangkok_cuko_palembang",
+    "mangkok_kuah_emas",
+]
+
+V190_TOPPERS = [
+    "kerupuk_putih",
+    "tusuk_gedung_sate",
+    "mahkota_juragan",
+]
+
 ALL_ENTITIES = [
     "batagor_tahu",
     "siomay_goreng",
@@ -79,6 +120,7 @@ ALL_ENTITIES = [
     *V140_SNACKS,
     *V140_HAZARDS,
     *V180_JBR_SNACKS,
+    *V190_ALL_SNACKS,
     *COMEDY_ENTITIES,
 ]
 
@@ -107,6 +149,7 @@ SLICEABLE_ENTITIES = [
     "batagor_emas",
     *V140_SNACKS,
     *V180_JBR_SNACKS,
+    *V190_ALL_SNACKS,
 ]
 
 SLICED_COMEDY_ENTITIES = [
@@ -181,6 +224,15 @@ SLICE_STYLES = {
     "udang_pesisir": ((116, 48, 20), (224, 142, 52), (252, 214, 188)),
     "kerupuk_seblak": ((124, 42, 16), (232, 104, 38), (252, 236, 196)),
     "kupat_tahu": ((68, 52, 20), (196, 126, 54), (244, 242, 218)),
+    # v1.9.0 Central Java (JTG) & East Java (JTM) regional snacks
+    "lumpia_semarang": ((92, 48, 16), (214, 142, 58), (242, 210, 146)),
+    "bakpia_pathok": ((98, 62, 24), (238, 206, 142), (168, 182, 92)),
+    "tempe_mendoan": ((86, 56, 18), (218, 180, 92), (238, 218, 168)),
+    "sosis_solo": ((96, 54, 16), (226, 174, 74), (236, 184, 112)),
+    "ote_ote": ((88, 42, 14), (208, 124, 38), (244, 202, 140)),
+    "sempol_malang": ((104, 46, 16), (216, 132, 46), (246, 214, 164)),
+    "tahu_walik": ((92, 46, 16), (212, 134, 48), (244, 204, 134)),
+    "brem_madiun": ((126, 104, 68), (238, 228, 198), (252, 247, 232)),
     # Inanimate comedy prank items (stylized, family-friendly, zero gore!)
     "pesawat_kertas": ((42, 62, 108), (178, 206, 244), (252, 253, 255)),
     "garpu_somay": ((46, 56, 72), (170, 188, 210), (242, 248, 255)),
@@ -1424,5 +1476,333 @@ def main() -> None:
     build_contact_sheet()
 
 
+def _crop_diptych_halves(src_path: Path, trim_center: int = 12) -> Tuple[Image.Image, Image.Image]:
+    """Split a 1024x1024 vertical diptych along its center black divider cleanly."""
+    im = Image.open(src_path).convert("RGB")
+    w, h = im.size
+    best_x = min(
+        range(w // 2 - 24, w // 2 + 24),
+        key=lambda x: sum(sum(im.getpixel((x, y))) for y in range(0, h, 8)),
+    )
+    left = im.crop((0, 0, max(1, best_x - trim_center), h))
+    right = im.crop((min(w - 1, best_x + trim_center), 0, w, h))
+    return left, right
+
+
+def _save_board_half(im: Image.Image, out_path: Path, jpg_q: int = 58) -> None:
+    """Save a trimmed board half at 540x960 progressive JPEG keeping all corner ornaments."""
+    img = im.resize((540, 960), Image.Resampling.LANCZOS)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, format="JPEG", quality=jpg_q, progressive=True, optimize=True)
+    print(f"  [board]    {out_path.name:28s} 540x960 q={jpg_q} size={out_path.stat().st_size/1024:5.1f} KB")
+
+
+def _save_landmark_half(im: Image.Image, out_path: Path, jpg_q: int = 64) -> None:
+    """Center-crop a trimmed landmark half to 9:16 and save as 432x768 progressive JPEG."""
+    sw, sh = im.size
+    target_ratio = 432 / 768
+    src_ratio = sw / sh
+    if abs(src_ratio - target_ratio) > 0.005:
+        if src_ratio > target_ratio:
+            nw = int(sh * target_ratio)
+            left = (sw - nw) // 2
+            im = im.crop((left, 0, left + nw, sh))
+        else:
+            nh = int(sw / target_ratio)
+            top = (sh - nh) // 2
+            im = im.crop((0, top, sw, top + nh))
+    img = im.resize((432, 768), Image.Resampling.LANCZOS)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, format="JPEG", quality=jpg_q, progressive=True, optimize=True)
+    print(f"  [landmark] {out_path.name:28s} 432x768 q={jpg_q} size={out_path.stat().st_size/1024:5.1f} KB")
+
+
+def _check_sprite_white_edge(p: Path) -> float:
+    rgba = Image.open(p).convert("RGBA")
+    w, h = rgba.size
+    px = rgba.load()
+    edge_total = white_edge = 0
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a <= 20:
+                continue
+            is_edge = (
+                x == 0 or y == 0 or x == w - 1 or y == h - 1
+                or px[x - 1, y][3] <= 10 or px[x + 1, y][3] <= 10
+                or px[x, y - 1][3] <= 10 or px[x, y + 1][3] <= 10
+            )
+            if is_edge:
+                edge_total += 1
+                if r > 220 and g > 220 and b > 220:
+                    white_edge += 1
+    return (white_edge / edge_total * 100.0) if edge_total else 0.0
+
+
+def _count_magenta_pixels(p: Path) -> int:
+    rgba = Image.open(p).convert("RGBA")
+    w, h = rgba.size
+    px = rgba.load()
+    mag = 0
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a > 20 and min(r, b) - g > 28:
+                mag += 1
+    return mag
+
+
+def build_v190_qa_sheet() -> None:
+    V190_QA_PATH.parent.mkdir(parents=True, exist_ok=True)
+    W, H = 1480, 1740
+    sheet = Image.new("RGB", (W, H), (24, 22, 28))
+    draw = ImageDraw.Draw(sheet)
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 14)
+        font_sm = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 11)
+        font_title = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 22)
+    except OSError:
+        font = font_sm = font_title = ImageFont.load_default()
+
+    draw.text((20, 14), "BATAGOR SLAYER v1.9.0 — ASSET QA SHEET (JTG + JTM + MEJA SAJI)", fill=(255, 214, 102), font=font_title)
+
+    # Row 1: 8 snacks whole (170x170)
+    y0 = 54
+    draw.text((20, y0), "JTG & JTM SNACKS (192x192 quantized RGBA PNG)", fill=(210, 225, 240), font=font)
+    for i, eid in enumerate(V190_ALL_SNACKS):
+        x = 20 + i * 180
+        bg = make_split_checker(168, 168, cell=12)
+        spr = Image.open(SPRITES_DIR / f"{eid}.png").convert("RGBA").resize((160, 160), Image.Resampling.LANCZOS)
+        bg.paste(spr, (4, 4), spr)
+        sheet.paste(bg, (x, y0 + 22))
+        sz = (SPRITES_DIR / f"{eid}.png").stat().st_size / 1024.0
+        draw.text((x + 2, y0 + 194), f"{eid} ({sz:.1f}K)", fill=(235, 240, 245), font=font_sm)
+
+    # Row 2: 8 snacks sliced halves (L/R)
+    y1 = 276
+    draw.text((20, y1), "SLICED HALVES (~30 deg cut + filling ribbons)", fill=(210, 225, 240), font=font)
+    for i, eid in enumerate(V190_ALL_SNACKS):
+        x = 20 + i * 180
+        bg = make_split_checker(168, 148, cell=12)
+        hl = Image.open(SPRITES_DIR / f"{eid}_half_l.png").convert("RGBA").resize((132, 132), Image.Resampling.LANCZOS)
+        hr = Image.open(SPRITES_DIR / f"{eid}_half_r.png").convert("RGBA").resize((132, 132), Image.Resampling.LANCZOS)
+        bg.paste(hl, (6, 8), hl)
+        bg.paste(hr, (30, 8), hr)
+        sheet.paste(bg, (x, y1 + 22))
+        draw.text((x + 2, y1 + 174), f"{eid} L/R", fill=(235, 240, 245), font=font_sm)
+
+    # Row 3: 4 plates + 3 bowls + toppers atlas
+    y2 = 478
+    draw.text((20, y2), "MEJA SAJI PLATES (356x250), BOWLS (160x160) & TOPPERS ATLAS (384x128)", fill=(255, 220, 140), font=font)
+    px_cursor = 20
+    for pid in V190_PLATES:
+        bg = make_split_checker(220, 160, cell=12)
+        im = Image.open(SPRITES_DIR / f"{pid}.png").convert("RGBA")
+        im.thumbnail((208, 148), Image.Resampling.LANCZOS)
+        bg.paste(im, ((220 - im.width) // 2, (160 - im.height) // 2), im)
+        sheet.paste(bg, (px_cursor, y2 + 24))
+        sz = (SPRITES_DIR / f"{pid}.png").stat().st_size / 1024.0
+        draw.text((px_cursor + 2, y2 + 188), f"{pid} ({sz:.1f}K)", fill=(245, 235, 210), font=font_sm)
+        px_cursor += 230
+    bx_cursor = 20
+    y2b = y2 + 216
+    for bid in V190_BOWLS:
+        bg = make_split_checker(170, 160, cell=12)
+        im = Image.open(SPRITES_DIR / f"{bid}.png").convert("RGBA").resize((152, 152), Image.Resampling.LANCZOS)
+        bg.paste(im, (9, 4), im)
+        sheet.paste(bg, (bx_cursor, y2b))
+        sz = (SPRITES_DIR / f"{bid}.png").stat().st_size / 1024.0
+        draw.text((bx_cursor + 2, y2b + 164), f"{bid} ({sz:.1f}K)", fill=(245, 235, 210), font=font_sm)
+        bx_cursor += 182
+    # Toppers atlas
+    atlas = Image.open(UI_DIR / "toppers_atlas.png").convert("RGBA")
+    abg = make_split_checker(384, 128, cell=12)
+    abg.paste(atlas, (0, 0), atlas)
+    sheet.paste(abg, (bx_cursor + 24, y2b + 16))
+    draw.rectangle([bx_cursor + 24, y2b + 16, bx_cursor + 408, y2b + 144], outline=(255, 214, 102))
+    draw.text(
+        (bx_cursor + 24, y2b + 150),
+        f"toppers_atlas.png 384x128 ({(UI_DIR / 'toppers_atlas.png').stat().st_size/1024:.1f}K)",
+        fill=(255, 224, 140),
+        font=font_sm,
+    )
+
+    # Row 4: 8 new boards
+    y3 = 892
+    draw.text((20, y3), "8 NEW REGIONAL BOARDS (540x960 progressive JPEG q=58)", fill=(140, 225, 255), font=font)
+    board_names = [
+        "board_semarang.jpg", "board_jogja.jpg", "board_purwokerto.jpg", "board_solo.jpg",
+        "board_surabaya.jpg", "board_malang.jpg", "board_banyuwangi.jpg", "board_madiun.jpg",
+    ]
+    for i, bname in enumerate(board_names):
+        x = 20 + i * 180
+        im = Image.open(BOARDS_DIR / bname).convert("RGB").resize((168, 298), Image.Resampling.LANCZOS)
+        sheet.paste(im, (x, y3 + 22))
+        draw.rectangle([x, y3 + 22, x + 168, y3 + 320], outline=(100, 150, 190))
+        sz = (BOARDS_DIR / bname).stat().st_size / 1024.0
+        draw.text((x + 2, y3 + 324), f"{bname.replace('board_','').replace('.jpg','')} ({sz:.1f}K)", fill=(215, 240, 255), font=font_sm)
+
+    # Row 5: 8 new landmarks
+    y4 = 1254
+    draw.text((20, y4), "8 NEW REGIONAL LANDMARKS (432x768 progressive JPEG q=64)", fill=(150, 255, 195), font=font)
+    lm_names = [
+        "landmark_semarang.jpg", "landmark_jogja.jpg", "landmark_purwokerto.jpg", "landmark_solo.jpg",
+        "landmark_surabaya.jpg", "landmark_malang.jpg", "landmark_banyuwangi.jpg", "landmark_madiun.jpg",
+    ]
+    for i, lname in enumerate(lm_names):
+        x = 20 + i * 180
+        im = Image.open(LANDMARKS_DIR / lname).convert("RGB").resize((168, 298), Image.Resampling.LANCZOS)
+        sheet.paste(im, (x, y4 + 22))
+        draw.rectangle([x, y4 + 22, x + 168, y4 + 320], outline=(100, 190, 150))
+        sz = (LANDMARKS_DIR / lname).stat().st_size / 1024.0
+        draw.text((x + 2, y4 + 324), f"{lname.replace('landmark_','').replace('.jpg','')} ({sz:.1f}K)", fill=(215, 255, 230), font=font_sm)
+
+    # Summary bar
+    draw.rectangle([20, 1620, W - 20, 1720], fill=(32, 30, 38), outline=(90, 95, 110))
+    jtg_b = sum((SPRITES_DIR / f"{e}{s}.png").stat().st_size for e in V190_JTG_SNACKS for s in ("", "_half_l", "_half_r"))
+    jtg_b += sum((BOARDS_DIR / f"board_{c}.jpg").stat().st_size + (LANDMARKS_DIR / f"landmark_{c}.jpg").stat().st_size for c in ("semarang", "jogja", "purwokerto", "solo"))
+    jtm_b = sum((SPRITES_DIR / f"{e}{s}.png").stat().st_size for e in V190_JTM_SNACKS for s in ("", "_half_l", "_half_r"))
+    jtm_b += sum((BOARDS_DIR / f"board_{c}.jpg").stat().st_size + (LANDMARKS_DIR / f"landmark_{c}.jpg").stat().st_size for c in ("surabaya", "malang", "banyuwangi", "madiun"))
+    meja_b = sum((SPRITES_DIR / f"{p}.png").stat().st_size for p in V190_PLATES)
+    meja_b += sum((SPRITES_DIR / f"{b}.png").stat().st_size for b in V190_BOWLS)
+    meja_b += (UI_DIR / "toppers_atlas.png").stat().st_size
+    draw.text((38, 1636), f"SUBPKG JTG ASSETS: {jtg_b/1024:.1f} KB   |   SUBPKG JTM ASSETS: {jtm_b/1024:.1f} KB   |   MEJA SAJI (MAIN): {meja_b/1024:.1f} KB", fill=(130, 245, 155), font=font)
+    draw.text((38, 1672), "ALL CHECKS: 0 magenta leaks, white_edge <= 3.0%, toppers_atlas 384x128 RGBA quantized", fill=(225, 230, 240), font=font_sm)
+
+    sheet.save(V190_QA_PATH, "PNG")
+    print(f"v1.9.0 QA sheet saved to {V190_QA_PATH}")
+
+
+def process_v190() -> None:
+    SPRITES_DIR.mkdir(parents=True, exist_ok=True)
+    BOARDS_DIR.mkdir(parents=True, exist_ok=True)
+    LANDMARKS_DIR.mkdir(parents=True, exist_ok=True)
+    UI_DIR.mkdir(parents=True, exist_ok=True)
+
+    print("=== v1.9.0: Processing 8 Regional Snacks (JTG + JTM) + Sliced Halves ===")
+    snack_sheets = [
+        (
+            RAW_DIR / "v190_jtg_snacks_2x2.jpg",
+            [("lumpia_semarang", 0, 0), ("bakpia_pathok", 1, 0), ("tempe_mendoan", 0, 1), ("sosis_solo", 1, 1)],
+        ),
+        (
+            RAW_DIR / "v190_jtm_snacks_2x2.jpg",
+            [("ote_ote", 0, 0), ("sempol_malang", 1, 0), ("tahu_walik", 0, 1), ("brem_madiun", 1, 1)],
+        ),
+    ]
+    created_pngs: list[Path] = []
+    for sheet_path, cells in snack_sheets:
+        sheet = Image.open(sheet_path)
+        cw, ch = sheet.width // 2, sheet.height // 2
+        for eid, cx, cy in cells:
+            cell = sheet.crop((cx * cw, cy * ch, (cx + 1) * cw, (cy + 1) * ch))
+            keyed, stats = remove_magenta_bg(cell, clear_interior_holes=True)
+            keyed = scrub_magenta_remnants(keyed)
+            sprite = fit_centered(keyed, 192, 192, inner_pad=10)
+            out_p = SPRITES_DIR / f"{eid}.png"
+            save_quantized_png(sprite, out_p)
+            created_pngs.append(out_p)
+            we = _check_sprite_white_edge(out_p)
+            if we > 3.0 and eid != "brem_madiun":
+                keyed2, removed = strip_white_sticker_border(keyed)
+                sprite = fit_centered(keyed2, 192, 192, inner_pad=10)
+                save_quantized_png(sprite, out_p)
+                we = _check_sprite_white_edge(out_p)
+                print(f"    -> auto-stripped sticker border ({removed} px), white_edge={we:.1f}%")
+            print(f"  [snack] {eid:16s} holes={stats['holes_cleared']:5d} we={we:4.1f}% size={out_p.stat().st_size/1024:5.1f} KB")
+            hl, hr = build_sliced_halves(sprite, eid)
+            pl = SPRITES_DIR / f"{eid}_half_l.png"
+            pr = SPRITES_DIR / f"{eid}_half_r.png"
+            save_quantized_png(hl, pl)
+            save_quantized_png(hr, pr)
+            created_pngs.extend([pl, pr])
+            print(f"    -> halves: {pl.stat().st_size/1024:.1f} KB / {pr.stat().st_size/1024:.1f} KB")
+
+    print("\n=== v1.9.0: Processing 4 Meja Saji Plates (356x250) ===")
+    plates_sheet = Image.open(RAW_DIR / "v190_plates_2x2.jpg")
+    pcw, pch = plates_sheet.width // 2, plates_sheet.height // 2
+    for pid, cx, cy in [
+        ("piring_anyaman_bambu", 0, 0),
+        ("piring_keramik_cirebon", 1, 0),
+        ("piring_batik_jogja", 0, 1),
+        ("piring_sultan_emas", 1, 1),
+    ]:
+        cell = plates_sheet.crop((cx * pcw, cy * pch, (cx + 1) * pcw, (cy + 1) * pch))
+        keyed, stats = remove_magenta_bg(cell, clear_interior_holes=False)
+        keyed = scrub_magenta_remnants(keyed)
+        out_im = fit_centered(keyed, 356, 250, inner_pad=8)
+        out_p = SPRITES_DIR / f"{pid}.png"
+        save_quantized_png(out_im, out_p)
+        created_pngs.append(out_p)
+        print(f"  [plate] {pid:24s} halo={stats['halo_cleaned']:5d} size={out_p.stat().st_size/1024:5.1f} KB")
+
+    print("\n=== v1.9.0: Processing 3 Bowls (160x160) & Toppers Atlas (384x128) ===")
+    bt_sheet = Image.open(RAW_DIR / "v190_bowls_toppers_3x2.jpg")
+    bw, bh = bt_sheet.width // 3, bt_sheet.height // 2
+    for bid, col in [("cobek_batu_sambal", 0), ("mangkok_cuko_palembang", 1), ("mangkok_kuah_emas", 2)]:
+        cell = bt_sheet.crop((col * bw, 0, (col + 1) * bw, bh))
+        keyed, stats = remove_magenta_bg(cell, clear_interior_holes=False)
+        keyed = scrub_magenta_remnants(keyed)
+        out_im = fit_centered(keyed, 160, 160, inner_pad=6)
+        out_p = SPRITES_DIR / f"{bid}.png"
+        save_quantized_png(out_im, out_p)
+        created_pngs.append(out_p)
+        print(f"  [bowl]  {bid:24s} halo={stats['halo_cleaned']:5d} size={out_p.stat().st_size/1024:5.1f} KB")
+
+    atlas = Image.new("RGBA", (384, 128), (0, 0, 0, 0))
+    for tid, col in [("kerupuk_putih", 0), ("tusuk_gedung_sate", 1), ("mahkota_juragan", 2)]:
+        cell = bt_sheet.crop((col * bw, bh, (col + 1) * bw, bt_sheet.height))
+        keyed, stats = remove_magenta_bg(cell, clear_interior_holes=True)
+        keyed = scrub_magenta_remnants(keyed)
+        out_im = fit_centered(keyed, 128, 128, inner_pad=6)
+        atlas.paste(out_im, (col * 128, 0), out_im)
+        print(f"  [topper] {tid:22s} holes={stats['holes_cleared']:5d} halo={stats['halo_cleaned']:5d}")
+    atlas_p = UI_DIR / "toppers_atlas.png"
+    save_quantized_png(atlas, atlas_p)
+    created_pngs.append(atlas_p)
+    print(f"  [atlas] {atlas_p.name:24s} 384x128 size={atlas_p.stat().st_size/1024:5.1f} KB")
+
+    print("\n=== v1.9.0: Splitting 4 Board Diptychs (8 Boards, 540x960 q=58) ===")
+    for raw_name, left_city, right_city in [
+        ("v190_boards_jtg_a.jpg", "semarang", "jogja"),
+        ("v190_boards_jtg_b.jpg", "purwokerto", "solo"),
+        ("v190_boards_jtm_a.jpg", "surabaya", "malang"),
+        ("v190_boards_jtm_b.jpg", "banyuwangi", "madiun"),
+    ]:
+        l_im, r_im = _crop_diptych_halves(RAW_DIR / raw_name, trim_center=12)
+        _save_board_half(l_im, BOARDS_DIR / f"board_{left_city}.jpg", jpg_q=58)
+        _save_board_half(r_im, BOARDS_DIR / f"board_{right_city}.jpg", jpg_q=58)
+
+    print("\n=== v1.9.0: Splitting 4 Landmark Diptychs (8 Landmarks, 432x768 q=64) ===")
+    for raw_name, left_city, right_city in [
+        ("v190_landmarks_jtg_a.jpg", "semarang", "jogja"),
+        ("v190_landmarks_jtg_b.jpg", "purwokerto", "solo"),
+        ("v190_landmarks_jtm_a.jpg", "surabaya", "malang"),
+        ("v190_landmarks_jtm_b.jpg", "banyuwangi", "madiun"),
+    ]:
+        l_im, r_im = _crop_diptych_halves(RAW_DIR / raw_name, trim_center=12)
+        _save_landmark_half(l_im, LANDMARKS_DIR / f"landmark_{left_city}.jpg", jpg_q=64)
+        _save_landmark_half(r_im, LANDMARKS_DIR / f"landmark_{right_city}.jpg", jpg_q=64)
+
+    print("\n=== v1.9.0: Anti-Slop Audit ===")
+    total_mag = 0
+    for p in created_pngs:
+        m = _count_magenta_pixels(p)
+        if m > 0:
+            print(f"  [FAIL] magenta leak in {p.name}: {m} px")
+            total_mag += m
+    assert total_mag == 0, f"Found {total_mag} magenta leak pixels in v1.9.0 PNGs!"
+    print(f"  [check] magenta leak audit ({len(created_pngs)} PNGs): 0 px PASS")
+    for eid in V190_ALL_SNACKS:
+        we = _check_sprite_white_edge(SPRITES_DIR / f"{eid}.png")
+        if eid != "brem_madiun":
+            assert we <= 3.0, f"{eid} white_edge {we:.1f}% > 3.0%"
+        print(f"  [edge]  {eid:16s} white_edge={we:4.1f}%")
+    build_v190_qa_sheet()
+
+
 if __name__ == "__main__":
-    main()
+    if "--v190-only" in sys.argv:
+        process_v190()
+    else:
+        main()

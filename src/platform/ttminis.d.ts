@@ -151,6 +151,17 @@ export interface TTLaunchOptions {
   referrerInfo?: Record<string, unknown>;
 }
 
+export interface TTLoadSubpackageTask {
+  onProgressUpdate?(cb: (res: { progress: number; totalBytesWritten?: number; totalBytesExpectedToWrite?: number }) => void): void;
+}
+
+export interface TTLoadSubpackageOptions {
+  name: string;
+  success?: () => void;
+  fail?: (err?: unknown) => void;
+  complete?: () => void;
+}
+
 export interface TTGameAPI {
   createCanvas(): TTCanvas;
   createImage(): TTImage;
@@ -160,6 +171,7 @@ export interface TTGameAPI {
   onWindowResize?(cb: (res?: { windowWidth?: number; windowHeight?: number }) => void): void;
   offWindowResize?(cb: (res?: { windowWidth?: number; windowHeight?: number }) => void): void;
   loadFont?(path: string): string | null;
+  loadSubpackage?(opts: TTLoadSubpackageOptions): TTLoadSubpackageTask | void;
 
   onTouchStart(cb: (event: TTTouchEvent) => void): void;
   onTouchMove(cb: (event: TTTouchEvent) => void): void;
